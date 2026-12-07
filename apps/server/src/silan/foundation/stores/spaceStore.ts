@@ -133,13 +133,19 @@ export function makeSpaceStore(deps: SilanStoreDeps, shared: SilanSharedStore) {
         input.commandId,
         input.conversationId,
         input.spaceId ?? undefined,
+        input.mountId ?? undefined,
       ]);
       return yield* shared.withReceipt(
         owner,
         Effect.void,
         "setConversationSpace",
         input.commandId,
-        [input.conversationId, input.expectedRevision, input.spaceId],
+        [
+          input.conversationId,
+          input.expectedRevision,
+          input.spaceId,
+          ...(input.mountId === undefined ? [] : [input.mountId]),
+        ],
         spaceReceiptJson,
         (result) => result.conversation.revision,
         undefined,
@@ -157,19 +163,27 @@ export function makeSpaceStore(deps: SilanStoreDeps, shared: SilanSharedStore) {
               return yield* new SilanValidationError({ reason: "conversationArchived" });
             }
             yield* ensureSpaceExists(owner, input.spaceId);
-            if ((current.spaceId ?? null) === input.spaceId) {
+            const sameSpace = (current.spaceId ?? null) === input.spaceId;
+            const mountId =
+              input.mountId === undefined
+                ? sameSpace
+                  ? (current.mountId ?? null)
+                  : null
+                : input.mountId;
+            yield* ensureSpaceMountBelongsToSpace(owner, input.spaceId, mountId);
+            if (sameSpace && (current.mountId ?? null) === mountId) {
               return { conversation: current, unchanged: true as const };
             }
             const conversation: SilanConversation = {
               ...current,
               spaceId: input.spaceId,
-              mountId: null,
+              mountId,
               revision: SilanRevision.make(current.revision + 1),
               updatedAt: now < current.updatedAt ? current.updatedAt : now,
             };
             yield* sql`
               UPDATE silan_conversations
-              SET space_id = ${input.spaceId}, mount_id = NULL, revision = ${conversation.revision},
+              SET space_id = ${input.spaceId}, mount_id = ${mountId}, revision = ${conversation.revision},
                 updated_at = ${conversation.updatedAt}
               WHERE environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}
                 AND conversation_id = ${current.id}

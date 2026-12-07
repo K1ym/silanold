@@ -26,7 +26,7 @@ import {
   TrimmedNonEmptyString,
 } from "../baseSchemas.ts";
 import { SilanCredentialId, SilanCredentialRequestRecord } from "./credentialSchemas.ts";
-import { SilanWorkId } from "./delegation.ts";
+import { SilanWorkId, SilanWorkValidationKind, SilanWorkValidationProgress } from "./delegation.ts";
 import {
   SilanBotDecision,
   SilanBotId,
@@ -206,6 +206,14 @@ export const SILAN_WS_METHODS = {
   silanRebaseWork: "silan.rebaseWork",
   silanMergeWorkFastForward: "silan.mergeWorkFastForward",
   silanRunWorkGate: "silan.runWorkGate",
+  silanSteerWork: "silan.steerWork",
+  silanRequestWorkRework: "silan.requestWorkRework",
+  silanReleaseWorktree: "silan.releaseWorktree",
+  silanRunWorkEval: "silan.runWorkEval",
+  silanGetWorkValidationStatus: "silan.getWorkValidationStatus",
+  silanCancelWorkValidation: "silan.cancelWorkValidation",
+  silanStartWorkBlindReview: "silan.startWorkBlindReview",
+  silanDecideWorkBlindReview: "silan.decideWorkBlindReview",
   silanGetBotRoster: "silan.getBotRoster",
   silanListBotTemplates: "silan.listBotTemplates",
   silanCreateBotFromTemplate: "silan.createBotFromTemplate",
@@ -296,6 +304,7 @@ export const SilanSetConversationSpaceInput = Schema.Struct({
   conversationId: SilanConversationId,
   expectedRevision: SilanRevision,
   spaceId: Schema.NullOr(SilanSpaceId),
+  mountId: Schema.optionalKey(Schema.NullOr(SilanSpaceMountId)),
 });
 export type SilanSetConversationSpaceInput = typeof SilanSetConversationSpaceInput.Type;
 
@@ -503,6 +512,9 @@ export const SilanStreamEvent = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("workChanged"),
     ...streamPosition,
+    validation: Schema.optionalKey(
+      Schema.Struct({ ...SilanWorkValidationProgress.fields, kind: SilanWorkValidationKind }),
+    ),
     conversationId: SilanConversationId,
   }),
   Schema.Struct({

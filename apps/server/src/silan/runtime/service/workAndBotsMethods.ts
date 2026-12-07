@@ -37,7 +37,14 @@ import {
   type SilanReadWorkFile,
   type SilanRebaseWorkInput,
   type SilanRecordWorkJudgement,
-  type SilanRunWorkGateInput,
+  type SilanRunWorkGateRequest,
+  type SilanSteerWorkInput,
+  type SilanRequestWorkReworkInput,
+  type SilanReleaseWorktreeInput,
+  type SilanRunWorkEvalInput,
+  type SilanWorkValidationTarget,
+  type SilanStartWorkBlindReviewInput,
+  type SilanDecideWorkBlindReviewInput,
   type SilanStartWorkInput,
   type SilanWork,
   type SilanWorkAttemptInput,
@@ -166,10 +173,21 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext) {
     (caller: SilanStore.SilanCaller, input: SilanListWorkInput) =>
       (delegation ?? work).list(actions.authorizeClient(caller), input),
   );
-  const approveWork = Effect.fn("SilanService.approveWork")(
-    (caller: SilanStore.SilanCaller, input: SilanDecideWorkInput) =>
-      decideWork(caller, input, true),
-  );
+  const approveWork = Effect.fn("SilanService.approveWork")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanDecideWorkInput,
+  ) {
+    if (!delegation) return yield* decideWork(caller, input, true);
+    const { approval, execution } = yield* delegation.approveAndPrepare(
+      actions.authorizeClient(caller),
+      input,
+      publishWorkChange,
+      publishLiveEvent,
+    );
+    return { ...approval.result, ...execution };
+  });
+  const drainQueuedWork =
+    delegation?.drainQueuedWork(publishWorkChange, publishLiveEvent) ?? Effect.void;
   const revokeWork = Effect.fn("SilanService.revokeWork")(
     (caller: SilanStore.SilanCaller, input: SilanDecideWorkInput) =>
       decideWork(caller, input, false),
@@ -242,12 +260,90 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext) {
   });
   const runWorkGate = Effect.fn("SilanService.runWorkGate")(function* (
     caller: SilanStore.SilanCaller,
-    input: SilanRunWorkGateInput,
+    input: SilanRunWorkGateRequest,
   ) {
     if (!delegation) return yield* unavailable;
     const owner = yield* actions.authorizeClient(caller);
+    if ("profileId" in input)
+      return yield* delegation.startWorkGate(owner, input, publishLiveEvent);
     const result = yield* delegation.runWorkGate(owner, input);
     yield* publishWorkMutationEvent(owner, result.work);
+    return result;
+  });
+  const steerWork = Effect.fn("SilanService.steerWork")(
+    (caller: SilanStore.SilanCaller, input: SilanSteerWorkInput) =>
+      delegation?.steerWork(actions.authorizeClient(caller), input, publishWorkChange) ??
+      unavailable,
+  );
+  const requestWorkRework = Effect.fn("SilanService.requestWorkRework")(
+    (caller: SilanStore.SilanCaller, input: SilanRequestWorkReworkInput) =>
+      delegation
+        ?.requestWorkRework(
+          actions.authorizeClient(caller),
+          input,
+          publishWorkChange,
+          publishLiveEvent,
+        )
+        .pipe(Effect.map(({ result }) => result)) ?? unavailable,
+  );
+  const releaseWorktree = Effect.fn("SilanService.releaseWorktree")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanReleaseWorktreeInput,
+  ) {
+    if (!delegation) return yield* unavailable;
+    const owner = yield* actions.authorizeClient(caller);
+    return yield* delegation.releaseWorktree(owner, input);
+  });
+  const runWorkEval = Effect.fn("SilanService.runWorkEval")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanRunWorkEvalInput,
+  ) {
+    if (!delegation) return yield* unavailable;
+    return yield* delegation.runWorkEval(
+      yield* actions.authorizeClient(caller),
+      input,
+      publishLiveEvent,
+    );
+  });
+  const getWorkValidationStatus = Effect.fn("SilanService.getWorkValidationStatus")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanWorkValidationTarget,
+  ) {
+    if (!delegation) return yield* unavailable;
+    return yield* delegation.getWorkValidationStatus(yield* actions.authorizeClient(caller), input);
+  });
+  const cancelWorkValidation = Effect.fn("SilanService.cancelWorkValidation")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanWorkValidationTarget,
+  ) {
+    if (!delegation) return yield* unavailable;
+    return yield* delegation.cancelWorkValidation(yield* actions.authorizeClient(caller), input);
+  });
+  const startWorkBlindReview = Effect.fn("SilanService.startWorkBlindReview")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanStartWorkBlindReviewInput,
+  ) {
+    if (!delegation) return yield* unavailable;
+    return yield* delegation.startWorkBlindReview(
+      yield* actions.authorizeClient(caller),
+      input,
+      publishLiveEvent,
+      caller?.sessionId,
+    );
+  });
+  const decideWorkBlindReview = Effect.fn("SilanService.decideWorkBlindReview")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanDecideWorkBlindReviewInput,
+  ) {
+    if (!delegation) return yield* unavailable;
+    const owner = yield* actions.authorizeClient(caller);
+    const result = yield* delegation.decideWorkBlindReview(
+      owner,
+      input,
+      publishWorkChange,
+      publishLiveEvent,
+    );
+    yield* publishWorkMutationEvent(owner, result);
     return result;
   });
   const getBotRoster = Effect.fn("SilanService.getBotRoster")(
@@ -284,7 +380,12 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext) {
   );
   const mutateBotGroup = Effect.fn("SilanService.mutateBotGroup")(
     (caller: SilanStore.SilanCaller, input: SilanMutateBotGroupInput) =>
-      bots.mutateGroup(actions.authorizeClient(caller), input, publishLiveEvent),
+      bots.mutateGroup(
+        actions.authorizeClient(caller),
+        input,
+        publishLiveEvent,
+        delegation?.readWorkDiff,
+      ),
     (effect) => gate.withPermit(Effect.uninterruptible(effect)),
   );
   const launchBotThread = Effect.fn("SilanService.launchBotThread")(
@@ -728,6 +829,15 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext) {
     rebaseWork,
     mergeWorkFastForward,
     runWorkGate,
+    drainQueuedWork,
+    steerWork,
+    requestWorkRework,
+    releaseWorktree,
+    runWorkEval,
+    getWorkValidationStatus,
+    cancelWorkValidation,
+    startWorkBlindReview,
+    decideWorkBlindReview,
     getBotRoster,
     listBotTemplates,
     createBotFromTemplate,

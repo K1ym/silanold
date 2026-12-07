@@ -7,6 +7,7 @@ import {
   SILAN_BOT_MAX_DELEGATION_DEPTH,
   SilanLaunchBotThreadResult,
   type SilanBot,
+  type SilanBotError,
   type SilanBotGroup,
   type SilanBotGroupId,
   type SilanBotProjectMembership,
@@ -21,6 +22,11 @@ import {
   type SilanSpaceMountId,
   type SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
+import type {
+  SilanReadWorkDiffInput,
+  SilanReadWorkDiffResult,
+  SilanWorkRpcError,
+} from "@t3tools/contracts/silan/work";
 import type { SilanAccessDeniedError } from "@t3tools/contracts/silan/protocol";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -61,6 +67,19 @@ import {
 import type { SilanBotThreadSupervisor } from "./botThreadSupervisor.ts";
 import { makeGroupCrud } from "./groupCrud.ts";
 
+type ReadWorkDiff = (
+  owner: SilanOwner,
+  input: SilanReadWorkDiffInput,
+) => Effect.Effect<SilanReadWorkDiffResult, SilanWorkRpcError>;
+
+export type PrepareGroupWorkReview = (
+  authorize: Authorize,
+  change: Extract<SilanMutateBotGroupInput["change"], { action: "startBlindReview" }>,
+) => Effect.Effect<
+  { readonly headCommit: string; readonly patch: string },
+  SilanBotError | SilanAccessDeniedError
+>;
+
 const launchThreadReceiptCodec = Schema.fromJsonString(SilanLaunchBotThreadResult);
 const GROUP_DISCUSSION_DIR_SEGMENTS = ["silan", "group-discussions"] as const;
 
@@ -79,11 +98,43 @@ export function makeBotGroups(
     authorize: Authorize,
     input: SilanMutateBotGroupInput,
     notify: PublishBotEvent,
+    readWorkDiff?: ReadWorkDiff,
   ) {
-    if (isBlindReviewGroupChange(input.change)) {
-      return yield* mutateBlindReview(authorize, { ...input, change: input.change }, notify);
+    if (!isBlindReviewGroupChange(input.change)) {
+      return yield* mutateGroupCrud(authorize, { ...input, change: input.change }, notify);
     }
-    return yield* mutateGroupCrud(authorize, { ...input, change: input.change }, notify);
+    const prepare: PrepareGroupWorkReview = Effect.fn("SilanBotService.prepareGroupWorkReview")(
+      function* (authorize, change) {
+        const { workId, headCommit } = change.subject;
+        if (!readWorkDiff || !workId) return yield* fail("invalidTransition");
+        const owner = yield* authorize;
+        const group = yield* readActiveGroup(owner, change.groupId);
+        if (!group) return yield* fail("groupNotFound");
+        if (group.revision !== change.expectedRevision) return yield* fail("revisionConflict");
+        const [work] = yield* sql`
+          SELECT 1 FROM silan_work
+          WHERE id = ${workId} AND environment_id = ${owner.environmentId}
+            AND owner_scope = ${owner.ownerScope} AND principal_id = ${owner.principalId}
+            AND status != 'revoked'
+            AND (conversation_id = ${group.conversationId} OR space_id = ${group.spaceId ?? null})
+        `;
+        if (!work) return yield* fail("notFound");
+        const page = yield* readWorkDiff(owner, {
+          workId,
+          maxBytes: 32_768,
+          ...(headCommit === undefined ? {} : { headCommit }),
+        }).pipe(Effect.mapError(() => fail("invalidTransition")));
+        if (!page.diff) return yield* fail("invalidTransition");
+        const label = page.truncated ? "Candidate patch (first page)" : "Candidate patch";
+        return {
+          headCommit: page.headCommit,
+          patch: `${label}:
+${page.diff}`,
+        };
+      },
+      Effect.catchTags({ SqlError: sqlFailed }),
+    );
+    return yield* mutateBlindReview(authorize, { ...input, change: input.change }, notify, prepare);
   });
 
   const prepareGroupDiscussionDirectory = Effect.fn("SilanBotService.prepareGroupDiscussionDir")(

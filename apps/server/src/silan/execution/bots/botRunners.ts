@@ -1,3 +1,4 @@
+import { validateWorkModelOptions } from "../workModelOptions.ts";
 import {
   CommandId,
   DEFAULT_MODEL_BY_PROVIDER,
@@ -215,6 +216,12 @@ function makeBotRunnerHelpers(deps: SilanBotDeps) {
       if (!hasAdapters) {
         driver = providerSnapshot.driver;
       }
+    }
+    if (runner.options?.length) {
+      if (!execution) return yield* fail("providerUnavailable");
+      yield* validateWorkModelOptions(execution, { ...runner, options: runner.options }).pipe(
+        Effect.mapError(() => fail("providerUnavailable")),
+      );
     }
     return driver;
   });

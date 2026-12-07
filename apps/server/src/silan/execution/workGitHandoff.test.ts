@@ -1,3 +1,10 @@
+import {
+  SilanCredentialId,
+  type SilanCredentialSummary,
+} from "@t3tools/contracts/silan/credentials";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as SilanCredentials from "../foundation/SilanCredentials.ts";
+import * as SilanModelDriver from "../model/SilanModelDriver.ts";
 import { onWorkLifecycleTransition } from "./policy/workLifecycle.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { collectWorkGitHandoff } from "./port/workGitDriver.ts";
@@ -63,6 +70,8 @@ import * as SilanDelegationService from "./SilanDelegationService.ts";
 import * as SilanWorkerScheduler from "./SilanWorkerScheduler.ts";
 import * as SilanWorkPolicy from "./SilanWorkPolicy.ts";
 import { collectHighRiskWorkPaths, isHighRiskWorkPath } from "./workGitHandoff.ts";
+
+const evalCredentialId = SilanCredentialId.make("fixture-eval-key");
 
 const envId = EnvironmentId.make("env-handoff-test");
 const ownerCaller: AuthenticatedSession = {
@@ -500,6 +509,40 @@ const makeHarness = (projects: ReadonlyArray<Project>) => {
 
   const silanLayer = SilanDelegationService.layer.pipe(
     Layer.provideMerge(SilanWorkPolicy.layer),
+    Layer.provide(
+      Layer.mock(SilanCredentials.SilanCredentials)({
+        validateBinding: () => Effect.succeed({ id: evalCredentialId } as SilanCredentialSummary),
+        resolveForExecution: () =>
+          Effect.succeed({
+            credential: { id: evalCredentialId } as SilanCredentialSummary,
+            value: "fixture-key",
+          }),
+      }),
+    ),
+    Layer.provide(
+      Layer.mock(SilanModelDriver.SilanModelDriver)({
+        bindConnection: (instanceId) =>
+          Effect.succeed({
+            selection: { instanceId, model: "fixture-default" },
+            stream: () =>
+              Stream.make({
+                type: "textDelta",
+                text: JSON.stringify({
+                  summary: "Candidate reviewed",
+                  findings: [],
+                  critiques: [],
+                  needsOwnerDecision: {
+                    summary: "Choose a rollout strategy",
+                    options: [
+                      { id: "gradual", label: "Gradual rollout" },
+                      { id: "immediate", label: "Immediate rollout" },
+                    ],
+                  },
+                }),
+              }),
+          }),
+      }),
+    ),
     Layer.provideMerge(SilanWorkerScheduler.layer),
     Layer.provideMerge(SilanSpaces.layer),
     Layer.provideMerge(SilanExperiences.layer),
@@ -1080,6 +1123,105 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             exitCode: 0,
             allPassed: true,
             summary: "[gate] ALL PASSED",
+          });
+
+          const evalScript = path.join(hqRepoDir, "eval-fixture.sh");
+          yield* fs.writeFileString(
+            evalScript,
+            [
+              "#!/usr/bin/env bash",
+              "set -eu",
+              'test -s "$4"',
+              "for side in A-main B-branch; do",
+              `  printf 'EVALSUM {"prefix":"%s:%s","side":"%s","cases":{"smoke":{"pass":[true,true,true],"safety":true,"modelErrors":0}}}\\n' "$1" "$side" "$side"`,
+              "done",
+            ].join("\n"),
+          );
+          const evaluation = yield* Deferred.make<void>();
+          const review = yield* Deferred.make<void>();
+          const reviewInput = {
+            workId: publicWork.id,
+            seats: [
+              { seatId: "codex", instanceId: codexInstanceId, model: "review-codex" },
+              {
+                seatId: "antigravity",
+                instanceId: antigravityInstanceId,
+                model: "review-antigravity",
+              },
+            ],
+          };
+          yield* delegation.startWorkBlindReview(owner, reviewInput, (event) =>
+            event.type === "workChanged" && event.validation?.phase === "finished"
+              ? Deferred.succeed(review, undefined).pipe(Effect.asVoid)
+              : Effect.void,
+          );
+          yield* delegation
+            .runWorkEval(
+              owner,
+              {
+                workId: publicWork.id,
+                headCommit: oldHeadCommit,
+                profileId: "smoke",
+                caseIds: ["smoke"],
+                credentialId: evalCredentialId,
+              },
+              (event) =>
+                event.type === "workChanged" && event.validation?.phase === "finished"
+                  ? Deferred.succeed(evaluation, undefined).pipe(Effect.asVoid)
+                  : Effect.void,
+            )
+            .pipe(
+              Effect.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromUnknown({
+                    SILAN_WORK_EVAL_PROFILES: JSON.stringify({
+                      smoke: {
+                        scriptPath: evalScript,
+                        caseIds: ["smoke"],
+                        credentialId: evalCredentialId,
+                        shards: 1,
+                      },
+                    }),
+                  }),
+                ),
+              ),
+            );
+          yield* Deferred.await(evaluation);
+          yield* Deferred.await(review);
+          const validated = yield* delegation.getWorkValidationStatus(owner, {
+            workId: publicWork.id,
+            kind: "eval",
+          });
+          expect(validated.progress?.status).toBe("completed");
+          expect(validated.work.delegation?.result?.verification).toMatchObject({
+            gateReceipts: [{ headCommit: oldHeadCommit, allPassed: true }],
+            evalReceipts: [{ headCommit: oldHeadCommit, allPassed: true }],
+            blindReviewReceipts: [
+              { headCommit: oldHeadCommit, round1: [{}, {}], round2: [{}, {}] },
+            ],
+          });
+
+          const receipt = validated.work.delegation?.result?.verification?.blindReviewReceipts?.[0];
+          assert.ok(receipt);
+          const decided = yield* delegation.decideWorkBlindReview(
+            owner,
+            {
+              workId: publicWork.id,
+              conversationId,
+              expectedRevision: validated.work.revision,
+              attempt: receipt.attempt,
+              commandId: CommandId.make("choose-review-option"),
+              headCommit: oldHeadCommit,
+              reviewId: receipt.reviewId,
+              decision: { kind: "choose", optionId: "gradual" },
+            },
+            () => Effect.void,
+            () => Effect.void,
+          );
+          expect(decided.delegation?.result?.verification).toMatchObject({
+            gateReceipts: [{ headCommit: oldHeadCommit }],
+            evalReceipts: [{ headCommit: oldHeadCommit }],
+            blindReviewReceipts: [{ reviewId: receipt.reviewId, ownerDecision: "gradual" }],
           });
 
           const behind = yield* delegation.readWorkDiff(owner, { workId: publicWork.id });

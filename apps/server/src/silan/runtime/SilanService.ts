@@ -194,23 +194,12 @@ import type {
 } from "@t3tools/contracts/silan/temporal";
 import type {
   SilanCancelWorkInput,
-  SilanDecideWorkInput,
   SilanDecideWorkResult,
-  SilanListWorkInput,
-  SilanMergeWorkFastForwardInput,
-  SilanMergeWorkFastForwardResult,
-  SilanReadWorkDiffInput,
-  SilanReadWorkDiffResult,
   SilanReadWorkFile,
   SilanReadWorkFileResult,
-  SilanRebaseWorkInput,
-  SilanRebaseWorkResult,
   SilanRecordWorkJudgement,
-  SilanRunWorkGateInput,
-  SilanRunWorkGateResult,
   SilanStartWorkInput,
   SilanWork,
-  SilanWorkAttemptInput,
   SilanWorkId,
   SilanWorkProposal,
   SilanWorkResultTarget,
@@ -265,57 +254,40 @@ type NoteOperation<Input> = (
   input: Input,
 ) => Effect.Effect<SilanMutateNotesResult, SilanNoteMutationError>;
 
+type SilanWorkMethods = Pick<
+  ReturnType<typeof makeWorkAndBotsMethods>,
+  | "listWork"
+  | "approveWork"
+  | "revokeWork"
+  | "startWork"
+  | "cancelWork"
+  | "acceptWork"
+  | "rejectWork"
+  | "readWorkDiff"
+  | "rebaseWork"
+  | "mergeWorkFastForward"
+  | "drainQueuedWork"
+  | "steerWork"
+  | "requestWorkRework"
+  | "releaseWorktree"
+  | "runWorkEval"
+  | "getWorkValidationStatus"
+  | "cancelWorkValidation"
+  | "startWorkBlindReview"
+  | "decideWorkBlindReview"
+  | "runWorkGate"
+>;
+
+type StoreMethods = Pick<
+  SilanStore.SilanStore["Service"],
+  "getConversation" | "listConversations" | "listMessages"
+> &
+  SilanWorkMethods;
+
 export class SilanService extends Context.Service<
   SilanService,
-  Pick<
-    SilanStore.SilanStore["Service"],
-    "getConversation" | "listConversations" | "listMessages"
-  > & {
+  StoreMethods & {
     readonly recoverWork: Effect.Effect<void, SqlError.SqlError>;
-    readonly listWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanListWorkInput,
-    ) => Effect.Effect<{ readonly works: ReadonlyArray<SilanWork> }, SilanWorkRpcError>;
-    readonly approveWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanDecideWorkInput,
-    ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
-    readonly revokeWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanDecideWorkInput,
-    ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
-    readonly startWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanStartWorkInput,
-    ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
-    readonly cancelWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanCancelWorkInput,
-    ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
-    readonly acceptWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanWorkAttemptInput,
-    ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
-    readonly rejectWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanWorkAttemptInput,
-    ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
-    readonly readWorkDiff: (
-      caller: SilanStore.SilanCaller,
-      input: SilanReadWorkDiffInput,
-    ) => Effect.Effect<SilanReadWorkDiffResult, SilanWorkRpcError>;
-    readonly rebaseWork: (
-      caller: SilanStore.SilanCaller,
-      input: SilanRebaseWorkInput,
-    ) => Effect.Effect<SilanRebaseWorkResult, SilanWorkRpcError>;
-    readonly mergeWorkFastForward: (
-      caller: SilanStore.SilanCaller,
-      input: SilanMergeWorkFastForwardInput,
-    ) => Effect.Effect<SilanMergeWorkFastForwardResult, SilanWorkRpcError>;
-    readonly runWorkGate: (
-      caller: SilanStore.SilanCaller,
-      input: SilanRunWorkGateInput,
-    ) => Effect.Effect<SilanRunWorkGateResult, SilanWorkRpcError>;
     readonly getBotRoster: (
       caller: SilanStore.SilanCaller,
       input?: SilanGetBotRosterInput,
@@ -414,7 +386,9 @@ export class SilanService extends Context.Service<
       commandId: CommandId,
       input: SilanWorkProposal,
     ) => Effect.Effect<
-      SilanDecideWorkResult & { readonly memoryGrants?: SilanGrantMemoriesToBotResult | undefined },
+      SilanDecideWorkResult & {
+        readonly memoryGrants?: SilanGrantMemoriesToBotResult | undefined;
+      },
       SilanWorkRpcError
     >;
     readonly isBotThread: (

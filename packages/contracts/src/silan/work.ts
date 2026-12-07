@@ -4,8 +4,6 @@ import {
   SilanCredentialBindings,
   SilanCredentialId,
 } from "./credentialSchemas.ts";
-import { SilanMcpOperation } from "./mcp.ts";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
@@ -13,7 +11,6 @@ import {
   CheckpointRef,
   EnvironmentId,
   IsoDateTime,
-  ProjectId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -24,29 +21,28 @@ import { ProviderInstanceId } from "../providerInstance.ts";
 import { OrchestrationV2ProviderTurnTokenUsage } from "../orchestrationV2.ts";
 import { TurnTokenUsage } from "../providerRuntime.ts";
 import {
-  SilanBotId,
   SilanConversationId,
-  SilanConversationTitle,
   SilanExperienceRef,
   SilanMatterId,
-  SilanMemoryId,
-  SilanPinnedNoteReference,
   SilanPrincipalId,
   SilanRevision,
   SilanRunId,
   SilanScopeId,
   SilanSpaceId,
-  SilanSpaceMountId,
   isWellFormedUnicode,
 } from "./domain.ts";
-import { SILAN_WORK_MAX_GRANTED_MEMORIES, SilanMemoryGrantReason } from "./memory.ts";
 import {
   SilanCommandId,
   SilanCommandConflictError,
   SilanReadError,
   SilanReceipt,
 } from "./protocol.ts";
-import { SilanDelegationAskRule, SilanWorkActions } from "./delegation.ts";
+import { SilanReasoningEffort } from "../settings.ts";
+import {
+  SilanDelegationAskRule,
+  SilanWorkValidationKind,
+  SilanWorkValidationProgress,
+} from "./delegation.ts";
 
 // Defined in `delegation.ts` (a leaf module) so `settings.ts` can bound its
 // `silanDelegation` limits and `protocol.ts` can carry Work progress events
@@ -62,206 +58,63 @@ export {
   SilanWorkProgressStep,
   SilanWorkTestCount,
 } from "./delegation.ts";
+import { SilanWorkId, SilanWorkProgress } from "./delegation.ts";
 import {
-  SILAN_WORK_MAX_BUDGET,
-  SILAN_WORK_MAX_MINUTES,
-  SilanWorkId,
-  SilanWorkProgress,
-} from "./delegation.ts";
-export const SILAN_WORK_MAX_INPUTS = 4;
-export const SILAN_WORK_MAX_GOAL_LENGTH = 2_000;
-export const SILAN_WORK_MAX_APPROVAL_REASON_LENGTH = 240;
+  gitSha,
+  SilanWorkBlindReviewReceipt,
+  SilanWorkEvalReceipt,
+} from "./workValidationReceipts.ts";
+export {
+  SilanWorkBlindReviewCheckpoint,
+  SilanWorkBlindReviewReceipt,
+  SilanWorkEvalReceipt,
+} from "./workValidationReceipts.ts";
+
+import {
+  baseRef,
+  boundedText,
+  proposalFields,
+  rowCount,
+  SILAN_WORK_MAX_APPROVAL_REASON_LENGTH,
+  SILAN_WORK_MAX_COLUMNS,
+  SILAN_WORK_MAX_CRITERIA,
+  SILAN_WORK_MAX_EVIDENCE_LENGTH,
+  SILAN_WORK_MAX_PATH_LENGTH,
+  SilanWorkCategory,
+  SilanWorkParameters,
+  SilanWorkRelativePath,
+  SilanWorkResource,
+} from "./workProposal.ts";
+
+export {
+  SILAN_WORK_MAX_APPROVAL_REASON_LENGTH,
+  SILAN_WORK_MAX_COLUMNS,
+  SILAN_WORK_MAX_COLUMN_LENGTH,
+  SILAN_WORK_MAX_CRITERIA,
+  SILAN_WORK_MAX_CRITERION_LENGTH,
+  SILAN_WORK_MAX_EVIDENCE_LENGTH,
+  SILAN_WORK_MAX_GOAL_LENGTH,
+  SILAN_WORK_MAX_INPUTS,
+  SilanWorkCategory,
+  SilanWorkMountSpec,
+  SilanWorkParameters,
+  SilanWorkProposal,
+  SilanWorkResource,
+  type SilanWorkAcceptance,
+} from "./workProposal.ts";
+
 const SILAN_WORK_MAX_PENDING_REASONS = 8;
 export const SILAN_WORK_MAX_BOUNDARY_ITEMS = 8;
 export const SILAN_WORK_MAX_BOUNDARY_SUMMARY_LENGTH = 512;
 export const SILAN_WORK_MAX_REPAIR_NOTE_LENGTH = 500;
-
-export const SilanWorkCategory = Schema.Literals(["read", "write"]);
-export type SilanWorkCategory = typeof SilanWorkCategory.Type;
-const categories = Schema.Array(SilanWorkCategory).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(SilanWorkCategory.literals.length),
-  Schema.makeFilter((values) => new Set(values).size === values.length),
-);
-const budget = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: SILAN_WORK_MAX_BUDGET }));
-const goal = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(SILAN_WORK_MAX_GOAL_LENGTH),
-  Schema.makeFilter(isWellFormedUnicode),
-);
-const materialId = Schema.NonEmptyString.check(Schema.isMaxLength(128));
-export const SILAN_WORK_MAX_CRITERIA = 6;
 export const SILAN_WORK_FILE_PREVIEW_BYTES = 8192;
 export const SILAN_WORK_DIFF_DEFAULT_MAX_BYTES = 32_768;
 const SILAN_WORK_DIFF_MAX_BYTES = 262_144;
-export const SILAN_WORK_MAX_EVIDENCE_LENGTH = 256;
-const SILAN_WORK_MAX_PATH_LENGTH = 240;
-export const SILAN_WORK_MAX_CRITERION_LENGTH = 240;
-export const SILAN_WORK_MAX_COLUMNS = 16;
-export const SILAN_WORK_MAX_COLUMN_LENGTH = 80;
-
-const boundedText = (max: number) =>
-  Schema.NonEmptyString.check(Schema.isMaxLength(max), Schema.makeFilter(isWellFormedUnicode));
-const SilanWorkRelativePath = boundedText(SILAN_WORK_MAX_PATH_LENGTH);
-const sha256 = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
-const gitSha = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/u));
-const correlationId = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(128),
-  Schema.makeFilter(isWellFormedUnicode),
-);
-const baseRef = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(200),
-  Schema.makeFilter(isWellFormedUnicode),
-);
-const rowCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-const columns = Schema.Array(boundedText(SILAN_WORK_MAX_COLUMN_LENGTH)).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(SILAN_WORK_MAX_COLUMNS),
-  Schema.makeFilter((values) => new Set(values).size === values.length),
-);
-const path = SilanWorkRelativePath;
-const machineCheck = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("fileExists"), path }),
-  Schema.Struct({ kind: Schema.Literal("csvColumns"), path, columns }),
-  Schema.Struct({
-    kind: Schema.Literal("csvRowCount"),
-    path,
-    min: Schema.optionalKey(rowCount),
-    max: Schema.optionalKey(rowCount),
-  }).check(
-    Schema.makeFilter(
-      ({ min, max }) =>
-        (min !== undefined || max !== undefined) && (max === undefined || (min ?? 0) <= max),
-    ),
-  ),
-  Schema.Struct({
-    kind: Schema.Literal("textContains"),
-    path,
-    text: boundedText(SILAN_WORK_MAX_EVIDENCE_LENGTH),
-  }),
-  Schema.Struct({ kind: Schema.Literal("jsonParses"), path }),
-]);
-const acceptance = Schema.Array(
-  Schema.Struct({
-    description: TrimmedNonEmptyString.check(
-      Schema.isMaxLength(SILAN_WORK_MAX_CRITERION_LENGTH),
-      Schema.makeFilter(isWellFormedUnicode),
-    ),
-    check: Schema.optionalKey(machineCheck),
-  }),
-).check(Schema.isMinLength(1), Schema.isMaxLength(SILAN_WORK_MAX_CRITERIA));
-export type SilanWorkAcceptance = typeof acceptance.Type;
-
-const SilanWorkTarget = Schema.Literals(["mountedRepo", "sandbox"]);
-
-const grantedMemoryIds = Schema.Array(SilanMemoryId).check(
-  Schema.isMaxLength(SILAN_WORK_MAX_GRANTED_MEMORIES),
-  Schema.makeFilter((ids) => new Set(ids).size === ids.length),
-);
-
-const proposalFields = {
-  title: SilanConversationTitle,
-  goal,
-  categories,
-  budget,
-  correlationId: Schema.optionalKey(correlationId),
-  baseRef: Schema.optionalKey(baseRef),
-  options: Schema.optionalKey(ProviderOptionSelections),
-  botId: Schema.optionalKey(SilanBotId),
-  spaceId: Schema.optionalKey(SilanSpaceId),
-  mountId: Schema.optionalKey(SilanSpaceMountId),
-  projectId: Schema.optionalKey(ProjectId),
-  actions: Schema.optionalKey(SilanWorkActions),
-  acceptance: Schema.optionalKey(acceptance),
-  mcpOperation: Schema.optionalKey(SilanMcpOperation),
-  grantedMemoryIds: Schema.optionalKey(grantedMemoryIds),
-  memoryGrantReason: Schema.optionalKey(SilanMemoryGrantReason),
-  credentialBindings: Schema.optionalKey(SilanCredentialBindings),
-};
-
-export const SilanWorkProposal = Schema.Struct({
-  ...proposalFields,
-  target: Schema.optionalKey(SilanWorkTarget),
-  /**
-   * Silan's verdict on whether the user must approve this Work. `true` keeps the
-   * proposal pending for the user; `false` proceeds through the configured
-   * delegation scope for self-approval.
-   */
-  askUser: Schema.Boolean.pipe(
-    // Absent asks: the safe default keeps the proposal waiting for the user.
-    Schema.withDecodingDefault(Effect.succeed(true)),
-  ),
-  /** Recorded on the approval record either way: why Silan asked, or why she approved. */
-  approvalReason: Schema.optionalKey(
-    TrimmedNonEmptyString.check(
-      Schema.isMaxLength(SILAN_WORK_MAX_APPROVAL_REASON_LENGTH),
-      Schema.makeFilter(isWellFormedUnicode),
-    ),
-  ),
-  expiresInMinutes: Schema.Int.check(
-    Schema.isBetween({ minimum: 1, maximum: SILAN_WORK_MAX_MINUTES }),
-  ),
-  matterId: Schema.optionalKey(SilanMatterId),
-  includePinnedNote: Schema.optionalKey(Schema.Boolean),
-  materialIds: Schema.optionalKey(
-    Schema.Array(materialId).check(
-      Schema.isMaxLength(SILAN_WORK_MAX_INPUTS),
-      Schema.makeFilter((ids) => new Set(ids).size === ids.length),
-    ),
-  ),
-}).check(
-  Schema.makeFilter(
-    ({ materialIds, includePinnedNote }) =>
-      (materialIds?.length ?? 0) + (includePinnedNote ? 1 : 0) <= SILAN_WORK_MAX_INPUTS,
-  ),
-);
-export type SilanWorkProposal = typeof SilanWorkProposal.Type;
-
-const executor = Schema.Struct({ kind: Schema.Literals(["t3Provider", "silanMcp"]) });
-const input = Schema.Struct({
-  source: Schema.Union([
-    Schema.Struct({ kind: Schema.Literal("material"), materialId, revision: SilanRevision }),
-    SilanPinnedNoteReference,
-  ]),
-  name: Schema.NonEmptyString,
-  digest: Schema.NonEmptyString,
-  file: Schema.NonEmptyString,
-});
-export const SilanWorkParameters = Schema.Struct({
-  title: SilanConversationTitle,
-  goal,
-  inputs: Schema.Array(input).check(Schema.isMaxLength(SILAN_WORK_MAX_INPUTS)),
-  correlationId: proposalFields.correlationId,
-  baseRef: proposalFields.baseRef,
-  options: proposalFields.options,
-  botId: proposalFields.botId,
-  spaceId: proposalFields.spaceId,
-  mountId: proposalFields.mountId,
-  projectId: proposalFields.projectId,
-  acceptance: proposalFields.acceptance,
-  mcpOperation: proposalFields.mcpOperation,
-  credentialBindings: proposalFields.credentialBindings,
-});
-export type SilanWorkParameters = typeof SilanWorkParameters.Type;
-
-export const SilanWorkResource = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("sandboxDirectory"),
-    directory: Schema.NonEmptyString,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("projectWorktree"),
-    projectId: ProjectId,
-    spaceId: Schema.optionalKey(SilanSpaceId),
-    mountId: Schema.optionalKey(SilanSpaceMountId),
-    directory: Schema.NonEmptyString,
-    branch: Schema.NullOr(TrimmedNonEmptyString),
-    baseCommit: TrimmedNonEmptyString,
-  }),
-]);
-export type SilanWorkResource = typeof SilanWorkResource.Type;
 
 const resource = SilanWorkResource;
-
+const executor = Schema.Struct({ kind: Schema.Literals(["t3Provider", "silanMcp"]) });
+const path = SilanWorkRelativePath;
+const sha256 = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const workStatus = Schema.Literals([
   "starting",
   "running",
@@ -440,6 +293,8 @@ export const SilanWorkVerificationRecord = Schema.Struct({
   ),
   at: IsoDateTime,
   gateReceipts: Schema.optionalKey(Schema.Array(SilanWorkGateReceipt)),
+  evalReceipts: Schema.optionalKey(Schema.Array(SilanWorkEvalReceipt)),
+  blindReviewReceipts: Schema.optionalKey(Schema.Array(SilanWorkBlindReviewReceipt)),
 });
 export type SilanWorkVerificationRecord = typeof SilanWorkVerificationRecord.Type;
 
@@ -466,6 +321,14 @@ export const SilanWorkResult = Schema.Struct({
   confirmedSelection: Schema.optionalKey(SilanWorkConfirmedSelection),
   gitHandoff: Schema.optionalKey(SilanWorkGitHandoff),
   mergeReceipt: Schema.optionalKey(SilanWorkMergeReceipt),
+  mergeProposed: Schema.optionalKey(
+    Schema.Struct({
+      headCommit: gitSha,
+      targetBranch: Schema.String,
+      targetHeadCommit: gitSha,
+      highRiskPaths: Schema.Array(Schema.String),
+    }),
+  ),
 });
 export type SilanWorkResult = typeof SilanWorkResult.Type;
 
@@ -569,6 +432,13 @@ export const SilanWorkApproval = Schema.Struct({
       expiresInMinutes: Schema.optionalKey(Schema.Tuple([Schema.Int, Schema.Int])),
     }),
   ),
+  autoStart: Schema.optionalKey(
+    Schema.Struct({
+      commandId: SilanCommandId,
+      status: Schema.Literals(["queued_to_start", "blocked"]),
+      reason: Schema.optionalKey(Schema.String),
+    }),
+  ),
   /** Executor chosen at start when an askBefore rule sent the Work back to proposed. */
   selectedInstanceId: Schema.optionalKey(ProviderInstanceId),
   selectedModel: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
@@ -618,7 +488,7 @@ export const SilanWorkGrant = Schema.Struct({
   workId: SilanWorkId,
   category: SilanWorkCategory,
   resource,
-  budget,
+  budget: proposalFields.budget,
   expiresAt: IsoDateTime,
   approvedParameterHash: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
   revision: SilanRevision,
@@ -636,16 +506,23 @@ export const SilanListWorkInput = Schema.Struct({
 export type SilanListWorkInput = typeof SilanListWorkInput.Type;
 export const SilanListWorkResult = Schema.Struct({ works: Schema.Array(SilanWork) });
 
-export const SilanDecideWorkInput = Schema.Struct({
+const workCommandFields = {
   conversationId: SilanConversationId,
   workId: SilanWorkId,
   expectedRevision: SilanRevision,
   commandId: SilanCommandId,
+};
+export const SilanDecideWorkInput = Schema.Struct({
+  ...workCommandFields,
+  startImmediately: Schema.optionalKey(Schema.Boolean),
+  instanceId: Schema.optionalKey(ProviderInstanceId),
+  model: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  options: Schema.optionalKey(ProviderOptionSelections),
 });
 export type SilanDecideWorkInput = typeof SilanDecideWorkInput.Type;
 
 export const SilanStartWorkInput = Schema.Struct({
-  ...SilanDecideWorkInput.fields,
+  ...workCommandFields,
   instanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   options: Schema.optionalKey(ProviderOptionSelections),
@@ -654,7 +531,7 @@ export const SilanStartWorkInput = Schema.Struct({
 export type SilanStartWorkInput = typeof SilanStartWorkInput.Type;
 
 export const SilanWorkAttemptInput = Schema.Struct({
-  ...SilanDecideWorkInput.fields,
+  ...workCommandFields,
   attempt: SilanWorkDelegation.fields.attempt,
 });
 export type SilanWorkAttemptInput = typeof SilanWorkAttemptInput.Type;
@@ -684,7 +561,11 @@ export const SilanRecordWorkJudgement = Schema.Struct({
 });
 export type SilanRecordWorkJudgement = typeof SilanRecordWorkJudgement.Type;
 
-export const SilanDecideWorkResult = Schema.Struct({ work: SilanWork, receipt: SilanReceipt });
+export const SilanDecideWorkResult = Schema.Struct({
+  work: SilanWork,
+  receipt: SilanReceipt,
+  startStatus: Schema.optionalKey(Schema.Literals(["queued_to_start", "started", "blocked"])),
+});
 export type SilanDecideWorkResult = typeof SilanDecideWorkResult.Type;
 
 export const SilanReadWorkDiffInput = Schema.Struct({
@@ -702,6 +583,8 @@ export type SilanReadWorkDiffInput = typeof SilanReadWorkDiffInput.Type;
 export const SilanReadWorkDiffResult = Schema.Struct({
   baseCommit: gitSha,
   headCommit: gitSha,
+  targetHeadCommit: Schema.optionalKey(gitSha),
+  behindTarget: Schema.optionalKey(Schema.Boolean),
   diff: Schema.String,
   byteOffset: rowCount,
   byteLength: rowCount,
@@ -794,6 +677,104 @@ export const SilanRunWorkGateResult = Schema.Struct({
 });
 export type SilanRunWorkGateResult = typeof SilanRunWorkGateResult.Type;
 
+export const SilanSteerWorkInput = Schema.Struct({
+  ...SilanWorkAttemptInput.fields,
+  text: boundedText(8000),
+  threadId: Schema.optionalKey(ThreadId),
+  runId: Schema.optionalKey(RunId),
+});
+export type SilanSteerWorkInput = typeof SilanSteerWorkInput.Type;
+export const SilanSteerWorkResult = Schema.Struct({
+  work: SilanWork,
+  threadId: ThreadId,
+  runId: RunId,
+  sequence: rowCount,
+  disposition: Schema.Literals(["submitted", "continued"]),
+});
+
+export const SilanRequestWorkReworkInput = Schema.Struct({
+  ...SilanWorkAttemptInput.fields,
+  expectedHeadCommit: gitSha,
+  instructions: boundedText(SILAN_WORK_MAX_REPAIR_NOTE_LENGTH),
+  gateReceiptId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  blindReviewId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+});
+export type SilanRequestWorkReworkInput = typeof SilanRequestWorkReworkInput.Type;
+
+export const SilanReleaseWorktreeInput = Schema.Struct({ workId: SilanWorkId });
+export type SilanReleaseWorktreeInput = typeof SilanReleaseWorktreeInput.Type;
+export const SilanReleaseWorktreeResult = Schema.Struct({ released: Schema.Boolean });
+const profileId = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/),
+);
+export const SilanRunWorkGateProfileInput = Schema.Struct({
+  workId: SilanWorkId,
+  headCommit: gitSha,
+  profileId: profileId.check(Schema.isMaxLength(64)),
+  targetPaths: SilanRunWorkGateInput.fields.targetPaths,
+});
+export type SilanRunWorkGateProfileInput = typeof SilanRunWorkGateProfileInput.Type;
+export const SilanRunWorkEvalInput = Schema.Struct({
+  workId: SilanWorkId,
+  headCommit: gitSha,
+  profileId,
+  credentialId: SilanCredentialId,
+  caseIds: Schema.Array(profileId).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(100),
+    Schema.makeFilter((ids) => new Set(ids).size === ids.length),
+  ),
+});
+export type SilanRunWorkEvalInput = typeof SilanRunWorkEvalInput.Type;
+export const SilanStartWorkBlindReviewInput = Schema.Struct({
+  workId: SilanWorkId,
+  headCommit: Schema.optionalKey(gitSha),
+  seats: Schema.Array(
+    Schema.Struct({
+      seatId: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,64}$/)),
+      instanceId: ProviderInstanceId,
+      model: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+      reasoningEffort: Schema.optionalKey(Schema.NullOr(SilanReasoningEffort)),
+    }),
+  ).check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(4),
+    Schema.makeFilter((seats) => new Set(seats.map(({ seatId }) => seatId)).size === seats.length),
+  ),
+});
+export type SilanStartWorkBlindReviewInput = typeof SilanStartWorkBlindReviewInput.Type;
+export const SilanDecideWorkBlindReviewInput = Schema.Struct({
+  ...SilanWorkAttemptInput.fields,
+  headCommit: gitSha,
+  reviewId: TrimmedNonEmptyString,
+  decision: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("choose"), optionId: TrimmedNonEmptyString }),
+    Schema.Struct({ kind: Schema.Literal("rework") }),
+  ]),
+});
+export type SilanDecideWorkBlindReviewInput = typeof SilanDecideWorkBlindReviewInput.Type;
+export const SilanWorkValidationTarget = Schema.Struct({
+  workId: SilanWorkId,
+  kind: SilanWorkValidationKind,
+});
+export type SilanWorkValidationTarget = typeof SilanWorkValidationTarget.Type;
+export const SilanWorkValidationStatus = Schema.Struct({
+  kind: SilanWorkValidationKind,
+  progress: Schema.NullOr(SilanWorkValidationProgress),
+  work: SilanWork,
+});
+export type SilanWorkValidationStatus = typeof SilanWorkValidationStatus.Type;
+export const SilanRunWorkGateRequest = Schema.Union([
+  SilanRunWorkGateProfileInput,
+  SilanRunWorkGateInput,
+]);
+export type SilanRunWorkGateRequest = typeof SilanRunWorkGateRequest.Type;
+export const SilanRunWorkGateResponse = Schema.Union([
+  SilanRunWorkGateResult,
+  SilanWorkValidationStatus,
+]);
+export type SilanRunWorkGateResponse = typeof SilanRunWorkGateResponse.Type;
+
 export class SilanWorkError extends Schema.TaggedError<SilanWorkError>()("SilanWorkError", {
   reason: Schema.Literals([
     "notFound",
@@ -804,6 +785,7 @@ export class SilanWorkError extends Schema.TaggedError<SilanWorkError>()("SilanW
     "invalidScope",
     "parametersChanged",
     "budgetExhausted",
+    "concurrencyLimit",
     "invalidInputs",
     "proposalLimit",
     "sandboxUnavailable",

@@ -3,7 +3,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 export type SilanWorkCoordinatorTransition = {
-  readonly kind: "completed" | "failed" | "blocked" | "unblocked" | "terminal";
+  readonly kind:
+    | "completed"
+    | "failed"
+    | "blocked"
+    | "credentialBlocked"
+    | "unblocked"
+    | "terminal";
   readonly work: SilanWork;
   readonly sequence?: number;
 };

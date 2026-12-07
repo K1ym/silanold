@@ -89,15 +89,15 @@ export function makeWorkStop({
         Effect.gen(function* () {
           const committed = yield* policy.decide(authorize, input, false);
           const row = yield* latest(input.workId);
-          if (!row || !active(row.delegation.status)) return { committed };
-          const work = yield* fence(
-            committed.result.work,
-            row,
-            committed.result.receipt.committedAt,
-          );
+          const activeRow = row && active(row.delegation.status) ? row : undefined;
+          const work = activeRow
+            ? yield* fence(committed.result.work, activeRow, committed.result.receipt.committedAt)
+            : committed.result.work;
+          if (!committed.replayed)
+            yield* publishWorkLifecycle({ kind: "terminal", work, sequence: committed.sequence });
           return {
             committed: { ...committed, result: { ...committed.result, work } },
-            delegation: row.delegation,
+            delegation: activeRow?.delegation,
           };
         }),
       );
@@ -107,12 +107,6 @@ export function makeWorkStop({
         const owner = yield* authorize;
         yield* policy.releaseWorktree(owner, { workId: input.workId }).pipe(Effect.ignore);
       }
-      if (!committed.replayed)
-        yield* publishWorkLifecycle({
-          kind: "terminal",
-          work: committed.result.work,
-          sequence: committed.sequence,
-        });
       return committed;
     },
     (effect, _authorize, input) =>
@@ -124,29 +118,42 @@ export function makeWorkStop({
 
   const cancel = Effect.fn("SilanDelegationService.cancel")(
     function* (authorize: Authorize, input: SilanCancelWorkInput) {
-      const committed = yield* store.commitWork(
-        authorize,
-        "cancelWork",
-        input.commandId,
-        [input.conversationId, input.workId, input.expectedRevision, input.attempt],
-        Effect.fn("SilanDelegationService.cancelClaim")(function* (_owner, now) {
-          const { work } = yield* policy.get(authorize, input);
-          if (work.revision !== input.expectedRevision) return yield* fail("revisionConflict");
-          const row = yield* latest(work.id);
-          if (!row || !active(row.delegation.status)) return yield* fail("notRunning");
-          if (row.delegation.attempt !== input.attempt) return yield* fail("revisionConflict");
-          return { work: yield* fence(work, row, now, input.commandId) };
-        }),
-      );
+      const committed = yield* sql
+        .withTransaction(
+          store
+            .commitWork(
+              authorize,
+              "cancelWork",
+              input.commandId,
+              [input.conversationId, input.workId, input.expectedRevision, input.attempt],
+              Effect.fn("SilanDelegationService.cancelClaim")(function* (_owner, now) {
+                const { work } = yield* policy.get(authorize, input);
+                if (work.revision !== input.expectedRevision)
+                  return yield* fail("revisionConflict");
+                const row = yield* latest(work.id);
+                if (!row || !active(row.delegation.status)) return yield* fail("notRunning");
+                if (row.delegation.attempt !== input.attempt)
+                  return yield* fail("revisionConflict");
+                return { work: yield* fence(work, row, now, input.commandId) };
+              }),
+            )
+            .pipe(
+              Effect.tap((committed) =>
+                committed.replayed
+                  ? Effect.void
+                  : publishWorkLifecycle({
+                      kind: "terminal",
+                      work: committed.result.work,
+                      sequence: committed.sequence,
+                    }),
+              ),
+            ),
+        )
+        .pipe(Effect.catchTags({ SqlError: failed }));
       if (!committed.replayed && committed.result.work.delegation) {
         yield* stop(committed.result.work.delegation);
       }
-      if (!committed.replayed)
-        yield* publishWorkLifecycle({
-          kind: "terminal",
-          work: committed.result.work,
-          sequence: committed.sequence,
-        });
+
       return committed;
     },
     (effect, _authorize, input) => lock.withLock(input.workId, Effect.uninterruptible(effect)),
@@ -166,11 +173,11 @@ export function makeWorkStop({
         const at = DateTime.formatIso(yield* DateTime.now);
         const updated = yield* fence(work, current, at);
         const sequence = yield* store.nextScopeEventSequence(owner, at);
+        yield* publishWorkLifecycle({ kind: "terminal", work: updated, sequence });
         return { work: updated, sequence };
       }),
     );
     if (changed?.work.delegation) {
-      yield* publishWorkLifecycle({ ...changed, kind: "terminal" });
       yield* notify(changed.work, changed.sequence);
       yield* stop(changed.work.delegation);
     }
@@ -209,14 +216,15 @@ export function makeWorkStop({
               AND owner_scope = ${owner.ownerScope})
         `;
         }
-        return { delegation, sequence: yield* store.nextScopeEventSequence(owner, at) };
+        const sequence = yield* store.nextScopeEventSequence(owner, at);
+        const updated = { ...work, delegation };
+        yield* publishWorkLifecycle({ kind: "terminal", work: updated, sequence });
+        return { work: updated, sequence };
       }),
     );
     if (changed) {
       yield* releaseThreadLease(row.delegation.threadId);
-      const updated = { ...work, delegation: changed.delegation };
-      yield* publishWorkLifecycle({ kind: "terminal", work: updated, sequence: changed.sequence });
-      yield* notify(updated, changed.sequence);
+      yield* notify(changed.work, changed.sequence);
     }
   });
 

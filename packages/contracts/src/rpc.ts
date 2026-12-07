@@ -1,3 +1,5 @@
+import { WsSilanWorkRpcGroup } from "./silanWorkRpc.ts";
+export { WsSilanWorkRpcGroup } from "./silanWorkRpc.ts";
 import { SilanConfigureMcpInput, SilanConfigureMcpResult, SilanMcpError } from "./silan/mcp.ts";
 import {
   SilanAnswerCredentialRequestInput,
@@ -63,24 +65,6 @@ import {
   SilanSpaceMutationError,
   SilanSpaceReadError,
 } from "./silan/spaces.ts";
-import {
-  SilanCancelWorkInput,
-  SilanWorkAttemptInput,
-  SilanDecideWorkInput,
-  SilanDecideWorkResult,
-  SilanListWorkInput,
-  SilanListWorkResult,
-  SilanMergeWorkFastForwardInput,
-  SilanMergeWorkFastForwardResult,
-  SilanReadWorkDiffInput,
-  SilanReadWorkDiffResult,
-  SilanRebaseWorkInput,
-  SilanRebaseWorkResult,
-  SilanRunWorkGateInput,
-  SilanRunWorkGateResult,
-  SilanStartWorkInput,
-  SilanWorkRpcError,
-} from "./silan/work.ts";
 import {
   SilanListMemoryAccessLogInput,
   SilanListMemoryAccessLogResult,
@@ -2612,72 +2596,6 @@ const WsSilanSetConversationTitleRpc = Rpc.make(WS_METHODS.silanSetConversationT
   error: SilanMutationError,
 });
 
-const WsSilanListWorkRpc = Rpc.make(WS_METHODS.silanListWork, {
-  payload: SilanListWorkInput,
-  success: SilanListWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanApproveWorkRpc = Rpc.make(WS_METHODS.silanApproveWork, {
-  payload: SilanDecideWorkInput,
-  success: SilanDecideWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanRevokeWorkRpc = Rpc.make(WS_METHODS.silanRevokeWork, {
-  payload: SilanDecideWorkInput,
-  success: SilanDecideWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanStartWorkRpc = Rpc.make(WS_METHODS.silanStartWork, {
-  payload: SilanStartWorkInput,
-  success: SilanDecideWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanCancelWorkRpc = Rpc.make(WS_METHODS.silanCancelWork, {
-  payload: SilanCancelWorkInput,
-  success: SilanDecideWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanAcceptWorkRpc = Rpc.make(WS_METHODS.silanAcceptWork, {
-  payload: SilanWorkAttemptInput,
-  success: SilanDecideWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanRejectWorkRpc = Rpc.make(WS_METHODS.silanRejectWork, {
-  payload: SilanWorkAttemptInput,
-  success: SilanDecideWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanReadWorkDiffRpc = Rpc.make(WS_METHODS.silanReadWorkDiff, {
-  payload: SilanReadWorkDiffInput,
-  success: SilanReadWorkDiffResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanRebaseWorkRpc = Rpc.make(WS_METHODS.silanRebaseWork, {
-  payload: SilanRebaseWorkInput,
-  success: SilanRebaseWorkResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanMergeWorkFastForwardRpc = Rpc.make(WS_METHODS.silanMergeWorkFastForward, {
-  payload: SilanMergeWorkFastForwardInput,
-  success: SilanMergeWorkFastForwardResult,
-  error: SilanWorkRpcError,
-});
-
-const WsSilanRunWorkGateRpc = Rpc.make(WS_METHODS.silanRunWorkGate, {
-  payload: SilanRunWorkGateInput,
-  success: SilanRunWorkGateResult,
-  error: SilanWorkRpcError,
-});
-
 const WsSilanSetConversationSpaceRpc = Rpc.make(WS_METHODS.silanSetConversationSpace, {
   payload: SilanSetConversationSpaceInput,
   success: SilanSetConversationSpaceResult,
@@ -3010,17 +2928,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsSilanStopRunRpc,
   WsSilanSetConversationTitleRpc,
   WsSilanSetConversationSpaceRpc,
-  WsSilanListWorkRpc,
-  WsSilanApproveWorkRpc,
-  WsSilanRevokeWorkRpc,
-  WsSilanStartWorkRpc,
-  WsSilanCancelWorkRpc,
-  WsSilanAcceptWorkRpc,
-  WsSilanRejectWorkRpc,
-  WsSilanReadWorkDiffRpc,
-  WsSilanRebaseWorkRpc,
-  WsSilanMergeWorkFastForwardRpc,
-  WsSilanRunWorkGateRpc,
   WsSilanListSpacesRpc,
   WsSilanGetSpaceRpc,
   WsSilanMutateSpaceRpc,
@@ -3303,4 +3210,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 )
   .merge(WsSilanNotesRpcGroup)
+  .merge(WsSilanWorkRpcGroup)
   .middleware(RpcScopeAuthorization);

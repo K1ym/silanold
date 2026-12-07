@@ -674,6 +674,14 @@ it.effect(
         WS_METHODS.silanRebaseWork,
         WS_METHODS.silanMergeWorkFastForward,
         WS_METHODS.silanRunWorkGate,
+        WS_METHODS.silanSteerWork,
+        WS_METHODS.silanRequestWorkRework,
+        WS_METHODS.silanReleaseWorktree,
+        WS_METHODS.silanRunWorkEval,
+        WS_METHODS.silanGetWorkValidationStatus,
+        WS_METHODS.silanCancelWorkValidation,
+        WS_METHODS.silanStartWorkBlindReview,
+        WS_METHODS.silanDecideWorkBlindReview,
       ] as const;
 
       registry.set(sessions(env), AsyncResult.success(grant(true)));

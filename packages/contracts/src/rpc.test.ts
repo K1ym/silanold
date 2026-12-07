@@ -49,6 +49,34 @@ describe("WebSocket RPC contracts", () => {
     },
   );
 
+  it.each([
+    [WS_METHODS.silanSteerWork, { text: "Check the result", threadId: "thread", runId: "run" }],
+    [
+      WS_METHODS.silanRequestWorkRework,
+      {
+        instructions: "Address the finding",
+        expectedHeadCommit: "a".repeat(40),
+        blindReviewId: "review",
+      },
+    ],
+  ] as const)("decodes %s with a revision and an attempt", (method, payload) => {
+    const request = WsRpcGroup.requests.get(method);
+    if (!request) throw new Error("Missing Work RPC");
+    const decode = Schema.decodeUnknownExit(request.payloadSchema);
+    const input = {
+      conversationId: "conversation",
+      workId: "1".repeat(32),
+      commandId: "modify-work",
+      expectedRevision: 3,
+      ...payload,
+    };
+    expect(Exit.isFailure(decode(input))).toBe(true);
+    expect(decode({ ...input, attempt: 2 })).toMatchObject({
+      _tag: "Success",
+      value: { ...input, attempt: 2 },
+    });
+  });
+
   it("only accepts asset and upload URLs on their own server routes", () => {
     const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
     const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);

@@ -264,54 +264,61 @@ export function makeWorkObservation({
         confirmedSelection,
         ...(artifacts.gitHandoff === undefined ? {} : { gitHandoff: artifacts.gitHandoff }),
       };
-      const committed = yield* policy.commitResult(
-        Effect.succeed(owner),
-        work.id,
-        attempt.claimId,
-        Effect.gen(function* () {
-          const row = yield* latest(work.id);
-          if (!row || row.claimId !== attempt.claimId || !active(row.delegation.status)) {
-            return yield* fail("notRunning");
-          }
-          const experience = yield* experiences.captureWorkResult(
-            work,
-            row.delegation.attempt,
-            at,
-            result,
-          );
-          const delegation = {
-            ...transition(row.delegation, { type: "executed", at }),
-            confirmedSelection,
-            ...(turn?.model ? { actualModel: turn.model } : {}),
-            ...(turn?.turnTokenUsage || turn?.tokenUsage
-              ? {
-                  usage: {
-                    ...(turn.turnTokenUsage ? { tokens: turn.turnTokenUsage } : {}),
-                    ...(turn.tokenUsage ? { snapshot: turn.tokenUsage } : {}),
-                  },
-                }
-              : {}),
-            result: { ...result, experience },
-          };
-          yield* save(work.id, delegation, providerSequence);
-          return delegation;
-        }),
-        boundary === undefined
-          ? undefined
-          : {
-              status: "approved" as const,
-              adjustWork: (current: SilanWork): SilanWork =>
-                current.approval === undefined
-                  ? current
-                  : { ...current, approval: { ...current.approval, boundary } },
-            },
+      const committed = yield* sql.withTransaction(
+        policy
+          .commitResult(
+            Effect.succeed(owner),
+            work.id,
+            attempt.claimId,
+            Effect.gen(function* () {
+              const row = yield* latest(work.id);
+              if (!row || row.claimId !== attempt.claimId || !active(row.delegation.status)) {
+                return yield* fail("notRunning");
+              }
+              const experience = yield* experiences.captureWorkResult(
+                work,
+                row.delegation.attempt,
+                at,
+                result,
+              );
+              const delegation = {
+                ...transition(row.delegation, { type: "executed", at }),
+                confirmedSelection,
+                ...(turn?.model ? { actualModel: turn.model } : {}),
+                ...(turn?.turnTokenUsage || turn?.tokenUsage
+                  ? {
+                      usage: {
+                        ...(turn.turnTokenUsage ? { tokens: turn.turnTokenUsage } : {}),
+                        ...(turn.tokenUsage ? { snapshot: turn.tokenUsage } : {}),
+                      },
+                    }
+                  : {}),
+                result: { ...result, experience },
+              };
+              yield* save(work.id, delegation, providerSequence);
+              return delegation;
+            }),
+            boundary === undefined
+              ? undefined
+              : {
+                  status: "approved" as const,
+                  adjustWork: (current: SilanWork): SilanWork =>
+                    current.approval === undefined
+                      ? current
+                      : { ...current, approval: { ...current.approval, boundary } },
+                },
+          )
+          .pipe(
+            Effect.tap((committed) =>
+              publishWorkLifecycle({
+                kind: boundary ? "blocked" : "completed",
+                work: { ...committed.work, delegation: committed.result },
+                sequence: committed.sequence,
+              }),
+            ),
+          ),
       );
       const completedWork = { ...committed.work, delegation: committed.result };
-      yield* publishWorkLifecycle({
-        kind: boundary ? "blocked" : "completed",
-        work: completedWork,
-        sequence: committed.sequence,
-      });
       yield* notify(completedWork, committed.sequence);
       if (work.botId !== undefined && bots) {
         yield* bots

@@ -584,12 +584,13 @@ function parseFinding(
 }
 
 function seatSelection(seat: ReviewSeatExecutor): SeatSelection {
+  const reasoningEffort =
+    seat.reasoningEffort === undefined ? seat.binding.reasoningEffort : seat.reasoningEffort;
   return {
     seatId: seat.seatId,
     selection: { ...seat.binding.selection, model: seat.model ?? seat.binding.selection.model },
-    reasoningEffort:
-      seat.reasoningEffort === undefined ? seat.binding.reasoningEffort : seat.reasoningEffort,
-    options: seat.options,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    ...(seat.options === undefined ? {} : { options: seat.options }),
   };
 }
 

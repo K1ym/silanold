@@ -153,11 +153,16 @@ export interface SilanReminderResolvedEvent {
   readonly resolution: SilanMemoryReminderResolution;
 }
 
+type WorkValidationProgress = NonNullable<
+  Extract<SilanStreamEvent, { type: "workChanged" }>["validation"]
+>;
+
 export interface SilanState {
   readonly afterSequence: number | undefined;
   readonly generation: number;
   readonly botSequence: number | undefined;
   readonly workSequence: number | undefined;
+  readonly workValidation: ReadonlyMap<string, WorkValidationProgress>;
   readonly spaceSequence: number | undefined;
   readonly memorySequence: number | undefined;
   readonly understandingSequence: number | undefined;
@@ -176,6 +181,7 @@ export const emptySilanState: SilanState = {
   generation: 0,
   botSequence: undefined,
   workSequence: undefined,
+  workValidation: new Map(),
   spaceSequence: undefined,
   memorySequence: undefined,
   understandingSequence: undefined,
@@ -489,6 +495,9 @@ export function selectSilanCredentialRequestsForConversation(
   return matched.sort(credentialRequestOrder);
 }
 
+export const workValidationKey = (workId: SilanWorkId, kind: WorkValidationProgress["kind"]) =>
+  JSON.stringify([workId, kind]);
+
 export function applySilanEvent(
   state: SilanState,
   event: SilanStreamEvent,
@@ -516,7 +525,20 @@ export function applySilanEvent(
     return { ...next, afterSequence: event.sequence, botSequence: event.sequence };
   }
   if (event.type === "workChanged") {
-    return { ...next, afterSequence: event.sequence, workSequence: event.sequence };
+    if (event.validation === undefined) {
+      return { ...next, afterSequence: event.sequence, workSequence: event.sequence };
+    }
+    const { workId, kind, status } = event.validation;
+    const key = workValidationKey(workId, kind);
+    const workValidation = new Map(next.workValidation);
+    if (status === "running") workValidation.set(key, event.validation);
+    else workValidation.delete(key);
+    return {
+      ...next,
+      afterSequence: event.sequence,
+      workSequence: status === "running" ? next.workSequence : event.sequence,
+      workValidation,
+    };
   }
   if (event.type === "memoryChanged" || event.type === "memoryRestored") {
     return { ...next, afterSequence: event.sequence, memorySequence: event.sequence };

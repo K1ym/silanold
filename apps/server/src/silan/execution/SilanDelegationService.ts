@@ -1,14 +1,15 @@
-import { CommandId } from "@t3tools/contracts";
-import type { Authorize, Notify } from "./delegation/workAttemptModel.ts";
+import type { Notify } from "./delegation/workAttemptModel.ts";
+import { SilanOutbox } from "../foundation/SilanOutbox.ts";
+import { SilanModelDriver } from "../model/SilanModelDriver.ts";
+import { makeWorkAutoStart } from "./delegation/workAutoStart.ts";
+import { makeWorkCoordinatorEvents } from "./policy/workCoordinatorEvents.ts";
+import { makeWorkValidation } from "./workValidation.ts";
+import { sweepOrphanEvalTempDirs } from "./workHostEvalRunner.ts";
 import type { SilanOwner } from "../foundation/SilanStore.ts";
 import { makeWorkSteer } from "./delegation/workSteer.ts";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { worktreeSetupInstaller } from "./workWorkspaceSetup.ts";
-import {
-  type SilanWorkId,
-  type SilanDecideWorkInput,
-  type SilanStartWorkInput,
-} from "@t3tools/contracts/silan/work";
+import { type SilanWorkId } from "@t3tools/contracts/silan/work";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -17,6 +18,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -42,6 +44,9 @@ import { makeWorkStart } from "./delegation/workStart.ts";
 const make = Effect.gen(function* () {
   const store = yield* SilanStore;
   const runStore = yield* SilanRunStore;
+  const outbox = yield* SilanOutbox;
+  const coordinator = makeWorkCoordinatorEvents(runStore, outbox);
+  const model = Option.getOrUndefined(yield* Effect.serviceOption(SilanModelDriver));
   const policy = yield* SilanWorkPolicy;
   const experiences = yield* SilanExperiences;
   const execution = yield* SilanExecutionPort.SilanExecutionPort;
@@ -157,36 +162,69 @@ const make = Effect.gen(function* () {
     recordWorkGateReceipt: gitHandoffOps.recordWorkGateReceipt,
   });
 
-  const approveAndPrepare = Effect.fn("SilanDelegationService.approveAndPrepare")(
-    (
-      authorize: Authorize,
-      approval: SilanDecideWorkInput,
-      selection: Pick<SilanStartWorkInput, "instanceId" | "model" | "options">,
-      notify: Notify,
-    ) =>
-      policy.approveAndPrepare(authorize, approval, (work) =>
-        startup.start(
-          authorize,
-          {
-            ...approval,
-            ...selection,
-            expectedRevision: work.revision,
-            commandId: CommandId.make(`${approval.commandId}:start`),
-          },
-          notify,
-        ),
-      ),
-  );
+  const autoStartGate = yield* Semaphore.make(1);
+  const autoStart = makeWorkAutoStart(sql, store, policy, startup.start, attempts);
+  const validation = makeWorkValidation({
+    sql,
+    fs,
+    path,
+    scope,
+    random,
+    lock,
+    credentials,
+    model,
+    attempts,
+    hostGate: hostGateRunner,
+    coordinator,
+    requestWorkRework: startup.requestWorkRework,
+    nextSequence: store.nextScopeEventSequence,
+    resolveSession: store.resolveRunOwner,
+  });
+  const { withLifecycle, notifyCoordinatorEvents } = coordinator;
+  const notifyAfterCommit =
+    (notify: Notify): Notify =>
+    (work, sequence) =>
+      notifyCoordinatorEvents.pipe(Effect.andThen(notify(work, sequence)));
 
   return {
-    ...startup,
-    approveAndPrepare,
+    start: (...[authorize, input, notify, ...rest]: Parameters<typeof startup.start>) =>
+      withLifecycle(startup.start(authorize, input, notifyAfterCommit(notify), ...rest)),
+    requestWorkRework: (
+      ...[authorize, input, notify, notifyBot]: Parameters<typeof startup.requestWorkRework>
+    ) =>
+      withLifecycle(
+        startup.requestWorkRework(authorize, input, notifyAfterCommit(notify), notifyBot),
+      ),
+    approveAndPrepare: (
+      ...[authorize, input, notify, notifyBot]: Parameters<typeof autoStart.approve>
+    ) =>
+      withLifecycle(autoStart.approve(authorize, input, notifyAfterCommit(notify), notifyBot)).pipe(
+        Effect.ensuring(notifyCoordinatorEvents),
+      ),
+    drainQueuedWork: (...[notify, notifyBot]: Parameters<typeof autoStart.drain>) =>
+      withLifecycle(autoStart.drain(notifyAfterCommit(notify), notifyBot)).pipe(
+        autoStartGate.withPermitsIfAvailable(1),
+        Effect.asVoid,
+      ),
+    startWorkGate: validation.startGate,
+    runWorkEval: validation.startEval,
+    startWorkBlindReview: validation.startReview,
+    decideWorkBlindReview: (...args: Parameters<typeof validation.decideReview>) =>
+      withLifecycle(validation.decideReview(args[0], args[1], notifyAfterCommit(args[2]), args[3])),
+    getWorkValidationStatus: validation.status,
+    cancelWorkValidation: validation.cancel,
     steerWork: makeWorkSteer({ policy, execution, sql, lock, store, ...attempts }),
     ...results,
+    decideResult: (...args: Parameters<typeof results.decideResult>) =>
+      withLifecycle(results.decideResult(...args)).pipe(Effect.tap(() => notifyCoordinatorEvents)),
     list: attempts.list,
     check: attempts.check,
-    cancel: stop.cancel,
-    reconcileUncertainWork: recovery.reconcileUncertainWork,
+    cancel: (...args: Parameters<typeof stop.cancel>) =>
+      withLifecycle(stop.cancel(...args)).pipe(Effect.tap(() => notifyCoordinatorEvents)),
+    reconcileUncertainWork: (...args: Parameters<typeof recovery.reconcileUncertainWork>) =>
+      withLifecycle(recovery.reconcileUncertainWork(...args)).pipe(
+        Effect.tap(() => notifyCoordinatorEvents),
+      ),
     releaseWorktree: Effect.fn("SilanDelegationService.releaseWorktree")(
       (owner: SilanOwner, input: { readonly workId: SilanWorkId; readonly force?: boolean }) =>
         lock.withLock(
@@ -194,14 +232,47 @@ const make = Effect.gen(function* () {
           policy.releaseWorktree(owner, input).pipe(Effect.uninterruptible),
         ),
     ),
-    revoke: stop.revoke,
-    recover: (...args: Parameters<typeof recovery.recover>) =>
-      recovery.recover(...args).pipe(Effect.andThen(gitHandoffOps.recoverPendingMerges())),
+    revoke: (...args: Parameters<typeof stop.revoke>) =>
+      withLifecycle(stop.revoke(...args)).pipe(Effect.tap(() => notifyCoordinatorEvents)),
+    recover: (
+      ...[notify, notifyBot, publishValidation]: [
+        ...Parameters<typeof recovery.recover>,
+        publishValidation?: Parameters<typeof validation.recover>[0],
+      ]
+    ) =>
+      withLifecycle(
+        sweepOrphanEvalTempDirs({ maxAgeMs: 0 }).pipe(
+          Effect.provideService(Path.Path, path),
+          Effect.catch((error) =>
+            Effect.logWarning("Could not sweep orphaned Work eval directories", { error }),
+          ),
+          Effect.andThen(recovery.recover(notifyAfterCommit(notify), notifyBot)),
+          Effect.andThen(gitHandoffOps.recoverPendingMerges()),
+          Effect.andThen(validation.recover(publishValidation ?? (() => Effect.void))),
+          Effect.andThen(notifyCoordinatorEvents),
+        ),
+      ),
     readWorkDiff: gitHandoffOps.readWorkDiff,
     recordWorkGateReceipt: gitHandoffOps.recordWorkGateReceipt,
     rebaseWork: gitHandoffOps.rebaseWork,
-    mergeWorkFastForward: gitHandoffOps.mergeWorkFastForward,
-    runWorkGate: hostGateRunner.runWorkGate,
+    proposeWorkMerge: gitHandoffOps.proposeWorkMerge,
+    mergeWorkFastForward: (...args: Parameters<typeof gitHandoffOps.mergeWorkFastForward>) =>
+      withLifecycle(gitHandoffOps.mergeWorkFastForward(...args)).pipe(
+        Effect.tap(() => notifyCoordinatorEvents),
+      ),
+    runWorkGate: Effect.fn("SilanDelegationService.runWorkGate")(function* (
+      ...args: Parameters<typeof hostGateRunner.runWorkGate>
+    ) {
+      const result = yield* hostGateRunner.runWorkGate(...args);
+      yield* coordinator.finishValidation(
+        result.work,
+        "gate",
+        yield* random.uuidV4(),
+        result.receipt.allPassed ? "passed" : "failed",
+      );
+      yield* notifyCoordinatorEvents;
+      return result;
+    }),
   };
 });
 

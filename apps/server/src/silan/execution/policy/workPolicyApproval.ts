@@ -48,6 +48,7 @@ import {
   fail,
   sandboxError,
   scopeError,
+  sqlError,
   nextRevision,
   workParameters,
   visibleWork,
@@ -108,7 +109,7 @@ export function makeWorkPolicyApproval({
     params: SilanWorkProposal,
     /** Configured server name and original tool name for `askBefore` mcp rules. */
     mcpTarget?: { readonly server: string; readonly tool: string },
-    mountSpecs: ReadonlyArray<SilanWorkMountSpec> = [],
+    mountSpecs: ReadonlyArray<SilanWorkMountSpec> = params.specMaterials ?? [],
   ) {
     const decoded = yield* decodeProposal(params).pipe(Effect.mapError(scopeError));
     if (
@@ -547,6 +548,7 @@ export function makeWorkPolicyApproval({
     authorize: Authorize,
     input: SilanDecideWorkInput,
     approve: boolean,
+    startImmediately = false,
   ) {
     let cleanup: Effect.Effect<void> | undefined;
     return yield* store
@@ -554,7 +556,22 @@ export function makeWorkPolicyApproval({
         authorize,
         approve ? "approveWork" : "revokeWork",
         input.commandId,
-        [input.conversationId, input.workId, input.expectedRevision],
+        [
+          input.conversationId,
+          input.workId,
+          input.expectedRevision,
+          ...(input.startImmediately === undefined &&
+          input.instanceId === undefined &&
+          input.model === undefined &&
+          input.options === undefined
+            ? []
+            : [
+                input.startImmediately ?? null,
+                input.instanceId ?? null,
+                input.model ?? null,
+                input.options ?? null,
+              ]),
+        ],
         Effect.fn("SilanWorkPolicy.applyDecision")(function* (owner, now) {
           const { work, sourceRunId, sandboxIdentity } = yield* readOwned(owner, input.workId);
           if (work.conversationId !== input.conversationId) return yield* fail("notFound");
@@ -572,6 +589,9 @@ export function makeWorkPolicyApproval({
           let approvedHash = null;
           let rootIdentity = sandboxIdentity;
           if (approve) {
+            const selectedInstanceId = input.instanceId ?? work.approval?.selectedInstanceId;
+            const selectedModel = input.model ?? work.approval?.selectedModel;
+            const selectedOptions = input.options ?? work.approval?.selectedOptions;
             if (status !== "proposed" || conversation.lifecycle !== "active")
               return yield* fail("denied");
             if (sandboxIdentity !== null) yield* releaseWorktree(owner, { workId: work.id });
@@ -593,18 +613,14 @@ export function makeWorkPolicyApproval({
                 ...(provision.credentialDisclosures === undefined
                   ? {}
                   : { credentialDisclosures: provision.credentialDisclosures }),
-                // An askBefore-bounced start pins the executor Silan picked.
-                ...(work.approval?.selectedInstanceId === undefined
-                  ? {}
-                  : {
-                      selectedInstanceId: work.approval.selectedInstanceId,
-                      ...(work.approval.selectedModel === undefined
-                        ? {}
-                        : { selectedModel: work.approval.selectedModel }),
-                      ...(work.approval.selectedOptions === undefined
-                        ? {}
-                        : { selectedOptions: work.approval.selectedOptions }),
-                    }),
+                ...(selectedInstanceId === undefined ? {} : { selectedInstanceId }),
+                ...(selectedModel === undefined ? {} : { selectedModel }),
+                ...(selectedOptions === undefined ? {} : { selectedOptions }),
+                ...(startImmediately && work.executor.kind === "t3Provider"
+                  ? {
+                      autoStart: { commandId: input.commandId, status: "queued_to_start" as const },
+                    }
+                  : {}),
               },
             };
           } else if (status !== "proposed" && status !== "approved") {
@@ -634,17 +650,26 @@ export function makeWorkPolicyApproval({
   const approveAndPrepare = Effect.fn("SilanWorkPolicy.approveAndPrepare")(function* <A, E, R>(
     authorize: Authorize,
     input: SilanDecideWorkInput,
-    start: (work: SilanWork) => Effect.Effect<A, E, R>,
+    start: (
+      approval: import("../../foundation/SilanStore.ts").Committed<{ readonly work: SilanWork }>,
+    ) => Effect.Effect<A, E, R>,
   ) {
-    const approval = yield* decide(authorize, input, true);
-    if (!approval.replayed) {
-      yield* publishWorkLifecycle({
-        kind: "unblocked",
-        work: approval.result.work,
-        sequence: approval.sequence,
-      });
-    }
-    const execution = yield* start(approval.result.work);
+    const approval = yield* sql
+      .withTransaction(
+        decide(authorize, input, true, input.startImmediately !== false).pipe(
+          Effect.tap((committed) =>
+            committed.replayed
+              ? Effect.void
+              : publishWorkLifecycle({
+                  kind: "unblocked",
+                  work: committed.result.work,
+                  sequence: committed.sequence,
+                }),
+          ),
+        ),
+      )
+      .pipe(Effect.catchTags({ SqlError: sqlError }));
+    const execution = yield* start(approval);
     return { approval, execution };
   });
 

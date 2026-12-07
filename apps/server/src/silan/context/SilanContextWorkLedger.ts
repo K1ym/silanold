@@ -56,6 +56,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
           json_extract(w.work_json, '$.resource.baseCommit')) AS baseCommit,
         json_extract(d.delegation_json, '$.result.gitHandoff.headCommit') AS headCommit,
         json_extract(d.delegation_json, '$.result.status') AS resultStatus,
+        json_extract(d.delegation_json, '$.validationJobs') AS jobs,
         json_extract(d.delegation_json, '$.result') AS result
       FROM silan_work w
       LEFT JOIN silan_work_delegations d ON d.work_id = w.id
@@ -73,26 +74,50 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
           )`
           }
         )
-    ), receipts AS (
+    ), latestReceipts AS (
       SELECT candidates.*,
-        COALESCE((
-          SELECT CASE json_extract(g.value, '$.allPassed') WHEN 1 THEN 'passed' ELSE 'failed' END
-          FROM json_each(candidates.result, '$.verification.gateReceipts') g
-          WHERE json_extract(g.value, '$.headCommit') = candidates.headCommit
-          ORDER BY g.key DESC LIMIT 1
-        ), 'pending') AS gateStatus,
-        COALESCE(json_extract(result, '$.evalReceipt.status'),
-          json_extract(result, '$.evalReceipts[#-1].status'),
-          CASE json_extract(result, '$.evalReceipts[#-1].allPassed')
-            WHEN 1 THEN 'passed' WHEN 0 THEN 'failed' END, 'pending') AS evalStatus,
-        COALESCE(json_extract(result, '$.blindReviewReceipt.verdict'),
-          json_extract(result, '$.blindReviewReceipts[#-1].verdict'), 'pending') AS blindReviewStatus,
+        json_extract(result, '$.verification.gateReceipts[#-1]') AS gate,
+        json_extract(result, '$.verification.evalReceipts[#-1]') AS eval,
+        json_extract(result, '$.verification.blindReviewReceipts[#-1]') AS review
+      FROM candidates
+    ), receipts AS (
+      SELECT latestReceipts.*,
+        CASE
+          WHEN json_extract(jobs, '$.gate.headCommit') = headCommit
+            AND json_extract(jobs, '$.gate.progress.status') IN ('running', 'failed', 'cancelled')
+            THEN json_extract(jobs, '$.gate.progress.status')
+          WHEN gate IS NULL THEN 'pending'
+          WHEN json_extract(gate, '$.headCommit') IS NOT headCommit THEN 'stale'
+          WHEN json_extract(gate, '$.allPassed') = 1 THEN 'passed'
+          ELSE 'failed'
+        END AS gateStatus,
+        CASE
+          WHEN json_extract(jobs, '$.eval.headCommit') = headCommit
+            AND json_extract(jobs, '$.eval.progress.status') IN ('running', 'failed', 'cancelled')
+            THEN json_extract(jobs, '$.eval.progress.status')
+          WHEN eval IS NULL THEN 'pending'
+          WHEN json_extract(eval, '$.headCommit') IS NOT headCommit THEN 'stale'
+          WHEN json_extract(eval, '$.allPassed') = 1 THEN 'passed'
+          ELSE 'failed'
+        END AS evalStatus,
+        CASE
+          WHEN json_extract(jobs, '$.blindReview.headCommit') = headCommit
+            AND json_extract(jobs, '$.blindReview.progress.status') IN ('running', 'failed', 'cancelled')
+            THEN json_extract(jobs, '$.blindReview.progress.status')
+          WHEN review IS NULL THEN 'pending'
+          WHEN json_extract(review, '$.headCommit') IS NOT headCommit THEN 'stale'
+          WHEN json_extract(review, '$.ownerDecision') IS NOT NULL THEN 'owner_decided'
+          ELSE json_extract(review, '$.verdict')
+        END AS blindReviewStatus,
         CASE
           WHEN json_extract(result, '$.mergeReceipt.mergedCommit') = headCommit THEN 'merged'
+          WHEN json_type(result, '$.mergeReceipt') = 'object' THEN 'stale'
+          WHEN json_extract(result, '$.mergeProposed.headCommit') = headCommit THEN 'proposed'
+          WHEN json_type(result, '$.mergeProposed') = 'object' THEN 'stale'
           WHEN headCommit IS NOT NULL THEN 'pending'
           ELSE 'unavailable'
         END AS mergeStatus
-      FROM candidates
+      FROM latestReceipts
     ), prioritized AS (
       SELECT *,
         CASE
@@ -100,7 +125,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
           WHEN status = 'revoked' THEN 4
           WHEN status = 'proposed' OR attemptStatus IN ('clarification', 'needsVerification', 'failed', 'cancelled')
             OR resultStatus IN ('verificationFailed', 'boundaryViolation', 'userRejected') THEN 0
-          WHEN status = 'approved' OR mergeStatus = 'pending' OR resultStatus = 'awaitingVerification' THEN 1
+          WHEN status = 'approved' OR mergeStatus IN ('pending', 'proposed', 'stale') OR resultStatus = 'awaitingVerification' THEN 1
           ELSE 4
         END AS priority
       FROM receipts
@@ -115,40 +140,38 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
   const first = rows[0];
   if (!first) return undefined;
   const { active, merged, closed } = first;
-  const entries = rows
-    .slice(0, active)
-    .map(
-      ({
-        workId,
-        title,
-        status,
-        attempt,
-        attemptStatus,
-        mountId,
-        branch,
-        baseCommit,
-        headCommit,
-        gateStatus,
-        evalStatus,
-        blindReviewStatus,
-        mergeStatus,
-      }) => ({
-        workId,
-        title,
-        status,
-        attempt,
-        attemptStatus,
-        mountId,
-        branch,
-        baseCommit,
-        headCommit,
-        ...(baseCommit ? { baseShortSha: baseCommit.slice(0, 12) } : {}),
-        ...(headCommit ? { headShortSha: headCommit.slice(0, 12) } : {}),
-        gateStatus,
-        evalStatus,
-        blindReviewStatus,
-        mergeStatus,
-      }),
-    );
+  const entries = rows.map(
+    ({
+      workId,
+      title,
+      status,
+      attempt,
+      attemptStatus,
+      mountId,
+      branch,
+      baseCommit,
+      headCommit,
+      gateStatus,
+      evalStatus,
+      blindReviewStatus,
+      mergeStatus,
+    }) => ({
+      workId,
+      title,
+      status,
+      attempt,
+      attemptStatus,
+      mountId,
+      branch,
+      baseCommit,
+      headCommit,
+      ...(baseCommit ? { baseShortSha: baseCommit.slice(0, 12) } : {}),
+      ...(headCommit ? { headShortSha: headCommit.slice(0, 12) } : {}),
+      gateStatus,
+      evalStatus,
+      blindReviewStatus,
+      mergeStatus,
+    }),
+  );
   return { entries, active, merged, closed };
 });

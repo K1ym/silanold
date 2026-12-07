@@ -15,6 +15,7 @@ import {
   TrimmedNonEmptyString,
 } from "../baseSchemas.ts";
 import { ChatAttachment, PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "../chatAttachment.ts";
+import { ProviderOptionSelections } from "../model.ts";
 import { ProviderInstanceId } from "../providerInstance.ts";
 
 const LONE_SURROGATE_PATTERN = /[\uD800-\uDFFF]/u;
@@ -483,6 +484,11 @@ export const SilanModelBotRunner = Schema.Struct({
 export type SilanModelBotRunner = typeof SilanModelBotRunner.Type;
 
 export const SilanCodingCliBotRunner = Schema.Struct({
+  options: Schema.optionalKey(
+    ProviderOptionSelections.check(
+      Schema.makeFilter((options) => new Set(options.map(({ id }) => id)).size === options.length),
+    ),
+  ),
   kind: Schema.Literal("codingCli").pipe(
     Schema.withDecodingDefault(Effect.succeed("codingCli" as const)),
   ),
@@ -513,7 +519,14 @@ export function silanBotRunnerEqual(
     );
   }
   if (left.kind === "codingCli" && right.kind === "codingCli") {
-    return left.instanceId === right.instanceId && left.model === right.model;
+    return (
+      left.instanceId === right.instanceId &&
+      left.model === right.model &&
+      (left.options?.length ?? 0) === (right.options?.length ?? 0) &&
+      (left.options ?? []).every((option) =>
+        right.options?.some((entry) => entry.id === option.id && entry.value === option.value),
+      )
+    );
   }
   return false;
 }

@@ -464,8 +464,12 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
     WHERE work_id = ${workId} AND attempt = ${attempt}
   `;
 
-  const mergeWorkFastForward = Effect.fn("SilanDelegationService.mergeWorkFastForward")(
-    function* (ownerOrAuthorize: WorkOwnerOrAuthorize, rawInput: SilanMergeWorkFastForwardInput) {
+  const mergeCandidate = Effect.fn("SilanDelegationService.mergeCandidate")(
+    function* (
+      ownerOrAuthorize: WorkOwnerOrAuthorize,
+      rawInput: SilanMergeWorkFastForwardInput,
+      proposeOnly: boolean,
+    ) {
       const owner = yield* resolveOwner(ownerOrAuthorize);
       const input = yield* decodeMergeInput(rawInput).pipe(
         Effect.mapError(() => fail("invalidInputs")),
@@ -487,6 +491,7 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
       }
       const existing = result.mergeReceipt;
       if (existing !== undefined) {
+        if (proposeOnly) return yield* fail("invalidResultState");
         if (
           existing.mergedCommit !== input.expectedHeadCommit ||
           (input.targetBranch !== undefined && existing.targetBranch !== input.targetBranch)
@@ -536,6 +541,7 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
         Effect.gen(function* () {
           let applied = false;
           if (intent) {
+            if (proposeOnly) return yield* fail("invalidResultState");
             if (
               intent.repoRoot !== repoRoot ||
               intent.expectedBaseCommit !== operation.expectedBaseCommit ||
@@ -584,7 +590,12 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
             highRiskPaths = [
               ...new Set([...recordedHandoff.highRiskPaths, ...liveHandoff.highRiskPaths]),
             ].sort();
-            if (!intent && highRiskPaths.length > 0 && input.acknowledgeHighRiskPaths !== true) {
+            if (
+              !proposeOnly &&
+              !intent &&
+              highRiskPaths.length > 0 &&
+              input.acknowledgeHighRiskPaths !== true
+            ) {
               return yield* fail(
                 "highRiskPathConfirmationRequired",
                 `Protected high-risk paths require explicit confirmation before merging: ${highRiskPaths.join(", ")}`,
@@ -615,6 +626,21 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
                 ),
               );
             if (scan.violation) return yield* fail("mergeFailed", scan.violation.slice(0, 1000));
+
+            if (proposeOnly) {
+              const mergeProposed = {
+                headCommit: operation.commitSha,
+                targetBranch,
+                targetHeadCommit: repoState.targetCommit,
+                highRiskPaths,
+              };
+              const delegation = {
+                ...row.delegation,
+                result: { ...result, gitHandoff: liveHandoff, mergeProposed },
+              };
+              yield* deps.save(work.id, delegation, row.providerSequence);
+              return { work: { ...work, delegation }, mergeProposed };
+            }
 
             const pending = {
               repoRoot,
@@ -662,10 +688,11 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
               yield* deps.save(work.id, nextDelegation, row.providerSequence);
               yield* closeIntent(work.id, row.delegation.attempt);
               const nextWork = yield* deps.advanceResult(work, "completed");
-              return { ...nextWork, delegation: nextDelegation };
+              const updated = { ...nextWork, delegation: nextDelegation };
+              yield* publishWorkLifecycle({ kind: "terminal", work: updated });
+              return updated;
             }),
           );
-          yield* publishWorkLifecycle({ kind: "terminal", work: persisted });
           return {
             mergedCommit: operation.commitSha,
             targetBranch,
@@ -681,6 +708,28 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
         Effect.uninterruptible(effect.pipe(Effect.catchTags({ SqlError: failed }))),
       ),
   );
+
+  const mergeWorkFastForward = Effect.fn("SilanDelegationService.mergeWorkFastForward")(function* (
+    owner: WorkOwnerOrAuthorize,
+    input: SilanMergeWorkFastForwardInput,
+  ) {
+    const { mergedCommit, mergedAt, targetBranch, work } = yield* mergeCandidate(
+      owner,
+      input,
+      false,
+    );
+    if (mergedAt === undefined) return yield* fail("invalidResultState");
+    return { mergedCommit, mergedAt, targetBranch, work } satisfies SilanMergeWorkFastForwardResult;
+  });
+
+  const proposeWorkMerge = Effect.fn("SilanDelegationService.proposeWorkMerge")(function* (
+    owner: WorkOwnerOrAuthorize,
+    input: Omit<SilanMergeWorkFastForwardInput, "acknowledgeHighRiskPaths">,
+  ) {
+    const { work, mergeProposed } = yield* mergeCandidate(owner, input, true);
+    if (mergeProposed === undefined) return yield* fail("invalidResultState");
+    return { work, mergeProposed };
+  });
 
   const recoverPendingMerges = Effect.fn("SilanDelegationService.recoverPendingMerges")(
     function* () {
@@ -713,6 +762,7 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
     recordWorkGateReceipt,
     rebaseWork,
     mergeWorkFastForward,
+    proposeWorkMerge,
     recoverPendingMerges,
   };
 }

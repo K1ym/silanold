@@ -243,7 +243,9 @@ export function makeCredentialMethods(
   });
 
   const recoverWork = Effect.gen(function* () {
-    yield* delegation?.recover(publishWorkChange, publishLiveEvent) ?? Effect.void;
+    yield* (
+      delegation?.recover(publishWorkChange, publishLiveEvent, publishLiveEvent) ?? Effect.void
+    );
     yield* bots.recover(publishLiveEvent);
     const expired = yield* credentials.expireAllPendingRequests().pipe(Effect.orDie);
     const orphaned = yield* credentials.reconcilePendingRequestsOnStartup().pipe(Effect.orDie);

@@ -3233,11 +3233,43 @@ it.effect(
       });
       expect(listedFork?.mountId).toBe(mountApiA.id);
 
+      const switchMount = {
+        commandId: CommandId.make("switch-conversation-mount"),
+        conversationId: created.conversation.id,
+        expectedRevision: created.conversation.revision,
+        spaceId: spaceA.id,
+        mountId: mountWebA.id,
+      };
+      const switched = yield* silan.setConversationSpace(owner, switchMount);
+      expect(switched.conversation.mountId).toBe(mountWebA.id);
+      expect((yield* silan.setConversationSpace(owner, switchMount)).conversation).toEqual(
+        switched.conversation,
+      );
+
+      const clearMount = {
+        ...switchMount,
+        commandId: CommandId.make("clear-conversation-mount"),
+        expectedRevision: switched.conversation.revision,
+        mountId: null,
+      };
+      const cleared = yield* silan.setConversationSpace(owner, clearMount);
+      expect(cleared.conversation.mountId).toBeNull();
+      expect(
+        yield* Effect.flip(
+          silan.setConversationSpace(owner, {
+            ...clearMount,
+            commandId: CommandId.make("set-foreign-conversation-mount"),
+            expectedRevision: cleared.conversation.revision,
+            mountId: mountForeignB.id,
+          }),
+        ),
+      ).toMatchObject({ reason: "invalidMount" });
+
       // Moving a conversation to another space clears its old mountId.
       const moved = yield* silan.setConversationSpace(owner, {
         commandId: CommandId.make("b19-move-space"),
         conversationId: created.conversation.id,
-        expectedRevision: created.conversation.revision,
+        expectedRevision: cleared.conversation.revision,
         spaceId: spaceB.id,
       });
       expect(moved.conversation.spaceId).toBe(spaceB.id);

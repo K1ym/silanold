@@ -44,12 +44,13 @@ import {
   buildRound2CritiquePrompt,
   clampText,
   extractJsonObjectText,
-  formatSubjectBlock,
   joinSections,
   normalizeOwnerDecision,
   runReviewModelTurn,
   sanitizeBlindReviewDisclosure,
 } from "./workBlindReview.ts";
+import { buildModeratorSynthesisPrompt } from "./groupReviewPrompt.ts";
+import type { PrepareGroupWorkReview } from "./botGroups.ts";
 
 export {
   BLIND_REVIEW_SEAT_TIMEOUT_MS,
@@ -86,67 +87,6 @@ const isSeatTerminal = (status: SilanBlindReviewRound1Entry["status"]): boolean 
   status === "submitted" || status === "abstained";
 const isReviewTerminal = (status: SilanBlindReview["status"]): boolean =>
   status === "concluded" || status === "cancelled";
-function buildModeratorSynthesisPrompt(input: {
-  readonly moderatorName: string;
-  readonly moderatorInstructions?: string | undefined;
-  readonly groupTitle: string;
-  readonly groupGoal: string | null;
-  readonly subject: SilanBlindReviewSubject;
-  readonly round1Entries: ReadonlyArray<{
-    readonly botName: string;
-    readonly status: SilanBlindReviewRound1Entry["status"];
-    readonly content?: string | undefined;
-    readonly abstainReason?: string | undefined;
-  }>;
-  readonly round2Entries: ReadonlyArray<{
-    readonly botName: string;
-    readonly status: SilanBlindReviewRound2Entry["status"];
-    readonly critique?: string | undefined;
-    readonly abstainReason?: string | undefined;
-  }>;
-}): { readonly systemPrompt: string; readonly userPrompt: string } {
-  const renderRound = (
-    entries: ReadonlyArray<{
-      readonly botName: string;
-      readonly status: string;
-      readonly body?: string | undefined;
-      readonly abstainReason?: string | undefined;
-    }>,
-  ) =>
-    entries
-      .map((e) =>
-        e.status === "abstained"
-          ? `- ${e.botName}: [Abstained${e.abstainReason ? `: ${e.abstainReason}` : ""}]`
-          : `### ${e.botName}\n${e.body ?? ""}`,
-      )
-      .join("\n\n");
-  return {
-    systemPrompt: joinSections([
-      `You are ${input.moderatorName}, the moderator concluding a strict 2-round blind review in Group "${input.groupTitle}".`,
-      input.moderatorInstructions?.trim()
-        ? `Moderator guidance:\n${input.moderatorInstructions.trim()}`
-        : null,
-      [
-        "Conclude the review now. Do NOT schedule a 3rd round.",
-        "Synthesize both rounds into a single JSON object (no commentary outside JSON):",
-        '{"summary":"...","consensusItems":["..."],"resolvedItems":["..."],"needsOwnerDecision":null|{"summary":"...","options":[{"id":"opt-a","label":"...","rationale":"..."},{"id":"opt-b","label":"...","rationale":"..."}]}}',
-        "Only include needsOwnerDecision when reviewers hold a real unresolved preference divergence.",
-      ].join("\n"),
-    ]),
-    userPrompt: joinSections([
-      input.groupGoal ? `Group goal: ${input.groupGoal}` : null,
-      formatSubjectBlock(input.subject),
-      `Round 1 (Unsealed Independent Reviews):\n\n${renderRound(
-        input.round1Entries.map((e) => ({ ...e, body: e.content })),
-      )}`,
-      `Round 2 (Cross-Critiques):\n\n${renderRound(
-        input.round2Entries.map((e) => ({ ...e, body: e.critique })),
-      )}`,
-      "Output the structured JSON synthesis verdict now.",
-    ]),
-  };
-}
-
 function normalizeStringList(raw: unknown, maxItems: number, maxLen: number): Array<string> {
   if (!Array.isArray(raw)) return [];
   const items: Array<string> = [];
@@ -461,6 +401,7 @@ export function makeBlindReviewEngine(
     readonly reviewId: SilanBlindReviewId;
     readonly binding: SilanModelBinding;
     readonly notify: PublishBotEvent;
+    readonly workPatch?: string;
   }
 
   const commitReviewTransition = Effect.fn("SilanBotService.blindReview.commitTransition")(
@@ -565,7 +506,14 @@ export function makeBlindReviewEngine(
             round1Entries: unsealedRound1 ?? [],
             disclosure,
           });
-    const outcome = yield* invokeModelForText(ctx.binding, { ...prompt, ...modelOpt }).pipe(
+    const userPrompt = ctx.workPatch
+      ? joinSections([prompt.userPrompt, ctx.workPatch])
+      : prompt.userPrompt;
+    const outcome = yield* invokeModelForText(ctx.binding, {
+      ...prompt,
+      userPrompt,
+      ...modelOpt,
+    }).pipe(
       Effect.orElseSucceed(() => ({ ok: false as const, reason: "modelUnavailable" as const })),
     );
     if (round === 1 && disclosure) {
@@ -705,7 +653,13 @@ export function makeBlindReviewEngine(
       authorize: Authorize,
       input: SilanMutateBotGroupInput & { readonly change: SilanBlindReviewGroupChange },
       notify: PublishBotEvent,
+      prepareWorkReview: PrepareGroupWorkReview,
     ) {
+      const change = input.change;
+      const prepare =
+        change.action === "startBlindReview" && change.subject.workId
+          ? prepareWorkReview(authorize, change)
+          : undefined;
       let postCommitAction:
         | {
             readonly kind: "runPipeline" | "runSynthesis";
@@ -713,6 +667,7 @@ export function makeBlindReviewEngine(
             readonly groupId: SilanBotGroupId;
             readonly reviewId: SilanBlindReviewId;
             readonly binding: SilanModelBinding;
+            readonly workPatch?: string;
           }
         | { readonly kind: "cancelFiber"; readonly reviewId: SilanBlindReviewId }
         | undefined;
@@ -733,131 +688,139 @@ export function makeBlindReviewEngine(
         fingerprint: [stableStringify(input.change)],
         codec: mutateGroupReceiptCodec,
         revisionOf: ({ group }) => group.revision,
-        mutate: Effect.fn("SilanBotService.mutateBlindReview.apply")(function* (owner, nowRaw) {
-          const now = IsoDateTime.make(nowRaw);
-          yield* shared.ensureScopeState(owner, now);
-          const { change } = input;
-          const current = yield* readGroupRow(owner, change.groupId);
-          if (!current) return yield* fail("groupNotFound");
-          if (current.revision !== change.expectedRevision) return yield* fail("revisionConflict");
+        ...(prepare ? { prepare } : {}),
+        mutate: Effect.fn("SilanBotService.mutateBlindReview.apply")(
+          function* (owner, nowRaw, prepared) {
+            const now = IsoDateTime.make(nowRaw);
+            yield* shared.ensureScopeState(owner, now);
+            const { change } = input;
+            const current = yield* readGroupRow(owner, change.groupId);
+            if (!current) return yield* fail("groupNotFound");
+            if (current.revision !== change.expectedRevision)
+              return yield* fail("revisionConflict");
 
-          if (change.action === "startBlindReview") {
-            if (
-              current.lifecycle !== "active" ||
-              (current.activeBlindReview && !isReviewTerminal(current.activeBlindReview.status))
-            ) {
-              return yield* fail("invalidTransition");
-            }
-            const botsMap = yield* shared.readBotsMap(owner);
-            const groupBotIds = new Set<SilanBotId>(current.members.map((m) => m.botId));
-            if (current.lead.kind === "bot") groupBotIds.add(current.lead.botId);
-            const seats =
-              change.seatBotIds !== undefined
-                ? [...new Set(change.seatBotIds)]
-                : current.members
-                    .map((m) => m.botId)
-                    .filter((id) => {
-                      const bot = botsMap.get(id);
-                      return (
-                        bot !== undefined && bot.lifecycle === "active" && bot.holds.length === 0
-                      );
-                    })
-                    .slice(0, 5);
-            if (seats.length < 2 || seats.length > 5) return yield* fail("invalidTransition");
-            for (const botId of seats) {
-              const bot = groupBotIds.has(botId) ? botsMap.get(botId) : undefined;
-              if (!bot) return yield* fail("notFound");
-              if (bot.lifecycle === "paused" || bot.holds.length > 0)
-                return yield* fail("botPaused");
-              if (bot.lifecycle !== "active") return yield* fail("botNotActive");
-            }
-            const moderator = change.moderator ?? current.lead;
-            if (moderator.kind === "bot") {
-              const modBot = botsMap.get(moderator.botId);
-              if (!modBot) return yield* fail("notFound");
-              if (modBot.lifecycle !== "active") return yield* fail("botNotActive");
-            }
-            const reviewId =
-              change.reviewId ??
-              SilanBlindReviewId.make(
-                `brv_${(yield* random.uuidV4()).replaceAll("-", "").slice(0, 16)}`,
-              );
-            const review: SilanBlindReview = {
-              id: reviewId,
-              status: "round1_sealed",
-              subject: change.subject,
-              moderator,
-              seatBotIds: seats,
-              round1: seats.map((botId) => ({ botId, status: "pending", sealed: true })),
-              round2: [],
-              createdAt: now,
-              updatedAt: now,
-            };
-            if (resolvedBinding !== undefined) {
-              postCommitAction = {
-                kind: "runPipeline",
-                owner,
-                groupId: current.id,
-                reviewId,
-                binding: resolvedBinding,
+            if (change.action === "startBlindReview") {
+              if (
+                current.lifecycle !== "active" ||
+                (current.activeBlindReview && !isReviewTerminal(current.activeBlindReview.status))
+              ) {
+                return yield* fail("invalidTransition");
+              }
+              const botsMap = yield* shared.readBotsMap(owner);
+              const groupBotIds = new Set<SilanBotId>(current.members.map((m) => m.botId));
+              if (current.lead.kind === "bot") groupBotIds.add(current.lead.botId);
+              const seats =
+                change.seatBotIds !== undefined
+                  ? [...new Set(change.seatBotIds)]
+                  : current.members
+                      .map((m) => m.botId)
+                      .filter((id) => {
+                        const bot = botsMap.get(id);
+                        return (
+                          bot !== undefined && bot.lifecycle === "active" && bot.holds.length === 0
+                        );
+                      })
+                      .slice(0, 5);
+              if (seats.length < 2 || seats.length > 5) return yield* fail("invalidTransition");
+              for (const botId of seats) {
+                const bot = groupBotIds.has(botId) ? botsMap.get(botId) : undefined;
+                if (!bot) return yield* fail("notFound");
+                if (bot.lifecycle === "paused" || bot.holds.length > 0)
+                  return yield* fail("botPaused");
+                if (bot.lifecycle !== "active") return yield* fail("botNotActive");
+              }
+              const moderator = change.moderator ?? current.lead;
+              if (moderator.kind === "bot") {
+                const modBot = botsMap.get(moderator.botId);
+                if (!modBot) return yield* fail("notFound");
+                if (modBot.lifecycle !== "active") return yield* fail("botNotActive");
+              }
+              const reviewId =
+                change.reviewId ??
+                SilanBlindReviewId.make(
+                  `brv_${(yield* random.uuidV4()).replaceAll("-", "").slice(0, 16)}`,
+                );
+              const workReview = yield* prepared;
+              const review: SilanBlindReview = {
+                id: reviewId,
+                status: "round1_sealed",
+                subject: workReview
+                  ? { ...change.subject, headCommit: workReview.headCommit }
+                  : change.subject,
+                moderator,
+                seatBotIds: seats,
+                round1: seats.map((botId) => ({ botId, status: "pending", sealed: true })),
+                round2: [],
+                createdAt: now,
+                updatedAt: now,
               };
-            }
-            return yield* saveReview(owner, current, review, now);
-          }
-
-          const targetReview =
-            current.activeBlindReview?.id === change.reviewId
-              ? current.activeBlindReview
-              : current.blindReviews?.find((item) => item.id === change.reviewId);
-          if (!targetReview) return yield* fail("notFound");
-
-          if (change.action === "submitBlindReviewSeat") {
-            if (change.round === 1) {
-              const applied = applyRound1Submission(targetReview, { ...change, now });
-              if (!applied.ok) return yield* fail(applied.reason);
-              return yield* saveReview(owner, current, applied.review, now);
-            }
-            const applied = applyRound2Submission(targetReview, {
-              botId: change.botId,
-              critique: change.content,
-              abstained: change.abstained,
-              abstainReason: change.abstainReason,
-              now,
-            });
-            if (!applied.ok) return yield* fail(applied.reason);
-            let finalReview = applied.review;
-            if (applied.transitionedToSynthesizing) {
               if (resolvedBinding !== undefined) {
                 postCommitAction = {
-                  kind: "runSynthesis",
+                  kind: "runPipeline",
                   owner,
                   groupId: current.id,
-                  reviewId: targetReview.id,
+                  reviewId,
                   binding: resolvedBinding,
+                  ...(workReview ? { workPatch: workReview.patch } : {}),
                 };
-              } else {
-                const botNames = botNamesFromMap(yield* shared.readBotsMap(owner));
-                const concluded = applyModeratorSynthesis(
-                  finalReview,
-                  buildFallbackSynthesis(finalReview, botNames, now),
-                  now,
-                );
-                if (concluded.ok) finalReview = concluded.review;
               }
+              return yield* saveReview(owner, current, review, now);
             }
-            return yield* saveReview(owner, current, finalReview, now);
-          }
 
-          const applied =
-            change.action === "decideBlindReviewOwnerChoice"
-              ? applyOwnerDecision(targetReview, change.optionId, now)
-              : applyCancelBlindReview(targetReview, now);
-          if (!applied.ok) return yield* fail(applied.reason);
-          if (change.action === "cancelBlindReview") {
-            postCommitAction = { kind: "cancelFiber", reviewId: targetReview.id };
-          }
-          return yield* saveReview(owner, current, applied.review, now);
-        }),
+            const targetReview =
+              current.activeBlindReview?.id === change.reviewId
+                ? current.activeBlindReview
+                : current.blindReviews?.find((item) => item.id === change.reviewId);
+            if (!targetReview) return yield* fail("notFound");
+
+            if (change.action === "submitBlindReviewSeat") {
+              if (change.round === 1) {
+                const applied = applyRound1Submission(targetReview, { ...change, now });
+                if (!applied.ok) return yield* fail(applied.reason);
+                return yield* saveReview(owner, current, applied.review, now);
+              }
+              const applied = applyRound2Submission(targetReview, {
+                botId: change.botId,
+                critique: change.content,
+                abstained: change.abstained,
+                abstainReason: change.abstainReason,
+                now,
+              });
+              if (!applied.ok) return yield* fail(applied.reason);
+              let finalReview = applied.review;
+              if (applied.transitionedToSynthesizing) {
+                if (resolvedBinding !== undefined) {
+                  postCommitAction = {
+                    kind: "runSynthesis",
+                    owner,
+                    groupId: current.id,
+                    reviewId: targetReview.id,
+                    binding: resolvedBinding,
+                  };
+                } else {
+                  const botNames = botNamesFromMap(yield* shared.readBotsMap(owner));
+                  const concluded = applyModeratorSynthesis(
+                    finalReview,
+                    buildFallbackSynthesis(finalReview, botNames, now),
+                    now,
+                  );
+                  if (concluded.ok) finalReview = concluded.review;
+                }
+              }
+              return yield* saveReview(owner, current, finalReview, now);
+            }
+
+            const applied =
+              change.action === "decideBlindReviewOwnerChoice"
+                ? applyOwnerDecision(targetReview, change.optionId, now)
+                : applyCancelBlindReview(targetReview, now);
+            if (!applied.ok) return yield* fail(applied.reason);
+            if (change.action === "cancelBlindReview") {
+              postCommitAction = { kind: "cancelFiber", reviewId: targetReview.id };
+            }
+            return yield* saveReview(owner, current, applied.review, now);
+          },
+        ),
       });
 
       if (!committed.replayed) {

@@ -29,7 +29,11 @@ import {
   type SilanSpaceMountId,
 } from "@t3tools/contracts/silan/domain";
 import type { SilanListMemoryEntriesInput } from "@t3tools/contracts/silan/memory";
-import type { SilanWork, SilanWorkId } from "@t3tools/contracts/silan/work";
+import type {
+  SilanWork,
+  SilanWorkId,
+  SilanWorkValidationTarget,
+} from "@t3tools/contracts/silan/work";
 import {
   SILAN_OWNER_CLIENT_SCOPES,
   type SilanCreateConversationResult,
@@ -84,6 +88,7 @@ import {
   type SilanActiveTool,
   type SilanPendingMessage,
   type SilanState,
+  workValidationKey,
 } from "../state/silan.ts";
 import {
   createEnvironmentCommand,
@@ -95,10 +100,11 @@ import {
 } from "../state/runtime.ts";
 import { createEnvironmentSessionAtoms, sessionDeniesScope } from "../state/session.ts";
 import { createSilanNotesOperations } from "./silanNotes.ts";
+import { createSilanWorkOperations } from "./silanWorkOperations.ts";
 
 const hasCapability = (config: ServerConfig) => config.silanConversations === true;
 
-const requestSilan = Effect.fn("SilanClient.request")(function* <T extends SilanUnaryRpcTag>(
+export const requestSilan = Effect.fn("SilanClient.request")(function* <T extends SilanUnaryRpcTag>(
   environmentId: EnvironmentId,
   tag: T,
   input: EnvironmentRpcInput<T>,
@@ -253,9 +259,16 @@ export function createSilanOperations<R, E>(
   },
 ) {
   const notes = createSilanNotesOperations(runtime);
+  const workOperations = createSilanWorkOperations(runtime, requestSilan);
   const stateAtom = Atom.family((_: EnvironmentId) =>
     Atom.make(emptySilanState).pipe(Atom.setIdleTTL(5 * 60_000)),
   );
+  const workValidationProgressFamily = Atom.family((key: string) => {
+    const [id, validationKey] = JSON.parse(key) as [EnvironmentId, string];
+    return Atom.map(stateAtom(id), (state) => state.workValidation.get(validationKey));
+  });
+  const workValidationProgress = (id: EnvironmentId, { workId, kind }: SilanWorkValidationTarget) =>
+    workValidationProgressFamily(JSON.stringify([id, workValidationKey(workId, kind)]));
   const generationAtom = Atom.family((id: EnvironmentId) =>
     Atom.map(stateAtom(id), (state) => state.generation),
   );
@@ -744,10 +757,14 @@ export function createSilanOperations<R, E>(
       }),
   });
 
-  const runWorkGate = createEnvironmentRpcCommand(runtime, {
+  const runWorkGateRpc = createEnvironmentRpcCommand(runtime, {
     label: "silan-run-work-gate",
     tag: WS_METHODS.silanRunWorkGate,
-    execute: (input, _registry, id) => requestSilan(id, WS_METHODS.silanRunWorkGate, input),
+    execute: (
+      input: import("@t3tools/contracts/silan/work").SilanRunWorkGateInput,
+      _registry,
+      id,
+    ) => requestSilan(id, WS_METHODS.silanRunWorkGate, input),
     onSuccess: (target, registry, result) =>
       Effect.sync(() => {
         registry.refresh(
@@ -755,6 +772,21 @@ export function createSilanOperations<R, E>(
         );
       }),
   });
+
+  const runWorkGate = {
+    ...runWorkGateRpc,
+    run: (registry: AtomRegistry.AtomRegistry, target: Parameters<typeof runWorkGateRpc.run>[1]) =>
+      Effect.filterOrFail(
+        runWorkGateRpc.run(registry, target),
+        (result): result is import("@t3tools/contracts/silan/work").SilanRunWorkGateResult =>
+          "receipt" in result,
+        () =>
+          new EnvironmentRpcUnavailableError({
+            environmentId: target.environmentId,
+            message: "The environment did not return a gate receipt.",
+          }),
+      ),
+  };
 
   const listMemoryTransitions = createEnvironmentRpcCommand(runtime, {
     label: "silan-list-memory-transitions",
@@ -1532,6 +1564,8 @@ export function createSilanOperations<R, E>(
     rebaseWork,
     mergeWorkFastForward,
     runWorkGate,
+    ...workOperations,
+    workValidationProgress,
     botsCapability: workCapability,
     botRosterAtom,
     mutateBot,

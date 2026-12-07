@@ -465,7 +465,12 @@ export interface SilanModelBinding {
 
 export class SilanModelDriver extends Context.Service<
   SilanModelDriver,
-  { readonly binding: Effect.Effect<SilanModelBinding, SilanModelError> }
+  {
+    readonly binding: Effect.Effect<SilanModelBinding, SilanModelError>;
+    readonly bindConnection?: (
+      instanceId: ProviderInstanceId,
+    ) => Effect.Effect<SilanModelBinding, SilanModelError>;
+  }
 >()("t3/silan/model/SilanModelDriver") {}
 
 const withCatalogCostUsd =
@@ -503,14 +508,16 @@ const make = Effect.gen(function* () {
   const secrets = yield* SecretResolver.SecretResolver;
   const http = yield* HttpClient.HttpClient;
 
-  const binding = Effect.fn("SilanModelDriver.bind")(function* () {
+  const binding = Effect.fn("SilanModelDriver.bind")(function* (instanceId?: ProviderInstanceId) {
     const unconfigured = new SilanModelError({ reason: "unconfigured" });
     const explicit = settings.getSettingsWithoutTextGenerationFallback;
     if (!explicit) return yield* unconfigured;
     const current = yield* explicit.pipe(Effect.mapError(() => unconfigured));
-    const configured = current.silanModel;
+    const configured =
+      instanceId === undefined || instanceId === silanInstanceId ? current.silanModel : undefined;
     const legacySelection = current.textGenerationModelSelection;
-    const generator = configured ?? textGeneratorForSelection(current, legacySelection.instanceId);
+    const generator =
+      configured ?? textGeneratorForSelection(current, instanceId ?? legacySelection.instanceId);
     if (
       !generator ||
       ("kind" in generator &&
@@ -526,7 +533,7 @@ const make = Effect.gen(function* () {
 
     const selection = configured
       ? { instanceId: silanInstanceId, model: configured.model }
-      : { instanceId: legacySelection.instanceId, model: legacySelection.model };
+      : { instanceId: instanceId ?? legacySelection.instanceId, model: legacySelection.model };
     const windows = "modelContextWindows" in generator ? generator.modelContextWindows : undefined;
     const windowSettings: SilanModelWindowSettings = {
       defaultModel: selection.model,
@@ -608,7 +615,7 @@ const make = Effect.gen(function* () {
     } satisfies SilanModelBinding;
   });
 
-  return SilanModelDriver.of({ binding: binding() });
+  return SilanModelDriver.of({ binding: binding(), bindConnection: binding });
 });
 
 export const layer = Layer.effect(SilanModelDriver, make).pipe(

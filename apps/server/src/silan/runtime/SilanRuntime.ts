@@ -212,6 +212,7 @@ const make = Effect.gen(function* () {
 
   const recover = recoverRuns(runs, outbox).pipe(
     Effect.andThen(service.recoverWork),
+    Effect.andThen(service.drainQueuedWork),
     Effect.andThen(
       claimGate.withPermit(
         Effect.gen(function* () {
@@ -378,6 +379,7 @@ const make = Effect.gen(function* () {
     (yieldForWork: YieldForWork, resumeForeground: Effect.Effect<void>) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          yield* service.drainQueuedWork;
           const next = yield* nextForeground();
           if (typeof next === "boolean") return next;
           if (next.channel === "preempted") {

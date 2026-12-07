@@ -1271,7 +1271,17 @@ it.effect(
         INSERT INTO silan_work_delegations
           (work_id, attempt, thread_id, claim_id, directory, status, delegation_json)
         VALUES (${ids[0]!}, 2, 'attempt-two', 'claim-two', '/test/work', 'needsVerification',
-          ${encodeCoordinatorFixture({ result: { gitHandoff: { branch, baseCommit, headCommit } } })})
+          ${encodeCoordinatorFixture({
+            result: {
+              gitHandoff: { branch, baseCommit, headCommit },
+              verification: {
+                gateReceipts: [{ headCommit, allPassed: true }],
+                evalReceipts: [{ headCommit: baseCommit, allPassed: true }],
+                blindReviewReceipts: [{ headCommit, verdict: "approved" }],
+              },
+              mergeProposed: { headCommit: baseCommit },
+            },
+          })})
       `;
         const events = ids.map((workId) => ({
           ...scope,
@@ -1313,7 +1323,12 @@ it.effect(
         yield* runtime.drain("foreground");
         assert.lengthOf(requests, 3);
         assert.equal(requests[1]?.messages.at(-1)?.content, "Read my instruction first.");
-        assert.match(dynamicContextText(requests[1]?.messages), /workEngineeringLedger/);
+        const ledger = dynamicContextText(requests[1]?.messages);
+        assert.include(ledger, "workEngineeringLedger");
+        assert.match(ledger, /"gateStatus"\s*:\s*"passed"/);
+        assert.match(ledger, /"evalStatus"\s*:\s*"stale"/);
+        assert.match(ledger, /"blindReviewStatus"\s*:\s*"approved"/);
+        assert.match(ledger, /"mergeStatus"\s*:\s*"stale"/);
         const handoff = dynamicContextText(requests[2]?.messages);
         assert.include(handoff, "coordinatorHandoff");
         for (const workId of ids) assert.include(handoff, workId);
@@ -5945,6 +5960,7 @@ const prepareWork = Effect.fn("SilanTest.prepareWork")(function* (
     workId: result.work.id,
     expectedRevision: result.work.revision,
     commandId: CommandId.make("approve"),
+    startImmediately: false,
   };
   const approved = Effect.fn("SilanTest.approveWork")(function* () {
     const { work } = yield* service.approveWork(owner, approval);
@@ -6681,6 +6697,7 @@ it.effect.each(["finished", "finished provider-turn", "running", "missing", "can
           expect(reopened.runs?.[0]).toMatchObject({
             recovered: { committed: 0, retried: 0, unknown: 1 },
           });
+          yield* runtime.drain("foreground");
           const continued = yield* service.appendUserMessage(owner, {
             commandId: CommandId.make("continue after uncertain Work"),
             conversationId: work.conversationId,
@@ -6695,6 +6712,95 @@ it.effect.each(["finished", "finished provider-turn", "running", "missing", "can
         assert.lengthOf(harness.interrupts, Number(status === "cancelled"));
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("starts approved Work once and continues its coordinator after completion", () =>
+  Effect.gen(function* () {
+    const continued = yield* Deferred.make<void>();
+    const harness = yield* delegationFixture((request) =>
+      dynamicContextText(request.messages).includes("work_completed")
+        ? Stream.fromEffect(Deferred.succeed(continued, undefined)).pipe(
+            Stream.flatMap(() => reply("Work completed.")),
+          )
+        : reply("Ready."),
+    );
+    yield* Effect.gen(function* () {
+      const { service, approval, source } = yield* prepareWork(false, ["read", "write"]);
+      const runtime = yield* SilanRuntime;
+      const sql = yield* SqlClient.SqlClient;
+      yield* runtime.drain("foreground");
+      const { startImmediately: _manual, ...input } = approval;
+      const request = {
+        ...input,
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "test-model",
+      };
+      const started = yield* service.approveWork(owner, request);
+      expect(started.startStatus).toBe("started");
+      expect(started.work.delegation?.runId).toBeDefined();
+      expect((yield* service.approveWork(owner, request)).startStatus).toBe("started");
+      expect(harness.launches).toHaveLength(1);
+      yield* runtime.work("foreground").pipe(Effect.forkScoped);
+      yield* harness.event(1, "completed");
+      yield* Deferred.await(continued);
+      expect(
+        yield* sql`
+        SELECT e.kind, r.origin FROM silan_coordinator_events e
+        JOIN silan_runs r ON r.run_id = e.claimed_by_run_id
+        WHERE e.work_id = ${started.work.id} AND e.kind = 'work_completed'
+      `,
+      ).toEqual([{ kind: "work_completed", origin: "coordinator_continuation" }]);
+      expect(source.id).toBe(started.work.delegation?.sourceRunId);
+    }).pipe(Effect.provide(harness.layer), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("launches an approved Work when a running Work releases the configured slot", () =>
+  Effect.gen(function* () {
+    const harness = yield* delegationFixture();
+    yield* Effect.gen(function* () {
+      const { request, propose, start } = yield* harness.prepare();
+      const service = yield* SilanService.SilanService;
+      const runtime = yield* SilanRuntime;
+      const { result } = yield* propose("pending second work");
+      yield* start();
+      yield* Queue.take(harness.changes);
+      const approve = {
+        conversationId: request.conversationId,
+        workId: result.work.id,
+        expectedRevision: result.work.revision,
+        commandId: CommandId.make("approve and queue second work"),
+        instanceId: request.instanceId,
+        model: request.model,
+      };
+      const queued = yield* service.approveWork(owner, approve);
+      expect(queued.startStatus).toBe("queued_to_start");
+      expect(queued.work.approval?.autoStart?.status).toBe("queued_to_start");
+      expect(harness.launches).toHaveLength(1);
+      yield* harness.event(1, "completed");
+      expect((yield* Queue.take(harness.changes)).delegation?.status).toBe("executed");
+      yield* runtime.drain("foreground");
+      expect(harness.launches).toHaveLength(2);
+      expect((yield* service.approveWork(owner, approve)).work.delegation?.runId).toBeDefined();
+    }).pipe(
+      Effect.provide(
+        harness.layer.pipe(
+          Layer.provide(
+            ServerSettings.ServerSettingsService.layerTest({
+              silanDelegation: {
+                approval: "silan",
+                askBefore: [],
+                maxAttempts: 3,
+                maxMinutes: 30,
+                maxConcurrent: 1,
+              },
+            }),
+          ),
+        ),
+      ),
+      Effect.scoped,
+    );
+  }),
 );
 
 it.effect("reserves foreground capacity while the background Work verification slot is busy", () =>
@@ -6776,6 +6882,7 @@ it.effect("reserves foreground capacity while the background Work verification s
         workId: second.work.id,
         expectedRevision: second.work.revision,
         commandId: CommandId.make("approve parallel Work"),
+        startImmediately: false,
       });
       yield* start({
         ...request,
@@ -7132,6 +7239,7 @@ it.effect.each([
           workId: reverted.id,
           expectedRevision: reverted.revision,
           commandId: CommandId.make("approve bounced Work"),
+          startImmediately: false,
         });
         assert.equal(approved.approval?.by, "user");
         assert.equal(approved.approval?.selectedInstanceId, instanceId);
@@ -7691,6 +7799,9 @@ it.effect("reports the current Work revision and requires a file read before cit
     const calls: Array<Pick<SilanModelToolCall, "toolName" | "arguments">> = [];
     let step = 0;
     const harness = yield* delegationFixture((request) => {
+      if (dynamicContextText(request.messages).includes("coordinatorHandoff")) {
+        return reply("Work completion recorded.");
+      }
       const call = calls[step];
       const response = request.messages.findLast(({ role }) => role === "tool");
       if (step === 1) assert.match(response?.content ?? "", /"status":"executed"/u);

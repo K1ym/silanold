@@ -6,7 +6,7 @@ import {
   SilanWorkDelegation,
   type SilanWorkVerificationRecord,
   type SilanWorkResult,
-  type SilanWorkAttemptInput,
+  type SilanRequestWorkReworkInput,
   type SilanStartWorkInput,
   type SilanWorkId,
 } from "@t3tools/contracts/silan/work";
@@ -59,15 +59,7 @@ import { type makeWorkAttemptStore } from "./workAttemptStore.ts";
 import { type makeWorkStop } from "./workStop.ts";
 import { type makeWorkObservation } from "./workObservation.ts";
 
-type Rework = {
-  readonly attempt: number;
-  readonly expectedHeadCommit: string;
-  readonly instructions: string;
-  readonly gateReceiptId?: string;
-  readonly blindReviewId?: string;
-};
-
-export type SilanRequestWorkReworkInput = SilanWorkAttemptInput & Omit<Rework, "attempt">;
+type Rework = SilanRequestWorkReworkInput;
 
 export function makeWorkStart({
   store,
@@ -178,6 +170,7 @@ export function makeWorkStart({
             const requiredCategory = work.categories.includes("write") ? "write" : "read";
             if (work.inputs.length > 0 && !work.categories.includes("read"))
               return yield* fail("invalidScope");
+            if (work.expiresAt <= now) return yield* fail("expired");
             if (budgetUsed >= work.budget) return yield* fail("budgetExhausted");
             const prior = yield* latest(work.id);
             if (prior && active(prior.delegation.status)) return yield* fail("alreadyRunning");
@@ -248,24 +241,19 @@ export function makeWorkStart({
               !workModelOptionsEqual(work.options, input.options)
             )
               return yield* fail("executorMismatch");
-            const requestedOptions = input.options ?? work.options;
+            const selected = work.approval;
+            const requestedOptions = input.options ?? selected?.selectedOptions ?? work.options;
             if (
-              work.approval?.selectedInstanceId !== undefined &&
-              (work.approval.selectedInstanceId !== input.instanceId ||
-                (work.approval.selectedModel !== undefined &&
-                  work.approval.selectedModel !== input.model) ||
-                (work.approval.selectedOptions !== undefined &&
-                  !workModelOptionsEqual(work.approval.selectedOptions, requestedOptions)))
+              (selected?.selectedInstanceId !== undefined &&
+                selected.selectedInstanceId !== input.instanceId) ||
+              (selected?.selectedModel !== undefined && selected.selectedModel !== input.model) ||
+              (selected?.selectedOptions !== undefined &&
+                !workModelOptionsEqual(selected.selectedOptions, requestedOptions))
             )
               return yield* fail("executorMismatch");
             const driver = yield* execution
               .getProviderDriver(input.instanceId)
               .pipe(Effect.mapError(() => fail("providerUnavailable")));
-            const validatedOptions = yield* validateWorkModelOptions(execution, {
-              instanceId: input.instanceId,
-              model: input.model,
-              options: requestedOptions,
-            });
             if (work.credentialBindings !== undefined && work.credentialBindings.length > 0) {
               if (work.approval?.by !== "user") {
                 return yield* fail("notApproved");
@@ -296,6 +284,15 @@ export function makeWorkStart({
               }
             }
             const settings = yield* delegationSettings();
+            if (work.approval?.autoStart?.status === "queued_to_start") {
+              const [capacity] = yield* sql<{ readonly occupied: number }>`
+                SELECT count(*) AS occupied FROM silan_work_delegations d
+                JOIN silan_work w ON d.work_id = w.id
+                WHERE w.environment_id = ${owner.environmentId} AND d.status IN ('starting', 'running')
+              `;
+              if ((capacity?.occupied ?? 0) >= settings.maxConcurrent)
+                return yield* fail("concurrencyLimit");
+            }
             const enabled = yield* execution.listProviderAdapterIds();
             if (enabled === undefined) {
               return yield* fail("providerUnavailable");
@@ -308,6 +305,7 @@ export function makeWorkStart({
             if (requiredCategory === "read") {
               launchRuntimeMode = "approval-required";
             }
+            let botOptions: SilanStartWorkInput["options"];
             if (work.botId !== undefined) {
               if (!bots) return yield* fail("invalidScope");
               const preparedBot = yield* bots
@@ -331,6 +329,13 @@ export function makeWorkStart({
                         : fail("outOfScope"),
                   ),
                 );
+              const botRunner = preparedBot.bot.defaultRunner;
+              if (
+                botRunner.kind === "codingCli" &&
+                botRunner.instanceId === input.instanceId &&
+                botRunner.model === input.model
+              )
+                botOptions = botRunner.options;
               launchRuntimeMode = preparedBot.plan.runtimeMode;
               launchInteractionMode =
                 requiredCategory === "read" ? "plan" : preparedBot.plan.interactionMode;
@@ -344,6 +349,11 @@ export function makeWorkStart({
               botEffectiveAccess =
                 requiredCategory === "read" ? "readOnly" : preparedBot.plan.effectiveAccess;
             }
+            const validatedOptions = yield* validateWorkModelOptions(execution, {
+              instanceId: input.instanceId,
+              model: input.model,
+              options: requestedOptions ?? botOptions,
+            });
             yield* verifyInputs(work);
             const id = yield* random.uuidV4();
             const isProjectWorktree = work.resource.kind === "projectWorktree";
@@ -456,10 +466,12 @@ export function makeWorkStart({
                 disclosure: botDisclosure,
               });
             }
-            const started =
-              work.approval !== undefined && work.approval.startedAt === undefined
-                ? { ...work, approval: { ...work.approval, startedAt: now } }
-                : work;
+            const approval = work.approval;
+            const started = (() => {
+              if (!approval || (approval.startedAt && !approval.autoStart)) return work;
+              const { autoStart: _autoStart, ...selection } = approval;
+              return { ...work, approval: { ...selection, startedAt: approval.startedAt ?? now } };
+            })();
             if (started !== work) {
               yield* sql`UPDATE silan_work SET work_json = json_set(${encodeWorkJson(started)}, '$.mountSpecProvenance', json_extract(work_json, '$.mountSpecProvenance'))
                 WHERE id = ${work.id}`;

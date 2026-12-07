@@ -53,6 +53,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.silanRebaseWork]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanMergeWorkFastForward]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanRunWorkGate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanSteerWork]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanRequestWorkRework]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanReleaseWorktree]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanRunWorkEval]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanGetWorkValidationStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.silanCancelWorkValidation]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanStartWorkBlindReview]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanDecideWorkBlindReview]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanGetBotRoster]: AuthOrchestrationReadScope,
   [WS_METHODS.silanListBotTemplates]: AuthOrchestrationReadScope,
   [WS_METHODS.silanCreateBotFromTemplate]: AuthOrchestrationOperateScope,
@@ -209,6 +217,14 @@ export function clientRpcRequiredScopes(
     method === WS_METHODS.silanRebaseWork ||
     method === WS_METHODS.silanMergeWorkFastForward ||
     method === WS_METHODS.silanRunWorkGate ||
+    method === WS_METHODS.silanSteerWork ||
+    method === WS_METHODS.silanRequestWorkRework ||
+    method === WS_METHODS.silanReleaseWorktree ||
+    method === WS_METHODS.silanRunWorkEval ||
+    method === WS_METHODS.silanGetWorkValidationStatus ||
+    method === WS_METHODS.silanCancelWorkValidation ||
+    method === WS_METHODS.silanStartWorkBlindReview ||
+    method === WS_METHODS.silanDecideWorkBlindReview ||
     method === WS_METHODS.silanFindNotePages ||
     method === WS_METHODS.silanListNoteBacklinks ||
     method === WS_METHODS.silanMutateNotes ||

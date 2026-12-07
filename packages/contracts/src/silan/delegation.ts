@@ -150,3 +150,21 @@ export const SilanWorkProgress = Schema.Struct({
   ),
 });
 export type SilanWorkProgress = typeof SilanWorkProgress.Type;
+
+export const SilanWorkValidationProgress = Schema.Struct({
+  workId: SilanWorkId,
+  phase: Schema.Literals([
+    "preparing",
+    "uploading",
+    "typecheck",
+    "lint",
+    "knip",
+    "i18n",
+    "tests",
+    "finished",
+  ]),
+  status: Schema.Literals(["running", "completed", "failed", "cancelled"]),
+  logTail: Schema.String,
+});
+
+export const SilanWorkValidationKind = Schema.Literals(["gate", "eval", "blindReview"]);

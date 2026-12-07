@@ -118,7 +118,8 @@ export function makeWorkAttemptStore({
       SET delegation_json = json_set(
         ${encode(delegation)},
         '$.pendingMergeIntent', json_extract(delegation_json, '$.pendingMergeIntent'),
-        '$.steerMessages', json_extract(delegation_json, '$.steerMessages')
+        '$.steerMessages', json_extract(delegation_json, '$.steerMessages'),
+        '$.validationJobs', COALESCE(json_extract(delegation_json, '$.validationJobs'), json('{}'))
       ), provider_sequence = ${sequence}, status = ${delegation.status}
       WHERE work_id = ${workId} AND attempt = ${delegation.attempt}
     `;
@@ -206,17 +207,20 @@ export function makeWorkAttemptStore({
           event.type === "failed"
             ? "failed"
             : event.type === "clarification"
-              ? "blocked"
+              ? event.requestId === undefined
+                ? "credentialBlocked"
+                : "blocked"
               : event.type === "running" && row.delegation.status === "clarification"
                 ? "unblocked"
                 : event.type === "cancelled" || event.type === "needsVerification"
                   ? "terminal"
                   : undefined;
-        return { work: { ...work, delegation }, sequence, kind };
+        const changed = { work: { ...work, delegation }, sequence };
+        if (kind) yield* publishWorkLifecycle({ ...changed, kind });
+        return changed;
       }),
     );
     if (changed) {
-      if (changed.kind) yield* publishWorkLifecycle({ ...changed, kind: changed.kind });
       yield* notify(changed.work, changed.sequence);
     }
   });

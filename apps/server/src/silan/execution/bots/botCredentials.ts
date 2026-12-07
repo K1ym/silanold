@@ -263,6 +263,9 @@ export const executeBotThreadLaunch = Effect.fn("SilanBotService.executeBotThrea
             modelSelection: {
               instanceId: input.effectiveRunner.instanceId,
               model: input.effectiveRunner.model,
+              ...(input.effectiveRunner.options === undefined
+                ? {}
+                : { options: input.effectiveRunner.options }),
             },
             runtimeMode: input.plan.runtimeMode,
             interactionMode: input.plan.interactionMode,

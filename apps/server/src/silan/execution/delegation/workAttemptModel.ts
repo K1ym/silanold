@@ -33,7 +33,8 @@ export const decode = Schema.decodeSync(delegationJson);
 export const encodeWorkJson = Schema.encodeSync(Schema.fromJsonString(SilanWork));
 
 export const isWorkError = Schema.is(SilanWorkError);
-export const fail = (reason: SilanWorkError["reason"]) => new SilanWorkError({ reason });
+export const fail = (reason: SilanWorkError["reason"], detail?: string) =>
+  new SilanWorkError({ reason, ...(detail === undefined ? {} : { detail }) });
 export const failed = () => Effect.fail(fail("failed"));
 export const active = (status: SilanWorkDelegation["status"]) =>
   status === "starting" || status === "running" || status === "clarification";

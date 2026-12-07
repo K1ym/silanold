@@ -1,3 +1,4 @@
+import { silanWorkRpcHandlers } from "./silanWorkRpcHandlers.ts";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -2084,18 +2085,7 @@ export const layerWsRpc = (
         [WS_METHODS.silanStopRun]: (input) => silan.stopRun(currentSession, input),
         [WS_METHODS.silanSetConversationTitle]: (input) =>
           silan.setConversationTitle(currentSession, input),
-        [WS_METHODS.silanListWork]: (input) => silan.listWork(currentSession, input),
-        [WS_METHODS.silanApproveWork]: (input) => silan.approveWork(currentSession, input),
-        [WS_METHODS.silanRevokeWork]: (input) => silan.revokeWork(currentSession, input),
-        [WS_METHODS.silanStartWork]: (input) => silan.startWork(currentSession, input),
-        [WS_METHODS.silanCancelWork]: (input) => silan.cancelWork(currentSession, input),
-        [WS_METHODS.silanAcceptWork]: (input) => silan.acceptWork(currentSession, input),
-        [WS_METHODS.silanRejectWork]: (input) => silan.rejectWork(currentSession, input),
-        [WS_METHODS.silanReadWorkDiff]: (input) => silan.readWorkDiff(currentSession, input),
-        [WS_METHODS.silanRebaseWork]: (input) => silan.rebaseWork(currentSession, input),
-        [WS_METHODS.silanMergeWorkFastForward]: (input) =>
-          silan.mergeWorkFastForward(currentSession, input),
-        [WS_METHODS.silanRunWorkGate]: (input) => silan.runWorkGate(currentSession, input),
+        ...silanWorkRpcHandlers(silan, currentSession),
         [WS_METHODS.silanGetBotRoster]: (input) => silan.getBotRoster(currentSession, input),
         [WS_METHODS.silanListBotTemplates]: () => silan.listBotTemplates(currentSession),
         [WS_METHODS.silanCreateBotFromTemplate]: (input) =>

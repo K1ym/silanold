@@ -1,6 +1,6 @@
 import { decodeSteerMessages, encodeSteerMessages } from "./workAttemptModel.ts";
-import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts";
-import type { SilanWorkAttemptInput, SilanWorkId } from "@t3tools/contracts/silan/work";
+import { CommandId, MessageId } from "@t3tools/contracts";
+import type { SilanSteerWorkInput, SilanWorkId } from "@t3tools/contracts/silan/work";
 import type * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -11,12 +11,6 @@ import { isLiveWorkRun } from "../SilanRecovery.ts";
 import type { SilanWorkPolicy } from "../SilanWorkPolicy.ts";
 import { active, fail, failed, type Authorize, type Notify } from "./workAttemptModel.ts";
 import type { makeWorkAttemptStore } from "./workAttemptStore.ts";
-
-type SteerInput = SilanWorkAttemptInput & {
-  readonly text: string;
-  readonly threadId?: ThreadId;
-  readonly runId?: RunId;
-};
 
 export function makeWorkSteer({
   policy,
@@ -36,7 +30,7 @@ export function makeWorkSteer({
   store: import("../../foundation/SilanStore.ts").SilanStore["Service"];
 }) {
   return Effect.fn("SilanDelegationService.steerWork")(
-    function* (authorize: Authorize, input: SteerInput, notify?: Notify) {
+    function* (authorize: Authorize, input: SilanSteerWorkInput, notify?: Notify) {
       const owner = yield* authorize;
       const { work } = yield* policy.get(Effect.succeed(owner), input);
       const row = yield* latest(work.id);
@@ -115,7 +109,7 @@ export function makeWorkSteer({
         disposition: successorId === runId ? ("submitted" as const) : ("continued" as const),
       };
     },
-    (effect, _authorize, input) =>
+    (effect, _authorize, input, _notify?: Notify) =>
       lock.withLock(
         input.workId,
         Effect.uninterruptible(effect.pipe(Effect.catchTags({ SqlError: failed }))),
