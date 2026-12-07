@@ -174,11 +174,13 @@ export function ProjectSettingsPanel({
   environmentId = null,
   checkoutKey = null,
   unavailable,
+  showLegacyGrouping = false,
 }: {
   projectKey: string;
   environmentId?: EnvironmentId | null;
   checkoutKey?: string | null;
   unavailable?: ReactNode;
+  showLegacyGrouping?: boolean;
 }) {
   const gt = useGT();
   const groups = useSettingsProjectGroups();
@@ -254,6 +256,7 @@ export function ProjectSettingsPanel({
       group={scopedGroup}
       allMembers={selected.memberProjects}
       hasOtherMembers={members.length < selected.memberProjects.length}
+      showLegacyGrouping={showLegacyGrouping}
     />
   );
 }
@@ -262,11 +265,13 @@ function ProjectDetail({
   group,
   allMembers,
   hasOtherMembers,
+  showLegacyGrouping,
 }: {
   group: SidebarProjectSnapshot;
   /** Pin and archive belong to the whole project, even when one machine is picked. */
   allMembers: ReadonlyArray<SidebarProjectGroupMember>;
   hasOtherMembers: boolean;
+  showLegacyGrouping: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate({ from: "/settings" });
@@ -436,13 +441,13 @@ function ProjectDetail({
     if (members) members.push(member);
     else checkoutsByEnvironment.set(member.environmentId, [member]);
   }
-  // A lone checkout is removed from the Danger section, but it still needs its grouping
-  // rule here so "Keep separate" can be undone.
   const checkoutControls = (member: SidebarProjectGroupMember) => (
-    <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-auto">
-      <div className="min-w-0 flex-1 @min-[32rem]/settings-row:w-72 @min-[32rem]/settings-row:flex-none">
-        <CheckoutGroupingSelect member={member} />
-      </div>
+    <div className="flex w-full min-w-0 items-center justify-end gap-2 @min-[32rem]/settings-row:w-auto">
+      {showLegacyGrouping ? (
+        <div className="min-w-0 flex-1 @min-[32rem]/settings-row:w-72 @min-[32rem]/settings-row:flex-none">
+          <CheckoutGroupingSelect member={member} />
+        </div>
+      ) : null}
       {hasMultipleCheckouts ? (
         <Button
           size="sm"
@@ -458,12 +463,6 @@ function ProjectDetail({
   );
   const checkoutChoices = (
     <SettingsSection title={gt("Checkouts")}>
-      <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-        <T>
-          Grouping rule decides how each checkout joins project groups in the sidebar. Changing it
-          can move a checkout to a different project.
-        </T>
-      </p>
       {Array.from(checkoutsByEnvironment, ([environmentId, members]) => {
         if (checkoutsByEnvironment.size === 1) {
           return members.map((member) => (

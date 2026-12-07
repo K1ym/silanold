@@ -36,6 +36,8 @@ import {
 } from "../../components/ui/select";
 import { cn } from "../../lib/utils";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
+import { SilanModelEffortLinearGauges } from "../onboarding/modelCard/SilanModelEffortLinearGauges";
+import { findReasoningOptionDescriptor } from "../onboarding/modelCard/silanModelEffortGauges.logic";
 import { resolveBotAvatarRenderSpec } from "./botAssets";
 import { deriveBotAvatarRingState, type BotAvatarRingState } from "./botState.logic";
 import { groupRunnerOptionsByProvider } from "./botTemplates.logic";
@@ -434,12 +436,75 @@ export function BotRunnerBadge({
   );
 }
 
+export function BotRunnerEffortGauges({
+  value,
+  entries,
+  silanModel,
+  disabled,
+  compact,
+  className,
+  onChange,
+}: {
+  readonly value: SilanBotRunner | null;
+  readonly entries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly silanModel?: SilanModelRunnerOptionConfig;
+  readonly disabled?: boolean;
+  readonly compact?: boolean;
+  readonly className?: string;
+  readonly onChange: (next: SilanBotRunner) => void;
+}) {
+  if (!value) return null;
+
+  if (value.kind === "silanModel") {
+    const modelLabel = value.model?.trim() || silanModel?.modelLabel?.trim() || undefined;
+    return (
+      <SilanModelEffortLinearGauges
+        mode="silan"
+        compact={compact}
+        modelId={modelLabel}
+        modelTitle={modelLabel}
+        effort={value.reasoningEffort ?? "default"}
+        disabled={disabled}
+        className={className}
+        onEffortChange={(effort) => {
+          onChange({ ...value, reasoningEffort: effort });
+        }}
+      />
+    );
+  }
+
+  const matchedEntry = entries.find((entry) => entry.instanceId === value.instanceId) ?? null;
+  const matchedModel = matchedEntry?.models.find((entry) => entry.slug === value.model) ?? null;
+  const descriptors = matchedModel?.capabilities?.optionDescriptors;
+  if (!descriptors || findReasoningOptionDescriptor(descriptors) === null) {
+    return null;
+  }
+
+  return (
+    <SilanModelEffortLinearGauges
+      mode="descriptors"
+      compact={compact}
+      modelId={value.model}
+      modelTitle={matchedModel?.name || value.model}
+      descriptors={descriptors}
+      options={value.options}
+      disabled={disabled}
+      className={className}
+      onOptionsChange={(nextOptions) => {
+        const { options: _previousOptions, ...base } = value;
+        onChange(nextOptions.length > 0 ? { ...base, options: [...nextOptions] } : base);
+      }}
+    />
+  );
+}
+
 export function BotRunnerSelect({
   value,
   entries,
   silanModel,
   disabled,
   ariaLabel,
+  showEffortGauges = true,
   onChange,
   wrapperClassName,
 }: {
@@ -448,6 +513,7 @@ export function BotRunnerSelect({
   readonly silanModel?: SilanModelRunnerOptionConfig;
   readonly disabled?: boolean;
   readonly ariaLabel?: string;
+  readonly showEffortGauges?: boolean;
   readonly onChange: (next: SilanBotRunner) => void;
   readonly wrapperClassName?: string;
 }) {
@@ -601,6 +667,17 @@ export function BotRunnerSelect({
           })}
         </SelectPopup>
       </Select>
+      {showEffortGauges ? (
+        <BotRunnerEffortGauges
+          value={value}
+          entries={entries}
+          {...(silanModel ? { silanModel } : {})}
+          {...(disabled !== undefined ? { disabled } : {})}
+          compact
+          className="mt-2.5"
+          onChange={onChange}
+        />
+      ) : null}
     </div>
   );
 }

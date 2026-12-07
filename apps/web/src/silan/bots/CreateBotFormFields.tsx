@@ -28,6 +28,7 @@ import { BUILTIN_BOT_AVATAR_PRESETS, shuffleBotPortraitSeed } from "./botAssets"
 import { resolveAvailableSpacesForRow } from "./botTemplates.logic";
 import { formatBotRoleLabel, UNCATEGORIZED_SENTINEL } from "./BotProposalAndKeepDialogs";
 import {
+  BotRunnerEffortGauges,
   BotRunnerSelect,
   SilanBotAvatar,
   type SilanModelRunnerOptionConfig,
@@ -360,6 +361,7 @@ export function CreateBotTier3Fields({
                 entries={providerEntries}
                 {...(silanModel ? { silanModel } : {})}
                 ariaLabel={gt("Executor")}
+                showEffortGauges={false}
                 onChange={onChangeRunner}
                 wrapperClassName="w-full"
               />
@@ -445,6 +447,16 @@ export function CreateBotTier3Fields({
           ) : null}
         </div>
       </div>
+
+      {includeExecutor && hasReadyRunner ? (
+        <BotRunnerEffortGauges
+          value={effectiveRunner}
+          entries={providerEntries}
+          {...(silanModel ? { silanModel } : {})}
+          compact
+          onChange={onChangeRunner}
+        />
+      ) : null}
 
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
         <span>{gt("Working instructions")}</span>

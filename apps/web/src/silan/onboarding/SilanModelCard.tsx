@@ -22,6 +22,7 @@ import {
   ModelFirstTimeSetupSection,
 } from "./modelCard/ModelCardHeaderAndFirstTime";
 import { ModelLayer2Section, ModelSummaryList } from "./modelCard/ModelPickerSection";
+import { SilanModelEffortLinearGauges } from "./modelCard/SilanModelEffortLinearGauges";
 import {
   applySilanModelPreset,
   buildSilanModelPickerList,
@@ -585,13 +586,25 @@ export function SilanModelCard({
       ) : (
         <>
           {!showLayer2 ? (
-            <ModelSummaryList
-              importedLayer1Models={importedLayer1Models}
-              defaultModel={draft.model.trim()}
-              canEdit={canEdit}
-              saving={saving}
-              onSetDefault={handleSetDefault}
-            />
+            <>
+              <ModelSummaryList
+                importedLayer1Models={importedLayer1Models}
+                defaultModel={draft.model.trim()}
+                canEdit={canEdit}
+                saving={saving}
+                onSetDefault={handleSetDefault}
+              />
+              {isSettingsMode ? (
+                <SilanModelEffortLinearGauges
+                  mode="silan"
+                  modelId={draft.model.trim() || modelPlaceholder}
+                  modelTitle={draft.model.trim() || undefined}
+                  effort={draft.effort}
+                  disabled={!canEdit || saving}
+                  onEffortChange={(effort) => updateDraft({ effort }, { immediateSave: true })}
+                />
+              ) : null}
+            </>
           ) : (
             <ModelLayer2Section
               id={id}
@@ -613,7 +626,6 @@ export function SilanModelCard({
               selectedModels={selectedModels}
               manualInputOpen={manualInputOpen}
               manualModelDraft={manualModelDraft}
-              efforts={efforts}
               showManualSaveButton={Boolean(onSaveSettings && !onAutoSave)}
               onSelectPreset={handlePresetClick}
               onUpdateDraft={updateDraft}

@@ -27,7 +27,6 @@ import {
 import { SilanCompanionAvatar } from "../../../silan/silanAvatars";
 import { ThreadDetailsControl } from "../../chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../../chat/ThreadDetailsSection";
-import { ThreadDetailsContext } from "../../chat/ThreadDetailsUsage";
 import { Button } from "../../ui/button";
 import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuPopup } from "../../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
@@ -37,6 +36,8 @@ import type {
   summarizeSilanTopicUsage,
 } from "../SilanRightPanel.logic";
 import type { TopicBotSummary } from "../SilanTopicDetailsCard";
+import type { TopicContextWindowBreakdown } from "./topicContextAndMounts.logic";
+import { TopicContextWindowScale } from "./TopicContextWindowScale";
 
 export function TopicBotsAndUsageSection({
   environmentId,
@@ -53,6 +54,8 @@ export function TopicBotsAndUsageSection({
   botRunnerError,
   botRunnerUnavailableError,
   usageSummary,
+  contextWindowBreakdown,
+  silanModelLabel,
   onOpenCreateGroup,
   onSetBotRunnerOverride,
   onRememberSelection,
@@ -71,6 +74,8 @@ export function TopicBotsAndUsageSection({
   readonly botRunnerError: string | null;
   readonly botRunnerUnavailableError: BotRunnerUnavailableNotice | null;
   readonly usageSummary: ReturnType<typeof summarizeSilanTopicUsage>;
+  readonly contextWindowBreakdown: TopicContextWindowBreakdown;
+  readonly silanModelLabel?: string | null | undefined;
   readonly onOpenCreateGroup: () => void;
   readonly onSetBotRunnerOverride: (
     botId: SilanBotId,
@@ -212,9 +217,10 @@ export function TopicBotsAndUsageSection({
 
       {showUsage ? (
         <>
-          {usageSummary.contextWindow ? (
-            <ThreadDetailsContext usage={usageSummary.contextWindow} />
-          ) : null}
+          <TopicContextWindowScale
+            breakdown={contextWindowBreakdown}
+            modelLabel={silanModelLabel}
+          />
           {usageSummary.totalRuns > 0 ? (
             <ThreadDetailsSection
               headingId="silan-topic-usage-heading"

@@ -325,11 +325,13 @@ describe("KeybindingsSettings.logic", () => {
       "commandPalette.toggle",
       "sidebar.toggle",
       "rightPanel.toggle",
+      "rightPanel.toggleMaximized",
+      "rightPanel.close",
       "navigation.back",
       "navigation.forward",
-      "chat.find",
+      "workspace.focusNext",
+      "workspace.focusPrevious",
       "composer.sendAlternate",
-      "composer.effort",
       "thread.stop",
       "appearance.cycle",
       "usage.open",
@@ -338,6 +340,18 @@ describe("KeybindingsSettings.logic", () => {
     }
 
     for (const hidden of [
+      "rightPanel.new",
+      "chat.find",
+      "composer.stash",
+      "composer.effort",
+      "composer.increaseEffort",
+      "composer.decreaseEffort",
+      "modelPicker.toggle",
+      "thread.steerQueuedMessage",
+      "thread.editQueuedMessage",
+      "thread.previous",
+      "thread.next",
+      "thread.undo",
       "terminal.toggle",
       "terminal.split",
       "filePicker.toggle",
@@ -365,7 +379,7 @@ describe("KeybindingsSettings.logic", () => {
     }
 
     const visibleStatic = STATIC_KEYBINDING_COMMANDS.filter(isSilanVisibleKeybindingCommand);
-    expect(visibleStatic.length).toBeLessThanOrEqual(30);
+    expect(visibleStatic.length).toBeLessThanOrEqual(20);
     expect(
       visibleStatic.filter((cmd) =>
         /^(?:terminal|preview|diff|pullRequest|filePicker|projectSearch|script)\./.test(cmd),

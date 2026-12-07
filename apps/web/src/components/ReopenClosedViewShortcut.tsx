@@ -41,13 +41,8 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentShell } from "../state/shell";
 import { useAtomCommand } from "../state/use-atom-command";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import {
-  buildDraftThreadRouteParams,
-  buildThreadRouteParams,
-  resolveThreadRouteTarget,
-} from "../threadRoutes";
+import { resolveThreadRouteTarget } from "../threadRoutes";
 import { toastManager } from "./ui/toast";
-import { readIssueListPreferences } from "./issue/issueListPreferences";
 
 const PREVIEW_FORWARDED_COMMANDS = [
   "workspace.focusNext",
@@ -105,8 +100,8 @@ export function ReopenClosedViewShortcut() {
         return {
           environmentKnown: true,
           catalogReady: true,
-          ownerExists: true,
-          sideChatExists: true,
+          ownerExists: false,
+          sideChatExists: false,
           shellLive: true,
           panel,
         };
@@ -155,12 +150,10 @@ export function ReopenClosedViewShortcut() {
         useRightPanelStore.getState().byThreadKey,
         ref,
       );
-      await navigate({
-        to: "/pull-requests",
-        search: (previous) => pullRequestsSearchForRestore(previous, selected),
-      });
+      pullRequestsSearchForRestore({}, selected);
+      await navigate({ to: "/silan", replace: true });
     } else if (globalIssues) {
-      await navigate({ to: "/issues", search: readIssueListPreferences() });
+      await navigate({ to: "/silan", replace: true });
     } else if (silanPanel?.kind === "topic") {
       await navigate({
         to: "/silan",
@@ -178,10 +171,11 @@ export function ReopenClosedViewShortcut() {
         search: { environmentId: ref.environmentId },
       });
     } else {
-      const draftId = thread === null ? drafts.getDraftIdByRef(ref) : null;
-      if (draftId !== null)
-        await navigate({ to: "/draft/$draftId", params: buildDraftThreadRouteParams(draftId) });
-      else await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+      await navigate({
+        to: "/silan",
+        search: { environmentId: ref.environmentId },
+        replace: true,
+      });
     }
   });
 

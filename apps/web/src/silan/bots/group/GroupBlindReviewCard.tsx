@@ -4,81 +4,51 @@ import type {
   SilanBotGroup,
   SilanBotId,
   SilanBotRosterEntry,
-  SilanProjectLead,
 } from "@t3tools/contracts/silan/bots";
 import { SilanCommandId } from "@t3tools/contracts/silan/protocol";
 import { AsyncResult } from "effect/reactivity";
 import { useLocale } from "gt-react";
-import {
-  CheckCircle2Icon,
-  CheckIcon,
-  GitCommitHorizontalIcon,
-  LockIcon,
-  ScaleIcon,
-  ShieldAlertIcon,
-  UnlockIcon,
-  XIcon,
-} from "lucide-react";
+import { GitCommitHorizontalIcon, LockIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import ChatMarkdown from "../../../components/ChatMarkdown";
 import { Button } from "../../../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../../components/ui/dialog";
-import { Input } from "../../../components/ui/input";
-import { randomUUID } from "../../../lib/utils";
+import { cn, randomUUID } from "../../../lib/utils";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { silanBots } from "../botOperations";
 import { SilanBotAvatar, SilanMonogramAvatar } from "../SilanBotAvatar";
+import {
+  buildBlindReviewMatrixRows,
+  buildBlindReviewPipelineSteps,
+  seatOrdinalLabel,
+  type BlindReviewTone,
+} from "./blindReview.logic";
+import { StartBlindReviewDialog } from "./StartBlindReviewDialog";
 
-const BLIND_REVIEW_COPY = {
-  startError: {
-    zh: "无法发起双轮盲评，请确认 Silan 模型已配置且群内至少有 2 位活跃席位。",
-    en: "Could not start blind review. Check that Silan model is configured and at least 2 active seats are selected.",
-  },
-  dialogTitle: { zh: "发起双轮密封盲评", en: "Start 2-round blind review" },
-  dialogDescription: {
-    zh: "第 1 轮各席位密封独立初评（彼此不可见），齐交后原子解封进入第 2 轮交叉指瑕，最后由主持人一次性收口裁决。",
-    en: "Round 1 runs sealed independent evaluations in isolation, then atomically unseals for Round 2 cross-critique and a single moderator verdict.",
-  },
-  subjectLabel: { zh: "待审标的 / 方案摘要", en: "Subject / proposal summary" },
-  subjectPlaceholder: {
-    zh: "描述要盲评的架构方案、PR 改动或关键权衡点…",
-    en: "Describe the design, diff summary, or trade-off to evaluate…",
-  },
-  commitLabel: { zh: "关联 Commit（可选）", en: "Head commit (optional)" },
-  commitPlaceholder: { zh: "如 4176507b", en: "e.g. 4176507b" },
-  seatsLabel: { zh: "参评席位（选择 2–5 位）", en: "Reviewer seats (choose 2–5)" },
-  notEnoughSeats: {
-    zh: "当前群内活跃成员不足 2 位，请先添加成员后再发起盲评。",
-    en: "At least 2 active group members are required to start a blind review.",
-  },
-  moderatorLabel: { zh: "收口主持人", en: "Moderator" },
+export { StartBlindReviewDialog };
+
+const BLIND_CARD_COPY = {
   moderatorSilan: { zh: "Silan", en: "Silan" },
-  moderatorFallbackLead: { zh: "群主理 Bot", en: "Group lead" },
-  cancel: { zh: "取消", en: "Cancel" },
-  starting: { zh: "正在启动盲评…", en: "Starting review…" },
-  startRound1: { zh: "开始第 1 轮密封盲评", en: "Start Round 1 (Sealed)" },
-  statusRound1: { zh: "第 1 轮 · 密封独立初评中", en: "Round 1 · Sealed independent review" },
-  statusRound2: { zh: "第 2 轮 · 交叉指瑕中", en: "Round 2 · Cross-critique" },
+  statusRound1: { zh: "第 1 轮 · 密封独立初评", en: "Round 1 · Sealed independent review" },
+  statusRound2: { zh: "第 2 轮 · 解封交叉质询", en: "Round 2 · Unsealed cross-critique" },
   statusSynthesizing: { zh: "主持人收口裁决中", en: "Moderator synthesizing verdict" },
-  statusConcluded: { zh: "双轮盲评已收口", en: "Blind review concluded" },
+  statusConcluded: { zh: "双轮密封盲评已收口", en: "2-round blind review concluded" },
   statusCancelled: { zh: "已取消", en: "Cancelled" },
   cancelReview: { zh: "取消盲评", en: "Cancel" },
   cancelError: { zh: "取消盲评失败，请重试。", en: "Could not cancel blind review." },
-  decideError: { zh: "提交拍板决策失败，请重试。", en: "Could not record owner decision." },
-  round1Heading: { zh: "第 1 轮 · 密封独立初评", en: "Round 1 · Sealed independent review" },
-  unsealedBadge: { zh: "已原子解封", en: "Unsealed" },
-  sealedBadge: { zh: "密封保密中", en: "Sealed" },
-  r1SubmittedSealed: { zh: "已密封提交", en: "Sealed" },
-  r1SubmittedUnsealed: { zh: "已解封", en: "Unsealed" },
+  decideError: { zh: "提交拍板决定失败，请重试。", en: "Could not record owner decision." },
+  linkedWorkPrefix: { zh: "关联任务", en: "Linked work" },
+  step1Active: { zh: "第 1 轮独立密封提交", en: "Round 1 sealed submit" },
+  step1Done: { zh: "第 1 轮齐交封存", en: "Round 1 sealed" },
+  step2Wait: { zh: "待全员交卷后同步解封", en: "Unseals once all submit" },
+  step2Active: { zh: "第 2 轮同步解封交叉质询", en: "Round 2 cross-critique" },
+  step3Wait: { zh: "收口裁决待生成", en: "Verdict pending" },
+  step3Active: { zh: "收口裁决与共识定案", en: "Synthesis & verdict" },
+  specialistsHeading: { zh: "参评专才席位与审阅记录", en: "Specialist seats & review details" },
+  specialistsHint: { zh: "点击席位展开初评与质询记录", en: "Click a seat to inspect evaluations" },
+  seatPrefix: { zh: "席位", en: "Seat " },
+  r1SubmittedSealed: { zh: "初评已密封落盘", en: "Sealed" },
+  r1SubmittedUnsealed: { zh: "初评已解封", en: "Unsealed" },
   abstained: { zh: "已弃权", en: "Abstained" },
   r1Evaluating: { zh: "独立审阅中…", en: "Evaluating…" },
   r1SealedHint: {
@@ -86,55 +56,78 @@ const BLIND_REVIEW_COPY = {
     en: "Opinion sealed until all seats submit.",
   },
   r1IsolatingHint: {
-    zh: "正在隔离上下文中独立评审，无法看到他人观点…",
+    zh: "正在隔离上下文中独立评审，席位互不可见…",
     en: "Reviewing independently in isolation…",
   },
-  round2Heading: { zh: "第 2 轮 · 交叉指瑕（终轮）", en: "Round 2 · Cross-critique (final)" },
-  r2Submitted: { zh: "已提交指瑕", en: "Critiqued" },
+  r2Label: { zh: "第 2 轮交叉质询", en: "Round 2 cross-critique" },
+  r1Label: { zh: "第 1 轮独立初评", en: "Round 1 evaluation" },
+  r2Submitted: { zh: "已提交质询", en: "Critiqued" },
   r2Critiquing: { zh: "交叉核验中…", en: "Critiquing…" },
   r2PendingHint: {
-    zh: "正在对照全部解封初评查找事实差错与遗漏边界…",
+    zh: "正在对照全部解封初评核查事实差错与遗漏边界…",
     en: "Cross-checking all unsealed Round 1 evaluations…",
   },
-  verdictSuffix: { zh: " · 主持人收口裁决", en: " · Moderator verdict" },
+  expandOpen: { zh: "收起详情", en: "Hide details" },
+  expandClosed: { zh: "审阅详情", en: "Details" },
+  matrixHeading: { zh: "立场收敛对照矩阵", en: "Stance convergence matrix" },
+  colFacet: { zh: "审阅切面", en: "Review facet" },
+  colR1: { zh: "第 1 轮密封初评", en: "Round 1 sealed stance" },
+  colR2: { zh: "第 2 轮交叉质询演进", en: "Round 2 cross-critique" },
+  colVerdict: { zh: "收敛结论", en: "Verdict" },
+  sealedFacetTitle: { zh: "待审方案", en: "Review subject" },
+  sealedR1Hint: {
+    zh: "密封哈希已锁定 · 席位互不可见",
+    en: "Sealed hash locked · hidden across seats",
+  },
+  sealedR2Hint: { zh: "待全员交卷后开启交叉质询", en: "Unseals after all seats submit" },
+  sealedVerdict: { zh: "密封中", en: "Sealed" },
+  stanceAligned: { zh: "通过", en: "Aligned" },
+  stanceConcern: { zh: "关注", en: "Concern" },
+  stanceBlocking: { zh: "必改", en: "Must fix" },
+  stanceAbstained: { zh: "弃权", en: "Abstained" },
+  stancePending: { zh: "审阅中", en: "Reviewing" },
+  r2ConsensusNote: { zh: "多席交叉复核一致确认", en: "Confirmed across cross-critique" },
+  r2ResolvedNote: { zh: "第 2 轮补充证据后解除顾虑", en: "Concern resolved in Round 2" },
+  r2CritiquePending: { zh: "交叉核验进行中", en: "Cross-critique in progress" },
+  verdictConsensus: { zh: "共识定案", en: "Consensus" },
+  verdictResolved: { zh: "收敛通过", en: "Resolved" },
+  verdictNeedsDecision: { zh: "留给你定", en: "Needs decision" },
+  verdictDecided: { zh: "已拍板", en: "Decided" },
+  verdictCritiqued: { zh: "已质询", en: "Critiqued" },
+  verdictInProgress: { zh: "核验中", en: "In progress" },
+  verdictSuffix: { zh: "收口裁决与采纳拍板", en: "synthesis & verdict" },
   consensusHeading: { zh: "共识定案", en: "Consensus" },
   resolvedHeading: { zh: "已排除伪风险", en: "Resolved false risks" },
   ownerDecisionHeading: {
-    zh: "真实路线分歧 · 待主理人拍板",
-    en: "Strategic trade-off · Owner decision",
+    zh: "待你拍板的分叉取舍",
+    en: "Trade-off awaiting your decision",
   },
   ownerDecidedBadge: { zh: "已拍板", en: "Decided" },
   chosenBtn: { zh: "已采纳", en: "Chosen" },
-  chooseBtn: { zh: "一键拍板采纳", en: "Choose this option" },
+  chooseBtn: { zh: "采纳此方案", en: "Choose this option" },
   abstainPrefix: { zh: "本席弃权", en: "Abstained" },
-  r1CountPrefix: { zh: "第 1 轮 ", en: "R1 " },
-  r2CountPrefix: { zh: " · 第 2 轮 ", en: " · R2 " },
 } as const;
 
-type CopyKey = keyof typeof BLIND_REVIEW_COPY;
-type BlindReviewCopy = { readonly [K in CopyKey]: string };
+type BlindCardCopyKey = keyof typeof BLIND_CARD_COPY;
+type BlindCardCopy = { readonly [K in BlindCardCopyKey]: string };
 
-function useBlindReviewCopy(): { readonly isZh: boolean; readonly copy: BlindReviewCopy } {
+function useBlindCardCopy(): { readonly isZh: boolean; readonly copy: BlindCardCopy } {
   const isZh = useLocale()?.toLowerCase().startsWith("zh") ?? false;
   const copy = Object.fromEntries(
-    (Object.keys(BLIND_REVIEW_COPY) as Array<CopyKey>).map((key) => [
+    (Object.keys(BLIND_CARD_COPY) as Array<BlindCardCopyKey>).map((key) => [
       key,
-      isZh ? BLIND_REVIEW_COPY[key].zh : BLIND_REVIEW_COPY[key].en,
+      isZh ? BLIND_CARD_COPY[key].zh : BLIND_CARD_COPY[key].en,
     ]),
-  ) as BlindReviewCopy;
+  ) as BlindCardCopy;
   return { isZh, copy };
 }
 
-function formatAbstainText(
-  copy: BlindReviewCopy,
-  isZh: boolean,
-  reason: string | undefined,
-): string {
+function formatAbstainText(copy: BlindCardCopy, isZh: boolean, reason: string | undefined): string {
   if (!reason) return copy.abstainPrefix;
   return isZh ? `${copy.abstainPrefix}：${reason}` : `${copy.abstainPrefix}: ${reason}`;
 }
 
-function formatStatusLabel(status: SilanBlindReview["status"], copy: BlindReviewCopy): string {
+function formatStatusLabel(status: SilanBlindReview["status"], copy: BlindCardCopy): string {
   switch (status) {
     case "round1_sealed":
       return copy.statusRound1;
@@ -149,219 +142,31 @@ function formatStatusLabel(status: SilanBlindReview["status"], copy: BlindReview
   }
 }
 
-export function StartBlindReviewDialog({
-  open,
-  onOpenChange,
-  environmentId,
-  group,
-  botsById,
-  initialSubject,
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly environmentId: EnvironmentId;
-  readonly group: SilanBotGroup;
-  readonly botsById: ReadonlyMap<SilanBotId, SilanBotRosterEntry>;
-  readonly initialSubject?: string | undefined;
-}) {
-  const { copy } = useBlindReviewCopy();
-  const mutateBotGroup = useAtomCommand(silanBots.mutateBotGroup, { reportFailure: false });
+const DOT_TONE_CLASSES: Record<BlindReviewTone, string> = {
+  moss: "bg-silan-ok",
+  amber: "bg-silan-ochre",
+  brick: "bg-silan-danger",
+  ink: "bg-foreground",
+  slate: "bg-muted-foreground",
+  silver: "bg-muted-foreground/35",
+};
 
-  const candidateBots: ReadonlyArray<SilanBotRosterEntry> = (() => {
-    const ids = new Set<SilanBotId>(group.members.map((m) => m.botId));
-    if (group.lead.kind === "bot") ids.add(group.lead.botId);
-    const list: Array<SilanBotRosterEntry> = [];
-    for (const id of ids) {
-      const bot = botsById.get(id);
-      if (bot && bot.lifecycle === "active" && bot.holds.length === 0) {
-        list.push(bot);
-      }
-    }
-    return list;
-  })();
+const TEXT_TONE_CLASSES: Record<BlindReviewTone, string> = {
+  moss: "text-silan-ok",
+  amber: "text-silan-ochre-foreground",
+  brick: "text-silan-danger",
+  ink: "text-foreground",
+  slate: "text-muted-foreground",
+  silver: "text-muted-foreground/80",
+};
 
-  const [subjectSummary, setSubjectSummary] = useState(
-    () => initialSubject?.trim() || group.goal?.trim() || "",
-  );
-  const [headCommit, setHeadCommit] = useState("");
-  const [selectedSeats, setSelectedSeats] = useState<ReadonlyArray<SilanBotId>>(() =>
-    candidateBots.slice(0, 5).map((b) => b.id),
-  );
-  const [moderatorMode, setModeratorMode] = useState<"silan" | "lead">("silan");
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const toggleSeat = (botId: SilanBotId) => {
-    setSelectedSeats((prev) => {
-      if (prev.includes(botId)) {
-        return prev.filter((id) => id !== botId);
-      }
-      if (prev.length >= 5) return prev;
-      return [...prev, botId];
-    });
-  };
-
-  const canStart =
-    !submitting &&
-    subjectSummary.trim().length > 0 &&
-    selectedSeats.length >= 2 &&
-    selectedSeats.length <= 5;
-
-  const handleSubmit = async () => {
-    if (!canStart) return;
-    setSubmitting(true);
-    setErrorMessage(null);
-    const moderator: SilanProjectLead = moderatorMode === "lead" ? group.lead : { kind: "silan" };
-    const trimmedCommit = headCommit.trim();
-    const res = await mutateBotGroup({
-      environmentId,
-      input: {
-        commandId: SilanCommandId.make(randomUUID()),
-        change: {
-          action: "startBlindReview",
-          groupId: group.id,
-          expectedRevision: group.revision,
-          subject: {
-            summary: subjectSummary.trim(),
-            ...(trimmedCommit.length > 0 ? { headCommit: trimmedCommit } : {}),
-          },
-          seatBotIds: selectedSeats,
-          moderator,
-        },
-      },
-    });
-    setSubmitting(false);
-    if (!AsyncResult.isSuccess(res)) {
-      setErrorMessage(copy.startError);
-      return;
-    }
-    onOpenChange(false);
-  };
-
-  const leadBotName =
-    group.lead.kind === "bot"
-      ? (botsById.get(group.lead.botId)?.name ?? copy.moderatorFallbackLead)
-      : copy.moderatorSilan;
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-135">
-        <DialogHeader>
-          <DialogTitle>
-            <span data-silan-display="">{copy.dialogTitle}</span>
-          </DialogTitle>
-          <DialogDescription>{copy.dialogDescription}</DialogDescription>
-        </DialogHeader>
-
-        <DialogPanel>
-          <div className="flex flex-col gap-4">
-            <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
-              <span>{copy.subjectLabel}</span>
-              <textarea
-                value={subjectSummary}
-                onChange={(e) => setSubjectSummary(e.target.value)}
-                rows={4}
-                maxLength={4000}
-                placeholder={copy.subjectPlaceholder}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
-              <span>{copy.commitLabel}</span>
-              <Input
-                value={headCommit}
-                onChange={(e) => setHeadCommit(e.target.value)}
-                maxLength={128}
-                placeholder={copy.commitPlaceholder}
-              />
-            </label>
-
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-foreground">{copy.seatsLabel}</span>
-                <span className="text-muted-foreground">
-                  {selectedSeats.length} / {Math.min(5, candidateBots.length)}
-                </span>
-              </div>
-              {candidateBots.length < 2 ? (
-                <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
-                  {copy.notEnoughSeats}
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {candidateBots.map((bot) => {
-                    const checked = selectedSeats.includes(bot.id);
-                    return (
-                      <button
-                        key={bot.id}
-                        type="button"
-                        aria-pressed={checked}
-                        onClick={() => toggleSeat(bot.id)}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
-                          checked
-                            ? "border-primary bg-primary/10 font-medium text-foreground"
-                            : "border-border bg-background text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <SilanBotAvatar seed={bot.avatar.seed} state="idle" size={16} />
-                        <span>{bot.name}</span>
-                        {checked ? <CheckIcon className="size-3 text-primary" /> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {group.lead.kind === "bot" ? (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-medium text-foreground">{copy.moderatorLabel}</span>
-                <button
-                  type="button"
-                  onClick={() => setModeratorMode("silan")}
-                  className={`cursor-pointer rounded-md border px-2 py-0.5 ${
-                    moderatorMode === "silan"
-                      ? "border-primary bg-primary/10 text-foreground"
-                      : "border-border text-muted-foreground"
-                  }`}
-                >
-                  {copy.moderatorSilan}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModeratorMode("lead")}
-                  className={`cursor-pointer rounded-md border px-2 py-0.5 ${
-                    moderatorMode === "lead"
-                      ? "border-primary bg-primary/10 text-foreground"
-                      : "border-border text-muted-foreground"
-                  }`}
-                >
-                  {leadBotName}
-                </button>
-              </div>
-            ) : null}
-
-            {errorMessage ? (
-              <p role="alert" className="text-xs text-destructive">
-                {errorMessage}
-              </p>
-            ) : null}
-          </div>
-        </DialogPanel>
-
-        <DialogFooter>
-          <Button variant="ghost" disabled={submitting} onClick={() => onOpenChange(false)}>
-            {copy.cancel}
-          </Button>
-          <Button variant="default" disabled={!canStart} onClick={() => void handleSubmit()}>
-            <LockIcon className="size-3.5" />
-            {submitting ? copy.starting : copy.startRound1}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
+function formatSeatRunnerMono(bot: SilanBotRosterEntry | undefined): string | null {
+  if (!bot) return null;
+  const runner = bot.defaultRunner;
+  if (runner.kind === "silanModel") {
+    return runner.model?.trim() || "Silan";
+  }
+  return runner.model;
 }
 
 export function GroupBlindReviewCard({
@@ -375,12 +180,11 @@ export function GroupBlindReviewCard({
   readonly botsById: ReadonlyMap<SilanBotId, SilanBotRosterEntry>;
   readonly cwd: string | undefined;
 }) {
-  const { isZh, copy } = useBlindReviewCopy();
+  const { isZh, copy } = useBlindCardCopy();
   const mutateBotGroup = useAtomCommand(silanBots.mutateBotGroup, { reportFailure: false });
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [expandedRound1, setExpandedRound1] = useState(true);
-  const [expandedRound2, setExpandedRound2] = useState(true);
+  const [collapsedSeats, setCollapsedSeats] = useState<ReadonlySet<SilanBotId>>(() => new Set());
 
   const review = group.activeBlindReview ?? group.blindReviews?.[0] ?? null;
   if (!review) return null;
@@ -389,23 +193,49 @@ export function GroupBlindReviewCard({
     review.status === "round1_sealed" ||
     review.status === "round2_critique" ||
     review.status === "synthesizing";
-  const round1SubmittedCount = review.round1.filter(
-    (entry) => entry.status === "submitted" || entry.status === "abstained",
-  ).length;
-  const round2SubmittedCount = review.round2.filter(
-    (entry) => entry.status === "submitted" || entry.status === "abstained",
-  ).length;
 
   const moderatorName =
     review.moderator.kind === "silan"
       ? copy.moderatorSilan
       : (botsById.get(review.moderator.botId)?.name ?? String(review.moderator.botId));
 
-  const progressText =
-    `${copy.r1CountPrefix}${round1SubmittedCount}/${review.seatBotIds.length}` +
-    (review.round2.length > 0
-      ? `${copy.r2CountPrefix}${round2SubmittedCount}/${review.seatBotIds.length}`
-      : "");
+  const pipelineSteps = buildBlindReviewPipelineSteps(review);
+  const resolveBotName = (botId: SilanBotId) => botsById.get(botId)?.name ?? String(botId);
+
+  const matrixRows = buildBlindReviewMatrixRows({
+    review,
+    isZh,
+    resolveBotName,
+    copy: {
+      sealedFacetTitle: copy.sealedFacetTitle,
+      sealedR1Hint: copy.sealedR1Hint,
+      sealedR2Hint: copy.sealedR2Hint,
+      sealedVerdict: copy.sealedVerdict,
+      stanceAligned: copy.stanceAligned,
+      stanceConcern: copy.stanceConcern,
+      stanceBlocking: copy.stanceBlocking,
+      stanceAbstained: copy.stanceAbstained,
+      stancePending: copy.stancePending,
+      r2ConsensusNote: copy.r2ConsensusNote,
+      r2ResolvedNote: copy.r2ResolvedNote,
+      r2CritiquePending: copy.r2CritiquePending,
+      verdictConsensus: copy.verdictConsensus,
+      verdictResolved: copy.verdictResolved,
+      verdictNeedsDecision: copy.verdictNeedsDecision,
+      verdictDecided: copy.verdictDecided,
+      verdictCritiqued: copy.verdictCritiqued,
+      verdictInProgress: copy.verdictInProgress,
+    },
+  });
+
+  const toggleSeatDrawer = (botId: SilanBotId) => {
+    setCollapsedSeats((prev) => {
+      const next = new Set(prev);
+      if (next.has(botId)) next.delete(botId);
+      else next.add(botId);
+      return next;
+    });
+  };
 
   const handleCancel = async () => {
     if (busyAction !== null) return;
@@ -454,38 +284,54 @@ export function GroupBlindReviewCard({
 
   const consensusItems = review.synthesis ? [...new Set(review.synthesis.consensusItems)] : [];
   const resolvedItems = review.synthesis ? [...new Set(review.synthesis.resolvedItems)] : [];
+  const r1ByBot = new Map(review.round1.map((entry) => [entry.botId, entry]));
+  const r2ByBot = new Map(review.round2.map((entry) => [entry.botId, entry]));
 
   return (
     <section
       data-testid="group-blind-review-card"
       data-status={review.status}
-      className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4"
+      className="flex flex-col gap-4 rounded-2xl border border-border/70 bg-(--silan-paper) p-4 sm:p-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 font-medium text-primary">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
               {review.status === "round1_sealed" ? (
-                <LockIcon className="size-3" />
-              ) : review.status === "concluded" ? (
-                <CheckCircle2Icon className="size-3" />
+                <LockIcon className="size-3 text-muted-foreground" />
               ) : (
-                <ScaleIcon className="size-3" />
+                <span className="size-1.5 rounded-full bg-foreground" />
               )}
               <span>{formatStatusLabel(review.status, copy)}</span>
             </span>
-            <span className="text-muted-foreground">{progressText}</span>
+            {review.subject.workId ? (
+              <>
+                <span className="text-muted-foreground/50 select-none">·</span>
+                <span
+                  data-testid="blind-review-work-badge"
+                  data-silan-mono=""
+                  className="text-2xs text-muted-foreground"
+                >
+                  {copy.linkedWorkPrefix} {review.subject.workId.slice(0, 12)}
+                </span>
+              </>
+            ) : null}
             {review.subject.headCommit ? (
-              <span
-                data-silan-mono=""
-                className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground"
-              >
-                <GitCommitHorizontalIcon className="size-3" />
-                {review.subject.headCommit.slice(0, 12)}
-              </span>
+              <>
+                <span className="text-muted-foreground/50 select-none">·</span>
+                <span
+                  data-silan-mono=""
+                  className="inline-flex items-center gap-1 text-2xs text-muted-foreground"
+                >
+                  <GitCommitHorizontalIcon className="size-3" />
+                  {review.subject.headCommit.slice(0, 12)}
+                </span>
+              </>
             ) : null}
           </div>
-          <p className="text-sm font-medium text-foreground">{review.subject.summary}</p>
+          <h3 className="text-sm leading-5 font-medium text-foreground">
+            {review.subject.summary}
+          </h3>
         </div>
 
         {inFlight ? (
@@ -507,158 +353,295 @@ export function GroupBlindReviewCard({
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-background/70 p-3">
-        <button
-          type="button"
-          onClick={() => setExpandedRound1((v) => !v)}
-          className="flex cursor-pointer items-center justify-between text-xs font-medium text-foreground"
+      <div
+        data-testid="blind-review-pipeline-bar"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-silan-mist px-3.5 py-2.5 text-xs"
+      >
+        <span
+          data-current={pipelineSteps[0].active ? "true" : "false"}
+          className={cn(
+            "inline-flex items-center gap-1.5 whitespace-nowrap",
+            pipelineSteps[0].active ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
         >
-          <span className="inline-flex items-center gap-1.5">
-            {review.unsealedAt ? (
-              <UnlockIcon className="size-3.5 text-muted-foreground" />
-            ) : (
-              <LockIcon className="size-3.5 text-primary" />
-            )}
-            <span>{copy.round1Heading}</span>
+          <span data-silan-mono="" className="text-2xs text-muted-foreground/75 tabular-nums">
+            01
           </span>
-          <span className="text-muted-foreground">
-            {review.unsealedAt ? copy.unsealedBadge : copy.sealedBadge}
+          <span>
+            {pipelineSteps[0].active ? copy.step1Active : copy.step1Done} (
+            {pipelineSteps[0].round1Submitted}/{pipelineSteps[0].seatTotal})
           </span>
-        </button>
+        </span>
 
-        {expandedRound1 ? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {review.round1.map((entry) => {
-              const bot = botsById.get(entry.botId);
-              const name = bot?.name ?? String(entry.botId);
-              const seatStatusLabel =
-                entry.status === "submitted"
-                  ? entry.sealed
-                    ? copy.r1SubmittedSealed
-                    : copy.r1SubmittedUnsealed
-                  : entry.status === "abstained"
-                    ? copy.abstained
-                    : copy.r1Evaluating;
-              const sealedMessage =
-                entry.status === "submitted"
-                  ? copy.r1SealedHint
-                  : entry.status === "abstained"
-                    ? formatAbstainText(copy, isZh, entry.abstainReason)
-                    : copy.r1IsolatingHint;
-              return (
-                <div
-                  key={entry.botId}
-                  data-testid={`blind-review-r1-${entry.botId}`}
-                  className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-card/40 p-2.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                      <SilanBotAvatar seed={bot?.avatar.seed ?? "eng"} state="idle" size={18} />
-                      <span>{name}</span>
-                    </span>
-                    <span className="text-2xs text-muted-foreground">{seatStatusLabel}</span>
-                  </div>
+        <span className="text-2xs text-muted-foreground/60 select-none">→</span>
 
-                  {entry.sealed ? (
-                    <p className="inline-flex items-center gap-1.5 text-muted-foreground">
-                      <LockIcon className="size-3 shrink-0" />
-                      <span>{sealedMessage}</span>
-                    </p>
-                  ) : entry.status === "abstained" ? (
-                    <p className="text-muted-foreground">
-                      {formatAbstainText(copy, isZh, entry.abstainReason)}
-                    </p>
-                  ) : (
-                    <div className="text-foreground">
-                      <ChatMarkdown text={entry.content ?? ""} cwd={cwd} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
+        <span
+          data-current={pipelineSteps[1].active ? "true" : "false"}
+          className={cn(
+            "inline-flex items-center gap-1.5 whitespace-nowrap",
+            pipelineSteps[1].active ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <span data-silan-mono="" className="text-2xs text-muted-foreground/75 tabular-nums">
+            02
+          </span>
+          <span>
+            {review.status === "round1_sealed"
+              ? copy.step2Wait
+              : `${copy.step2Active} (${pipelineSteps[1].round2Submitted}/${pipelineSteps[1].seatTotal})`}
+          </span>
+        </span>
+
+        <span className="text-2xs text-muted-foreground/60 select-none">→</span>
+
+        <span
+          data-current={pipelineSteps[2].active ? "true" : "false"}
+          className={cn(
+            "inline-flex items-center gap-1.5 whitespace-nowrap",
+            pipelineSteps[2].active ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <span data-silan-mono="" className="text-2xs text-muted-foreground/75 tabular-nums">
+            03
+          </span>
+          <span>{pipelineSteps[2].active ? copy.step3Active : copy.step3Wait}</span>
+        </span>
       </div>
 
-      {review.round2.length > 0 ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-background/70 p-3">
-          <button
-            type="button"
-            onClick={() => setExpandedRound2((v) => !v)}
-            className="flex cursor-pointer items-center justify-between text-xs font-medium text-foreground"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldAlertIcon className="size-3.5 text-muted-foreground" />
-              <span>{copy.round2Heading}</span>
-            </span>
-            <span className="text-muted-foreground">
-              {round2SubmittedCount}/{review.seatBotIds.length}
-            </span>
-          </button>
-
-          {expandedRound2 ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {review.round2.map((entry) => {
-                const bot = botsById.get(entry.botId);
-                const name = bot?.name ?? String(entry.botId);
-                const r2StatusLabel =
-                  entry.status === "submitted"
-                    ? copy.r2Submitted
-                    : entry.status === "abstained"
-                      ? copy.abstained
-                      : copy.r2Critiquing;
-                return (
-                  <div
-                    key={entry.botId}
-                    data-testid={`blind-review-r2-${entry.botId}`}
-                    className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-card/40 p-2.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                        <SilanBotAvatar seed={bot?.avatar.seed ?? "eng"} state="idle" size={18} />
-                        <span>{name}</span>
-                      </span>
-                      <span className="text-2xs text-muted-foreground">{r2StatusLabel}</span>
-                    </div>
-                    {entry.status === "submitted" ? (
-                      <div className="text-foreground">
-                        <ChatMarkdown text={entry.critique ?? ""} cwd={cwd} />
-                      </div>
-                    ) : entry.status === "abstained" ? (
-                      <p className="text-muted-foreground">
-                        {formatAbstainText(copy, isZh, entry.abstainReason)}
-                      </p>
-                    ) : (
-                      <p className="text-muted-foreground">{copy.r2PendingHint}</p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
+      <div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-2">
+          <span className="text-xs font-medium text-foreground">{copy.specialistsHeading}</span>
+          <span className="text-2xs text-muted-foreground whitespace-nowrap">
+            {copy.specialistsHint}
+          </span>
         </div>
-      ) : null}
+
+        <div className="divide-y divide-border/60">
+          {review.seatBotIds.map((botId, seatIdx) => {
+            const bot = botsById.get(botId);
+            const name = bot?.name ?? String(botId);
+            const ordinal = seatOrdinalLabel(seatIdx, isZh);
+            const runnerMono = formatSeatRunnerMono(bot);
+            const r1 = r1ByBot.get(botId);
+            const r2 = r2ByBot.get(botId);
+            const isOpen = !collapsedSeats.has(botId);
+
+            const seatStateText =
+              review.round2.length > 0 && r2
+                ? r2.status === "submitted"
+                  ? copy.r2Submitted
+                  : r2.status === "abstained"
+                    ? copy.abstained
+                    : copy.r2Critiquing
+                : r1?.status === "submitted"
+                  ? r1.sealed
+                    ? copy.r1SubmittedSealed
+                    : copy.r1SubmittedUnsealed
+                  : r1?.status === "abstained"
+                    ? copy.abstained
+                    : copy.r1Evaluating;
+
+            const sealedMessage =
+              r1?.status === "submitted"
+                ? copy.r1SealedHint
+                : r1?.status === "abstained"
+                  ? formatAbstainText(copy, isZh, r1.abstainReason)
+                  : copy.r1IsolatingHint;
+
+            return (
+              <div key={botId}>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleSeatDrawer(botId)}
+                  className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2.5 rounded-md py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="size-1.5 shrink-0 rounded-full bg-foreground" />
+                    <SilanBotAvatar seed={bot?.avatar.seed ?? "eng"} state="idle" size={18} />
+                    <span className="text-xs font-medium text-foreground whitespace-nowrap">
+                      {`${copy.seatPrefix}${ordinal} · ${name}`}
+                    </span>
+                    {bot?.summary ? (
+                      <span className="truncate text-xs text-muted-foreground">{bot.summary}</span>
+                    ) : null}
+                    {runnerMono ? (
+                      <>
+                        <span className="text-muted-foreground/50 select-none">·</span>
+                        <span
+                          data-silan-mono=""
+                          className="text-2xs text-muted-foreground/85 whitespace-nowrap"
+                        >
+                          {runnerMono}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground whitespace-nowrap">
+                    <span>{seatStateText}</span>
+                    <span className="text-2xs text-muted-foreground/70">
+                      {isOpen ? copy.expandOpen : copy.expandClosed}
+                    </span>
+                  </div>
+                </button>
+
+                <div
+                  data-open={isOpen ? "true" : "false"}
+                  className={cn(
+                    "grid transition-[grid-template-rows] duration-150 ease-drawer",
+                    isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+                  )}
+                >
+                  <div className="overflow-hidden">
+                    <div className="mb-2.5 flex flex-col gap-2 rounded-lg bg-silan-mist px-3.5 py-2.5 text-xs">
+                      <div data-testid={`blind-review-r1-${botId}`} className="flex flex-col gap-1">
+                        <div className="text-2xs font-medium text-muted-foreground">
+                          {copy.r1Label}
+                        </div>
+                        {!r1 || r1.sealed ? (
+                          <p className="inline-flex items-center gap-1.5 text-muted-foreground">
+                            <LockIcon className="size-3 shrink-0" />
+                            <span>{sealedMessage}</span>
+                          </p>
+                        ) : r1.status === "abstained" ? (
+                          <p className="text-muted-foreground">
+                            {formatAbstainText(copy, isZh, r1.abstainReason)}
+                          </p>
+                        ) : (
+                          <div className="text-foreground">
+                            <ChatMarkdown text={r1.content ?? ""} cwd={cwd} />
+                          </div>
+                        )}
+                      </div>
+
+                      {r2 ? (
+                        <div
+                          data-testid={`blind-review-r2-${botId}`}
+                          className="flex flex-col gap-1 border-t border-border/60 pt-2"
+                        >
+                          <div className="text-2xs font-medium text-muted-foreground">
+                            {copy.r2Label}
+                          </div>
+                          {r2.status === "submitted" ? (
+                            <div className="text-foreground">
+                              <ChatMarkdown text={r2.critique ?? ""} cwd={cwd} />
+                            </div>
+                          ) : r2.status === "abstained" ? (
+                            <p className="text-muted-foreground">
+                              {formatAbstainText(copy, isZh, r2.abstainReason)}
+                            </p>
+                          ) : (
+                            <p className="text-muted-foreground">{copy.r2PendingHint}</p>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div data-testid="blind-review-convergence-matrix">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5">
+          <span className="text-xs font-medium text-foreground">{copy.matrixHeading}</span>
+          <span className="text-2xs text-muted-foreground whitespace-nowrap">
+            {review.seatBotIds
+              .map((botId, idx) => `${seatOrdinalLabel(idx, isZh)} ${resolveBotName(botId)}`)
+              .join(" · ")}
+          </span>
+        </div>
+
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-130 border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-border/60 text-left text-2xs text-muted-foreground/85">
+                <th className="py-2 pr-3 font-medium whitespace-nowrap">{copy.colFacet}</th>
+                <th className="py-2 pr-3 font-medium whitespace-nowrap">{copy.colR1}</th>
+                <th className="py-2 pr-3 font-medium whitespace-nowrap">{copy.colR2}</th>
+                <th className="py-2 text-right font-medium whitespace-nowrap">{copy.colVerdict}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {matrixRows.map((row) => (
+                <tr key={row.key}>
+                  <td className="py-2.5 pr-3 font-medium text-foreground whitespace-nowrap">
+                    {row.facet}
+                  </td>
+                  <td className="py-2.5 pr-3">
+                    {row.isSealed ? (
+                      <span className="text-muted-foreground/80 whitespace-nowrap">
+                        {copy.sealedR1Hint}
+                      </span>
+                    ) : (
+                      <div className="inline-flex flex-wrap items-center gap-2.5">
+                        {row.r1Stances.map((chip) => (
+                          <span
+                            key={`${row.key}-${chip.seatShortLabel}`}
+                            className="inline-flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <span
+                              className={cn(
+                                "size-1.5 shrink-0 rounded-full",
+                                DOT_TONE_CLASSES[chip.tone],
+                              )}
+                            />
+                            <span className="text-foreground">
+                              {chip.seatShortLabel} {chip.text}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="py-2.5 pr-3 text-muted-foreground">{row.r2Evolution}</td>
+                  <td className="py-2.5 text-right whitespace-nowrap">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 font-medium",
+                        TEXT_TONE_CLASSES[row.verdictTone],
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "size-1.5 shrink-0 rounded-full",
+                          DOT_TONE_CLASSES[row.verdictTone],
+                        )}
+                      />
+                      <span>{row.verdictLabel}</span>
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {review.synthesis ? (
         <div
           data-testid="blind-review-synthesis"
-          className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5"
+          className="flex flex-col gap-3.5 rounded-xl bg-silan-mist p-4"
         >
-          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-            {review.moderator.kind === "silan" ? (
-              <SilanMonogramAvatar size={20} label={copy.moderatorSilan} />
-            ) : (
-              <SilanBotAvatar
-                seed={botsById.get(review.moderator.botId)?.avatar.seed ?? "eng"}
-                state="idle"
-                size={20}
-              />
-            )}
-            <ScaleIcon className="size-3.5 text-primary" />
-            <span>{`${moderatorName}${copy.verdictSuffix}`}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+              {review.moderator.kind === "silan" ? (
+                <SilanMonogramAvatar size={18} label={copy.moderatorSilan} />
+              ) : (
+                <SilanBotAvatar
+                  seed={botsById.get(review.moderator.botId)?.avatar.seed ?? "eng"}
+                  state="idle"
+                  size={18}
+                />
+              )}
+              <span>{`${moderatorName} · ${copy.verdictSuffix}`}</span>
+            </div>
           </div>
 
-          <div className="text-sm text-foreground">
+          <div className="text-xs leading-5 text-foreground">
             <ChatMarkdown text={review.synthesis.summary} cwd={cwd} />
           </div>
 
@@ -667,8 +650,8 @@ export function GroupBlindReviewCard({
               <div className="text-xs font-medium text-foreground">{copy.consensusHeading}</div>
               <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
                 {consensusItems.map((item) => (
-                  <li key={item} className="flex items-start gap-1.5">
-                    <CheckIcon className="mt-0.5 size-3 shrink-0 text-primary" />
+                  <li key={item} className="flex items-start gap-2">
+                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-foreground" />
                     <span>{item}</span>
                   </li>
                 ))}
@@ -681,8 +664,8 @@ export function GroupBlindReviewCard({
               <div className="text-xs font-medium text-foreground">{copy.resolvedHeading}</div>
               <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
                 {resolvedItems.map((item) => (
-                  <li key={item} className="flex items-start gap-1.5">
-                    <span aria-hidden="true">·</span>
+                  <li key={item} className="flex items-start gap-2">
+                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-silan-ok" />
                     <span>{item}</span>
                   </li>
                 ))}
@@ -691,45 +674,62 @@ export function GroupBlindReviewCard({
           ) : null}
 
           {review.synthesis.needsOwnerDecision ? (
-            <div
-              data-testid="blind-review-owner-decision"
-              className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-background p-3"
-            >
-              <div className="flex items-center justify-between gap-2 text-xs font-medium text-primary">
-                <span>{copy.ownerDecisionHeading}</span>
+            <div data-testid="blind-review-owner-decision" className="flex flex-col gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-silan-ochre-foreground">
+                  {copy.ownerDecisionHeading} · {review.synthesis.needsOwnerDecision.summary}
+                </span>
                 {review.synthesis.needsOwnerDecision.chosenOptionId ? (
-                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-2xs text-primary">
+                  <span className="text-2xs font-medium text-silan-ok">
                     {copy.ownerDecidedBadge}
                   </span>
                 ) : null}
               </div>
-              <p className="text-xs text-foreground">
-                {review.synthesis.needsOwnerDecision.summary}
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2">
+
+              <div className="flex flex-col gap-1.5">
                 {review.synthesis.needsOwnerDecision.options.map((opt) => {
                   const chosen = review.synthesis?.needsOwnerDecision?.chosenOptionId === opt.id;
                   return (
                     <div
                       key={opt.id}
-                      className={`flex flex-col justify-between gap-2 rounded-lg border p-2.5 ${
-                        chosen ? "border-primary bg-primary/5" : "border-border bg-card/40"
-                      }`}
+                      className={cn(
+                        "flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5 transition-colors",
+                        chosen
+                          ? "bg-(--silan-paper) ring-1 ring-border"
+                          : "bg-(--silan-paper)/70 hover:bg-(--silan-paper)",
+                      )}
                     >
-                      <div className="flex flex-col gap-0.5">
-                        <div className="text-xs font-medium text-foreground">{opt.label}</div>
-                        {opt.rationale ? (
-                          <p className="text-2xs text-muted-foreground">{opt.rationale}</p>
-                        ) : null}
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full border",
+                            chosen ? "border-foreground" : "border-muted-foreground/60",
+                          )}
+                        >
+                          {chosen ? <span className="size-1.5 rounded-full bg-foreground" /> : null}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium text-foreground">{opt.label}</div>
+                          {opt.rationale ? (
+                            <p className="mt-0.5 text-2xs text-muted-foreground">{opt.rationale}</p>
+                          ) : null}
+                        </div>
                       </div>
-                      <Button
-                        size="xs"
-                        variant={chosen ? "default" : "outline"}
+
+                      <button
+                        type="button"
                         disabled={busyAction !== null || chosen}
                         onClick={() => void handleChooseOwnerOption(opt.id)}
+                        className={cn(
+                          "inline-flex h-7 shrink-0 cursor-pointer items-center rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-[opacity,transform] duration-150 ease-drawer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:scale-97 disabled:pointer-events-none",
+                          chosen
+                            ? "bg-silan-row text-foreground opacity-80"
+                            : "bg-foreground text-background hover:opacity-90",
+                        )}
                       >
                         {chosen ? copy.chosenBtn : copy.chooseBtn}
-                      </Button>
+                      </button>
                     </div>
                   );
                 })}

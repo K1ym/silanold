@@ -4,11 +4,12 @@ import type {
   ResolvedKeybindingsConfig,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import type { SilanSpaceId } from "@t3tools/contracts/silan/domain";
+import type { SilanSpaceId, SilanSpaceMountId } from "@t3tools/contracts/silan/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { ChevronDownIcon, GitBranchIcon, PlusIcon } from "lucide-react";
 
+import { cn } from "../../../lib/utils";
 import { SilanSpaceSeal, type useSilanSpacesState } from "../../../silan/spaces";
 import { OpenInPicker } from "../../chat/OpenInPicker";
 import { ThreadDetailsSection } from "../../chat/ThreadDetailsSection";
@@ -16,6 +17,7 @@ import GitActionsControl from "../../GitActionsControl";
 import type { resolveChangesTotals } from "../../GitActionsControl.logic";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import type { TopicMountSelectorOption } from "./topicContextAndMounts.logic";
 
 type TopicSpace = ReturnType<typeof useSilanSpacesState>["spaces"][number];
 
@@ -25,6 +27,9 @@ export function TopicSpaceAndGitSection({
   editable,
   topicSpace,
   candidateSpaces,
+  mountOptions,
+  switchingMountId,
+  mountSwitchError,
   mountDisplayTitle,
   branchName,
   gitCwd,
@@ -37,6 +42,7 @@ export function TopicSpaceAndGitSection({
   onToggleGitActions,
   onOpenGitChanges,
   onAssignSpace,
+  onSelectMount,
   onOpenCreateSpace,
   onRememberSelection,
 }: {
@@ -45,6 +51,9 @@ export function TopicSpaceAndGitSection({
   readonly editable: boolean;
   readonly topicSpace: TopicSpace | null;
   readonly candidateSpaces: ReadonlyArray<TopicSpace>;
+  readonly mountOptions: ReadonlyArray<TopicMountSelectorOption>;
+  readonly switchingMountId: SilanSpaceMountId | null;
+  readonly mountSwitchError: string | null;
   readonly mountDisplayTitle: string | null;
   readonly branchName: string | null;
   readonly gitCwd: string | null;
@@ -57,6 +66,7 @@ export function TopicSpaceAndGitSection({
   readonly onToggleGitActions: () => void;
   readonly onOpenGitChanges: () => void;
   readonly onAssignSpace: (spaceId: SilanSpaceId | null) => void;
+  readonly onSelectMount: (mountId: SilanSpaceMountId) => void;
   readonly onOpenCreateSpace: () => void;
   readonly onRememberSelection: () => void;
 }) {
@@ -177,6 +187,85 @@ export function TopicSpaceAndGitSection({
             ) : null}
           </div>
         )}
+
+        {mountOptions.length > 1 ? (
+          <div
+            data-testid="topic-mount-switcher"
+            className="mt-1.5 flex flex-col gap-1.5 px-2 pb-1"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-1.5 text-2xs text-muted-foreground">
+              <span className="font-medium text-foreground">
+                <T>Target mount for new tasks</T>
+              </span>
+              <span>
+                <T>In-flight tasks stay on their current branch</T>
+              </span>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label={gt("Target mount for new tasks")}
+              className="flex flex-col gap-1"
+            >
+              {mountOptions.map((option) => (
+                <button
+                  key={option.mountId}
+                  type="button"
+                  role="radio"
+                  aria-checked={option.isSelected}
+                  disabled={!editable || switchingMountId !== null || option.missing}
+                  data-testid={`topic-mount-option-${option.mountId}`}
+                  onClick={() => {
+                    if (!option.isSelected) onSelectMount(option.mountId);
+                  }}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-55",
+                    option.isSelected
+                      ? "border-foreground bg-silan-mist"
+                      : "border-border/70 bg-transparent hover:bg-silan-row",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium text-foreground">{option.title}</span>
+                      {option.isDefault ? (
+                        <span className="shrink-0 text-2xs text-muted-foreground">
+                          <T>Primary</T>
+                        </span>
+                      ) : null}
+                    </div>
+                    <div
+                      data-silan-mono=""
+                      className="mt-0.5 truncate text-2xs text-muted-foreground"
+                    >
+                      {option.workspaceRoot}
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 text-2xs whitespace-nowrap",
+                      option.isSelected ? "font-medium text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {switchingMountId === option.mountId ? (
+                      <T>Switching…</T>
+                    ) : option.isSelected ? (
+                      <T>Bound</T>
+                    ) : (
+                      <T>Switch</T>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {mountSwitchError ? (
+              <p role="alert" className="text-2xs text-destructive">
+                {mountSwitchError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         {mountDisplayTitle || branchName ? (
           <button

@@ -1,5 +1,5 @@
 import { parseNewThreadLink } from "@t3tools/shared/promptLinksCopy";
-import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { NewThreadLinkView } from "../components/promptLinks/NewThreadLinkView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
@@ -28,5 +28,8 @@ function NewThreadLinkRoute() {
 }
 
 export const Route = createFileRoute("/_chat/new")({
+  beforeLoad: () => {
+    throw redirect({ to: "/silan", replace: true });
+  },
   component: NewThreadLinkRoute,
 });

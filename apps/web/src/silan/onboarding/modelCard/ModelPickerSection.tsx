@@ -1,16 +1,8 @@
-import { SilanReasoningEffort } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CheckIcon, RefreshCwIcon, SearchIcon, StarIcon } from "lucide-react";
 
 import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import { Button, InlineButton } from "../../../components/ui/button";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../../../components/ui/select";
 import { Spinner } from "../../../components/ui/spinner";
 import { cn } from "../../../lib/utils";
 import {
@@ -20,6 +12,7 @@ import {
   type SilanModelValidationError,
 } from "../silanModelCard.logic";
 import { ModelFetchErrorFallbackBox, ModelPresetChips } from "./ModelCardHeaderAndFirstTime";
+import { SilanModelEffortLinearGauges } from "./SilanModelEffortLinearGauges";
 
 export function ModelSummaryList({
   importedLayer1Models,
@@ -118,7 +111,6 @@ export function ModelLayer2Section({
   selectedModels,
   manualInputOpen,
   manualModelDraft,
-  efforts,
   showManualSaveButton,
   onSelectPreset,
   onUpdateDraft,
@@ -154,7 +146,6 @@ export function ModelLayer2Section({
   readonly selectedModels: ReadonlyArray<string>;
   readonly manualInputOpen: boolean;
   readonly manualModelDraft: string;
-  readonly efforts: Record<SilanReasoningEffort | "default", string>;
   readonly showManualSaveButton: boolean;
   readonly onSelectPreset: (presetId: SilanModelPresetId) => void;
   readonly onUpdateDraft: (
@@ -459,30 +450,15 @@ export function ModelLayer2Section({
       </div>
 
       {isSettingsMode ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-          <div className="min-w-0 flex-1 text-sm leading-5 font-medium text-foreground">
-            <T>Default thinking effort</T>
-          </div>
-          <Select
-            items={efforts}
-            value={draft.effort}
-            disabled={!canEdit || saving}
-            onValueChange={(value) =>
-              value && onUpdateDraft({ effort: value }, { immediateSave: true })
-            }
-          >
-            <SelectTrigger size="sm" className="w-auto min-w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {(["default", ...SilanReasoningEffort.literals] as const).map((value) => (
-                <SelectItem key={value} value={value}>
-                  {efforts[value]}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
+        <SilanModelEffortLinearGauges
+          mode="silan"
+          modelId={draft.model.trim() || modelPlaceholder}
+          modelTitle={draft.model.trim() || undefined}
+          effort={draft.effort}
+          disabled={!canEdit || saving}
+          className="pt-1"
+          onEffortChange={(effort) => onUpdateDraft({ effort }, { immediateSave: true })}
+        />
       ) : null}
     </div>
   );

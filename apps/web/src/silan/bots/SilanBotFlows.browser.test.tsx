@@ -12,6 +12,7 @@ import {
 import {
   SilanConversationId,
   SilanConversationTitle,
+  SilanExperienceId,
   SilanMessageId,
   SilanPrincipalId,
   SilanQueuedMessageId,
@@ -26,6 +27,7 @@ import {
 import { SilanNoteBlockId } from "@t3tools/contracts/silan/notes";
 import type { SilanRunSummary } from "@t3tools/contracts/silan/protocol";
 import { SilanSpaceGoal, type SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
+import { SilanWorkId } from "@t3tools/contracts/silan/work";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -37,6 +39,7 @@ import { clickPopupItem, waitForSettledPopup } from "../../../test/popup";
 import { render } from "../../../test/render";
 import { silan } from "../../state/silan";
 import { CreateBotDialog, SilanBotsLandingPage } from "./BotFlows";
+import { StartBlindReviewDialog } from "./group/GroupBlindReviewCard";
 import { InChatBotDraftCard } from "./InChatBotDraftCard";
 import { silanBots } from "./botOperations";
 import { buildRunnerOptions } from "./SilanBotAvatar";
@@ -3357,6 +3360,8 @@ describe("SilanBotFlows browser interactions", () => {
     const card = screen.getByTestId("group-blind-review-card");
     await expect.element(card).toBeVisible();
     await expect.element(card).toHaveAttribute("data-status", "round1_sealed");
+    await expect.element(screen.getByTestId("blind-review-pipeline-bar")).toBeVisible();
+    await expect.element(screen.getByTestId("blind-review-convergence-matrix")).toBeVisible();
     expect(screen.container.textContent).not.toContain("HIDDEN_SEALED_CONTENT_SHOULD_NOT_RENDER");
 
     // Re-render with concluded synthesis containing an owner strategic decision.
@@ -3442,5 +3447,240 @@ describe("SilanBotFlows browser interactions", () => {
           "decideBlindReviewOwnerChoice",
     );
     expect(decideCall).toBeDefined();
+  });
+
+  it("persists CodingCli runner optionDescriptors options in CreateBotDialog and binds Work in StartBlindReviewDialog", async () => {
+    await setup();
+    const entriesWithReasoning = [
+      {
+        ...SAMPLE_PROVIDER_ENTRIES[0]!,
+        models: [
+          {
+            slug: "gpt-5.4-codex",
+            name: "GPT-5.4 Codex",
+            isCustom: false,
+            isDefault: true,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoningEffort",
+                  type: "select" as const,
+                  role: "reasoning" as const,
+                  label: "Reasoning effort",
+                  defaultValue: "medium",
+                  options: [
+                    { id: "low", label: "Low" },
+                    { id: "medium", label: "Medium", isDefault: true },
+                    { id: "high", label: "High" },
+                    { id: "xhigh", label: "Extra High" },
+                  ],
+                },
+              ],
+            },
+          },
+        ] as never,
+      },
+    ];
+
+    await using botScreen = await render(
+      <CreateBotDialog
+        open
+        onOpenChange={() => {}}
+        environmentId={ENV_ID}
+        categories={[]}
+        providerEntries={entriesWithReasoning as never}
+        initialTab="blank"
+        initialSpaceId={SPACE_SILAN}
+        onCreated={() => {}}
+      />,
+      { router: "/bots" },
+    );
+
+    await waitForSettledPopup(page.getByRole("dialog"));
+    await userEvent.fill(page.getByLabelText("Name"), "Deep Reviewer");
+    await userEvent.fill(page.getByLabelText("Specialty"), "Audits concurrency invariants");
+    const tierGroup = page.getByRole("radiogroup", { name: "GPT-5.4 Codex thinking tier" });
+    await userEvent.click(tierGroup.getByRole("radio", { name: "High" }));
+    await userEvent.click(page.getByRole("button", { name: "Create Bot" }));
+
+    await vi.waitFor(() => {
+      const createCall = mockState.calls.find((c) => c.label === silanBots.mutateBot.label);
+      expect(createCall?.value).toMatchObject({
+        environmentId: ENV_ID,
+        input: {
+          change: {
+            action: "create",
+            name: "Deep Reviewer",
+            defaultRunner: {
+              kind: "codingCli",
+              instanceId: "codex",
+              model: "gpt-5.4-codex",
+              options: [{ id: "reasoningEffort", value: "high" }],
+            },
+          },
+        },
+      });
+    });
+    await botScreen[Symbol.asyncDispose]();
+
+    mockState.calls = [];
+    const BOT_B = SilanBotId.make("bot-b");
+    const makeSeat = (id: SilanBotId, name: string): SilanBotRosterEntry => ({
+      id,
+      environmentId: ENV_ID,
+      ownerScope: SCOPE_ID,
+      revision: SilanRevision.make(1),
+      name,
+      avatar: { seed: "eng" },
+      summary: name,
+      instructions: "",
+      source: "ownerCreated",
+      tenancy: "permanent",
+      spaceId: SPACE_SILAN,
+      originText: null,
+      leaveAt: null,
+      lifecycle: "active",
+      holds: [],
+      reportsTo: { kind: "silan" },
+      defaultRunner: {
+        kind: "codingCli",
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      },
+      budgetPolicy: { maxConsecutiveFailures: 3, dailyCostUsdLimit: 25 },
+      skillNoteId: null,
+      categoryId: null,
+      pinnedAt: null,
+      sortOrder: 0,
+      proposal: null,
+      createdAt: NOW as never,
+      updatedAt: NOW as never,
+      activity: { state: "idle", headline: "Ready" },
+      memberships: [],
+      spaceMemberships: [],
+    });
+    const botsById = new Map<SilanBotId, SilanBotRosterEntry>([
+      [BOT_A, makeSeat(BOT_A, "Astra")],
+      [BOT_B, makeSeat(BOT_B, "Vega")],
+    ]);
+    const group: SilanBotGroup = {
+      id: GROUP_ID,
+      environmentId: ENV_ID,
+      ownerScope: SCOPE_ID,
+      revision: SilanRevision.make(2),
+      title: "Kernel Review Group",
+      goal: "Audit kernel recovery",
+      spaceId: SPACE_SILAN,
+      projectId: null,
+      conversationId: null,
+      lead: { kind: "silan" },
+      members: [
+        { botId: BOT_A, role: "reviewer" },
+        { botId: BOT_B, role: "reviewer" },
+      ],
+      lifecycle: "active",
+      createdAt: NOW as never,
+      updatedAt: NOW as never,
+    };
+
+    const workId = SilanWorkId.make("00000000000000000000000000000042");
+    await using _dialogScreen = await render(
+      <StartBlindReviewDialog
+        open
+        onOpenChange={() => {}}
+        environmentId={ENV_ID}
+        group={group}
+        botsById={botsById}
+        availableWorks={[
+          {
+            id: workId,
+            environmentId: ENV_ID,
+            principalId: OWNER_ID,
+            ownerScope: SCOPE_ID,
+            conversationId: SilanConversationId.make("conv-1"),
+            spaceId: SPACE_SILAN,
+            mountId: MOUNT_EREMION,
+            revision: SilanRevision.make(1),
+            title: "Coordinator recovery watermark",
+            goal: "Filter pending events by active attempt",
+            categories: ["write"],
+            budget: 1,
+            inputs: [],
+            executor: { kind: "t3Provider" },
+            resource: {
+              kind: "projectWorktree",
+              projectId: PROJ_EREMION,
+              directory: "/workspace/eremion",
+              branch: "silan/work/w1-kernel",
+              baseCommit: "c23f95d",
+            },
+            expiresAt: NOW,
+            status: "completed",
+            delegation: {
+              attempt: 1,
+              threadId: ThreadId.make("thread-1"),
+              sourceRunId: SilanRunId.make("run-1"),
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-5.4-codex",
+              status: "executed",
+              requestedAt: NOW,
+              finishedAt: NOW,
+              events: [],
+              result: {
+                status: "verified",
+                files: [],
+                filesTruncated: false,
+                finalMessage: "Done",
+                checkpoint: null,
+                experience: {
+                  experienceId: SilanExperienceId.make("exp-1"),
+                  experienceRevision: SilanRevision.make(1),
+                },
+                gitHandoff: {
+                  branch: "silan/work/w1-kernel",
+                  baseCommit: "c23f95d",
+                  headCommit: "9d4e0b7",
+                  collectionStatus: "complete",
+                  dirtyWorktree: false,
+                  uncommittedCount: 0,
+                  aheadCount: 1,
+                  diffStat: { filesChanged: 1, insertions: 8, deletions: 2 },
+                  changedEntries: [{ path: "Recovery.ts", status: "modified" }],
+                  highRiskPaths: [],
+                },
+              },
+            },
+          },
+        ]}
+      />,
+      { router: `/groups/${GROUP_ID}` },
+    );
+
+    await waitForSettledPopup(page.getByRole("dialog"));
+    await userEvent.click(page.getByTestId(`blind-review-work-option-${workId}`));
+    await userEvent.click(page.getByRole("button", { name: "Start Round 1 (Sealed)" }));
+
+    await vi.waitFor(() => {
+      const startCall = mockState.calls.find(
+        (call) =>
+          call.label === silanBots.mutateBotGroup.label &&
+          (call.value as { input?: { change?: { action?: string } } })?.input?.change?.action ===
+            "startBlindReview",
+      );
+      expect(startCall?.value).toMatchObject({
+        environmentId: ENV_ID,
+        input: {
+          change: {
+            action: "startBlindReview",
+            groupId: GROUP_ID,
+            subject: {
+              workId,
+              headCommit: "9d4e0b7",
+              summary: "Coordinator recovery watermark: Filter pending events by active attempt",
+            },
+          },
+        },
+      });
+    });
   });
 });

@@ -35,9 +35,11 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { AddProviderDialog } from "../settings/AddProviderDialog";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { Button } from "../ui/button";
+import { SilanModelEffortLinearGauges } from "../../silan/onboarding/modelCard/SilanModelEffortLinearGauges";
 import {
   buildCodingProviderSetupRows,
   extractCodingProviderSetupCard,
+  resolveCodingProviderEffortTarget,
   type CodingProviderSetupReadyItem,
   type CodingProviderSetupRow,
 } from "./CodingProviderSetupCard.logic";
@@ -90,6 +92,9 @@ export function CodingProviderSetupCard({
     reportFailure: false,
   });
   const discoverProviders = useAtomCommand(serverEnvironment.discoverProviders, {
+    reportFailure: false,
+  });
+  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
   const persistProviderInstance =
@@ -270,6 +275,13 @@ export function CodingProviderSetupCard({
 
   // Chat delegation & Create Bot modal collapse cleanly once a coding provider is ready.
   if (isReady && variant !== "onboarding") {
+    const primaryEffortTarget =
+      rows
+        .map((row) =>
+          resolveCodingProviderEffortTarget(row, serverConfig?.settings.defaultModelSelection),
+        )
+        .find((target) => target !== null) ?? null;
+
     return (
       <section
         data-silan-provider-setup-card={variant}
@@ -332,6 +344,33 @@ export function CodingProviderSetupCard({
             </Link>
           </div>
         </div>
+        {primaryEffortTarget ? (
+          <div className="border-t border-border/60 pt-2.5">
+            <SilanModelEffortLinearGauges
+              mode="descriptors"
+              compact
+              modelId={primaryEffortTarget.modelSlug}
+              modelTitle={primaryEffortTarget.modelName}
+              descriptors={primaryEffortTarget.descriptors}
+              options={primaryEffortTarget.currentOptions}
+              disabled={!canManageProviders}
+              onOptionsChange={(nextOptions) => {
+                void updateServerSettings({
+                  environmentId: effectiveEnvironmentId,
+                  input: {
+                    patch: {
+                      defaultModelSelection: {
+                        instanceId: primaryEffortTarget.instanceId,
+                        model: primaryEffortTarget.modelSlug,
+                        options: [...nextOptions],
+                      },
+                    },
+                  },
+                });
+              }}
+            />
+          </div>
+        ) : null}
         {footerSlot}
       </section>
     );

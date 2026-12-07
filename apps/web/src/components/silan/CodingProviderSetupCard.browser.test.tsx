@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   cancelProviderInstall: vi.fn(),
   refreshProviders: vi.fn(),
   discoverProviders: vi.fn(),
+  updateServerSettings: vi.fn(),
   persistProviderInstance: vi.fn(),
   onReady: vi.fn(),
   onContinue: vi.fn(),
@@ -80,6 +81,7 @@ vi.mock(import("../../state/server"), async (original) => {
       cancelProviderInstall: "cancelProviderInstall" as never,
       refreshProviders: "refreshProviders" as never,
       discoverProviders: "discoverProviders" as never,
+      updateSettings: "updateSettings" as never,
     },
   };
 });
@@ -92,6 +94,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
     if (key === "cancelProviderInstall") return state.cancelProviderInstall;
     if (key === "refreshProviders") return state.refreshProviders;
     if (key === "discoverProviders") return state.discoverProviders;
+    if (key === "updateSettings") return state.updateServerSettings;
     return vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   }) as never,
 }));
@@ -187,6 +190,7 @@ function setup(options?: {
   state.cancelProviderInstall.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.discoverProviders.mockReset().mockResolvedValue(AsyncResult.success({ discoveries: [] }));
+  state.updateServerSettings.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.persistProviderInstance.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.onReady.mockReset();
   state.onContinue.mockReset();
@@ -440,4 +444,68 @@ it("renders modal variant and transitions to ready + invokes onReady and onConti
 
   await userEvent.click(screen.getByRole("button", { name: /Continue creating “代码审查助手”/ }));
   expect(state.onContinue).toHaveBeenCalledTimes(1);
+});
+
+it("renders 4px continuous linear thinking gauges for ready providers with optionDescriptors and persists selected tier", async () => {
+  setup({
+    os: "linux",
+    providers: [
+      makeProvider("codex", {
+        installed: true,
+        enabled: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        version: "0.52.0",
+        models: [
+          {
+            slug: "gpt-5.4-codex",
+            name: "GPT-5.4 Codex",
+            isCustom: false,
+            isDefault: true,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoningEffort",
+                  type: "select",
+                  role: "reasoning",
+                  label: "Reasoning effort",
+                  currentValue: "medium",
+                  options: [
+                    { id: "low", label: "Low" },
+                    { id: "medium", label: "Medium", isDefault: true },
+                    { id: "high", label: "High" },
+                    { id: "xhigh", label: "Extra High" },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ],
+  });
+
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <CodingProviderSetupCard environmentId={primaryId} variant="onboarding" />
+    </RegistryContext.Provider>,
+    { router: "/welcome" },
+  );
+
+  await expect.element(screen.getByTestId("effort-gauge-depth-val")).toHaveTextContent("72 / 100");
+  const tierGroup = screen.getByRole("radiogroup", { name: "GPT-5.4 Codex thinking tier" });
+  await userEvent.click(tierGroup.getByRole("radio", { name: "Max" }));
+
+  expect(state.updateServerSettings).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: {
+      patch: {
+        defaultModelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4-codex",
+          options: [{ id: "reasoningEffort", value: "xhigh" }],
+        },
+      },
+    },
+  });
 });

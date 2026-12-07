@@ -9,9 +9,12 @@ import {
   resolveProjectProviderInstanceEnabled,
   type EnvironmentId,
   type ManagedPolicySummary,
+  type ModelSelection,
   type ProviderInstallSource,
   type ProviderInstallState,
   type ProviderInstanceId,
+  type ProviderOptionDescriptor,
+  type ProviderOptionSelection,
   type ServerConfig,
   type ServerProvider,
   type ServerSettings,
@@ -21,6 +24,7 @@ import {
 } from "@t3tools/contracts";
 
 import { welcomeAgentState } from "../../onboarding/welcomePage.logic";
+import { findReasoningOptionDescriptor } from "../../silan/onboarding/modelCard/silanModelEffortGauges.logic";
 import { formatShortProviderVersion } from "../../silan/onboarding/silanOnboarding.logic";
 import { providerClients } from "../settings/providerDriverMeta";
 import { inferProviderInstallSource } from "../settings/providerManagement.logic";
@@ -492,5 +496,53 @@ export function buildCodingProviderSetupRows(input: {
     availableCount,
     detectedCount,
     isScanning,
+  };
+}
+
+export interface CodingProviderEffortTarget {
+  readonly instanceId: ProviderInstanceId;
+  readonly modelSlug: string;
+  readonly modelName: string;
+  readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
+  readonly currentOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
+}
+
+export function resolveCodingProviderEffortTarget(
+  row: Pick<CodingProviderSetupRow, "instanceId" | "status" | "enabled" | "provider">,
+  defaultModelSelection?: ModelSelection | null | undefined,
+): CodingProviderEffortTarget | null {
+  if (row.status !== "ready" || !row.enabled || !row.provider || row.provider.models.length === 0) {
+    return null;
+  }
+
+  const models = row.provider.models;
+  const savedMatch =
+    defaultModelSelection?.instanceId === row.instanceId
+      ? models.find((entry) => entry.slug === defaultModelSelection.model)
+      : undefined;
+
+  const chosenModel =
+    savedMatch ??
+    models.find(
+      (entry) =>
+        entry.isDefault &&
+        findReasoningOptionDescriptor(entry.capabilities?.optionDescriptors) !== null,
+    ) ??
+    models.find(
+      (entry) => findReasoningOptionDescriptor(entry.capabilities?.optionDescriptors) !== null,
+    ) ??
+    models[0]!;
+
+  const descriptors = chosenModel.capabilities?.optionDescriptors;
+  if (!descriptors || findReasoningOptionDescriptor(descriptors) === null) {
+    return null;
+  }
+
+  return {
+    instanceId: row.instanceId,
+    modelSlug: chosenModel.slug,
+    modelName: chosenModel.name || chosenModel.slug,
+    descriptors,
+    currentOptions: savedMatch ? defaultModelSelection?.options : undefined,
   };
 }

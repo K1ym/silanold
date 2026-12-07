@@ -15,6 +15,7 @@ import {
   computeManagedInstallPercent,
   extractCodingProviderSetupCard,
   isManagedInstallActive,
+  resolveCodingProviderEffortTarget,
 } from "./CodingProviderSetupCard.logic";
 
 const envId = EnvironmentId.make("primary");
@@ -303,5 +304,56 @@ describe("buildCodingProviderSetupRows", () => {
     expect(result.rows.some((row) => row.driver === "devReplay")).toBe(false);
     expect(result.rows.find((row) => row.driver === "codex")?.status).toBe("ready");
     expect(result.rows.find((row) => row.driver === "antigravity")?.status).toBe("signIn");
+  });
+
+  it("resolves reasoning optionDescriptors target for ready providers and honors saved defaultModelSelection", () => {
+    const codexProvider = makeProvider({
+      driver: "codex",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      models: [
+        {
+          slug: "gpt-5.4-codex",
+          name: "GPT-5.4 Codex",
+          isCustom: false,
+          isDefault: true,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                type: "select",
+                role: "reasoning",
+                label: "Reasoning effort",
+                currentValue: "medium",
+                options: [
+                  { id: "low", label: "Low" },
+                  { id: "medium", label: "Medium", isDefault: true },
+                  { id: "high", label: "High" },
+                  { id: "xhigh", label: "Extra High" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const { rows } = buildCodingProviderSetupRows({
+      providers: [codexProvider],
+      settings: { providerInstances: {}, projectSettingsOverrides: {} },
+    });
+    const codexRow = rows.find((row) => row.driver === "codex")!;
+    const target = resolveCodingProviderEffortTarget(codexRow, {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4-codex",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    });
+    expect(target).toMatchObject({
+      instanceId: "codex",
+      modelSlug: "gpt-5.4-codex",
+      modelName: "GPT-5.4 Codex",
+      currentOptions: [{ id: "reasoningEffort", value: "high" }],
+    });
   });
 });

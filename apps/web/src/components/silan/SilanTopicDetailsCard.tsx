@@ -75,6 +75,10 @@ import {
   TopicDetailsContextMenu,
 } from "./topicDetails/TopicBotsAndUsageSection";
 import {
+  buildTopicContextWindowBreakdown,
+  buildTopicMountSelectorOptions,
+} from "./topicDetails/topicContextAndMounts.logic";
+import {
   TopicKnowledgeSection,
   type TopicMemoryPauseEntry,
 } from "./topicDetails/TopicKnowledgeSection";
@@ -212,6 +216,46 @@ export function SilanTopicDetailsCard({
 
   const canMutateMemory = useAtomValue(silan.mutateMemoryEntry.permissionAtom(environmentId));
   const mutateMemoryEntry = useAtomCommand(silan.mutateMemoryEntry, { reportFailure: false });
+  const canSetConversationSpace = useAtomValue(
+    silan.setConversationSpace.permissionAtom(environmentId),
+  );
+  const setConversationSpace = useAtomCommand(silan.setConversationSpace, {
+    reportFailure: false,
+  });
+  const silanState = useAtomValue(silan.stateAtom(environmentId));
+  const [switchingMountId, setSwitchingMountId] = useState<SilanSpaceMountId | null>(null);
+  const [mountSwitchError, setMountSwitchError] = useState<string | null>(null);
+
+  const mountOptions = buildTopicMountSelectorOptions(
+    topicSpace?.mounts,
+    conversationMountId ?? defaultMount?.id ?? null,
+  );
+
+  const handleSelectMount = async (mountId: SilanSpaceMountId) => {
+    if (!topicSpace || !editable || !canSetConversationSpace || switchingMountId !== null) return;
+    const expectedRevision =
+      silanState.details.get(conversationId)?.conversation?.revision ??
+      silanState.conversations.find((item) => item.id === conversationId)?.revision ??
+      null;
+    if (expectedRevision === null) return;
+
+    setSwitchingMountId(mountId);
+    setMountSwitchError(null);
+    const result = await setConversationSpace({
+      environmentId,
+      input: {
+        commandId: SilanCommandId.make(randomUUID()),
+        conversationId,
+        expectedRevision,
+        spaceId: topicSpace.id,
+        mountId,
+      },
+    });
+    setSwitchingMountId(null);
+    if (result._tag !== "Success") {
+      setMountSwitchError(gt("Could not switch target mount. Try again."));
+    }
+  };
 
   const activeUnderstandings = memories.filter((entry) => {
     if (entry.status !== "active" || entry.kind !== "preference" || entry.ruleKey) {
@@ -320,6 +364,36 @@ export function SilanTopicDetailsCard({
     runs,
     works,
     botNameById,
+  });
+
+  const latestObservedInputTokens = (() => {
+    for (let index = runs.length - 1; index >= 0; index -= 1) {
+      const inputTokens = runs[index]?.usage?.inputTokens;
+      if (typeof inputTokens === "number" && Number.isFinite(inputTokens) && inputTokens > 0) {
+        return inputTokens;
+      }
+    }
+    return null;
+  })();
+
+  const silanModelSettings = serverConfig?.settings.silanModel ?? null;
+  const contextWindowBreakdown = buildTopicContextWindowBreakdown({
+    configuredContextWindow: usageSummary.contextWindow?.maxTokens ?? null,
+    modelId: silanModelSettings?.model ?? null,
+    observedInputTokens: latestObservedInputTokens,
+    messageTexts: messages.map((entry) => entry.content),
+    memoryTexts: [
+      ...activeUnderstandings.map((entry) => entry.body),
+      ...topicMemories.map((entry) => entry.text),
+    ],
+    ledgerTexts: [
+      ...(topicSpace ? [topicSpace.title, topicSpace.goal, topicSpace.progress.whereWeAre] : []),
+      ...works.map(
+        (work) => `${work.title} ${work.goal} ${work.delegation?.result?.finalMessage ?? ""}`,
+      ),
+      ...topicNotes.map((note) => note.title),
+    ],
+    hasBoundSpace: topicSpace !== null,
   });
 
   const handlePauseMemory = async (memory: SilanMemoryEntry) => {
@@ -440,12 +514,14 @@ export function SilanTopicDetailsCard({
   const contentKey = [
     conversationId,
     topicSpace?.id ?? "loose",
+    defaultMount?.id ?? "no-mount",
     branchName ?? "no-branch",
     editingUnderstanding ? "edit-u" : (primaryUnderstanding?.id ?? "no-u"),
     topicMemories.length,
     topicNotes.length,
     topicBots.length,
     usageSummary.totalRuns,
+    contextWindowBreakdown.totalUsedTokens,
     topicOverrideSignature,
     Object.values(visibility).map(Number).join(""),
   ].join(":");
@@ -468,9 +544,12 @@ export function SilanTopicDetailsCard({
               <TopicSpaceAndGitSection
                 environmentId={environmentId}
                 explicitEnvironmentId={explicitEnvironmentId}
-                editable={editable}
+                editable={editable && canSetConversationSpace}
                 topicSpace={topicSpace}
                 candidateSpaces={candidateSpaces}
+                mountOptions={mountOptions}
+                switchingMountId={switchingMountId}
+                mountSwitchError={mountSwitchError}
                 mountDisplayTitle={mountDisplayTitle}
                 branchName={branchName}
                 gitCwd={gitCwd}
@@ -485,6 +564,7 @@ export function SilanTopicDetailsCard({
                 }}
                 onOpenGitChanges={handleOpenGitChanges}
                 onAssignSpace={(spaceId) => void assignConversationToSpace(conversationId, spaceId)}
+                onSelectMount={(mountId) => void handleSelectMount(mountId)}
                 onOpenCreateSpace={() => setCreateSpaceOpen(true)}
                 onRememberSelection={rememberSelection}
               />
@@ -532,6 +612,8 @@ export function SilanTopicDetailsCard({
               botRunnerError={botRunnerError}
               botRunnerUnavailableError={botRunnerUnavailableError}
               usageSummary={usageSummary}
+              contextWindowBreakdown={contextWindowBreakdown}
+              silanModelLabel={silanModelSettings?.model ?? null}
               onOpenCreateGroup={() => setCreateGroupOpen(true)}
               onSetBotRunnerOverride={(botId, scope, nextRunner) =>
                 void handleSetTopicBotRunnerOverride(botId, scope, nextRunner)

@@ -25,7 +25,11 @@ import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Spinner } from "../../ui/spinner";
 import { Switch } from "../../ui/switch";
-import type { CodingProviderSetupRow } from "../CodingProviderSetupCard.logic";
+import { SilanModelEffortLinearGauges } from "../../../silan/onboarding/modelCard/SilanModelEffortLinearGauges";
+import {
+  resolveCodingProviderEffortTarget,
+  type CodingProviderSetupRow,
+} from "../CodingProviderSetupCard.logic";
 import { ProviderInstallAndAuthPanels } from "./ProviderInstallAndAuthPanels";
 
 export function UnifiedProviderSetupRow({
@@ -96,6 +100,9 @@ export function UnifiedProviderSetupRow({
     reportDefect: false,
   });
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
@@ -274,6 +281,10 @@ export function UnifiedProviderSetupRow({
       : {};
   const displayCliInstallCommand =
     platformOs === "windows" && cliInstallCommand ? `PS> ${cliInstallCommand}` : cliInstallCommand;
+  const effortTarget = resolveCodingProviderEffortTarget(
+    row,
+    serverConfig?.settings.defaultModelSelection,
+  );
 
   return (
     <div
@@ -440,6 +451,34 @@ export function UnifiedProviderSetupRow({
         onToggleAuth={onToggleAuth}
         onCommandFinished={onCommandFinished}
       />
+
+      {effortTarget ? (
+        <div className="border-t border-border/60 pt-2.5">
+          <SilanModelEffortLinearGauges
+            mode="descriptors"
+            compact
+            modelId={effortTarget.modelSlug}
+            modelTitle={effortTarget.modelName}
+            descriptors={effortTarget.descriptors}
+            options={effortTarget.currentOptions}
+            disabled={!canManageProviders}
+            onOptionsChange={(nextOptions) => {
+              void updateServerSettings({
+                environmentId,
+                input: {
+                  patch: {
+                    defaultModelSelection: {
+                      instanceId: effortTarget.instanceId,
+                      model: effortTarget.modelSlug,
+                      options: [...nextOptions],
+                    },
+                  },
+                },
+              });
+            }}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
