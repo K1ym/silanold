@@ -1,3 +1,7 @@
+import { onWorkLifecycleTransition } from "./policy/workLifecycle.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { collectWorkGitHandoff } from "./port/workGitDriver.ts";
+import { scanWorkGitHistory } from "./port/workGitDriverHistory.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -246,7 +250,7 @@ const makeHarness = (projects: ReadonlyArray<Project>) => {
         {
           id: runId,
           threadId,
-          ordinal: 1,
+          ordinal: projection.runs.find(({ id }) => id === runId)?.ordinal ?? 1,
           modelSelection: projection.thread.modelSelection,
           providerInstanceId: projection.thread.providerInstanceId,
           providerThreadId: null,
@@ -340,7 +344,9 @@ const makeHarness = (projects: ReadonlyArray<Project>) => {
             Effect.gen(function* () {
               const now = yield* DateTime.now;
               const threadId = input.threadId ?? ThreadId.make("fallback-thread");
-              const runId = RunId.make(`run-${threadId}`);
+              const priorRuns = threadProjections.get(threadId)?.runs ?? [];
+              const ordinal = priorRuns.length + 1;
+              const runId = RunId.make(`run-${threadId}-${ordinal}`);
               launchedSelections.push({
                 threadId,
                 modelSelection: input.modelSelection,
@@ -382,14 +388,16 @@ const makeHarness = (projects: ReadonlyArray<Project>) => {
                 providerThreads: [],
                 messages: [],
                 runs: [
+                  ...priorRuns,
                   {
                     id: runId,
                     threadId,
-                    ordinal: 1,
+                    ordinal,
                     modelSelection: input.modelSelection,
                     providerInstanceId: input.modelSelection.instanceId,
                     providerThreadId: null,
-                    userMessageId: MessageId.make(`msg-${runId}`),
+                    userMessageId:
+                      input.initialMessage?.messageId ?? MessageId.make(`msg-${runId}`),
                     rootNodeId: NodeId.make(`node-${runId}`),
                     activeAttemptId: null,
                     checkpointId: null,
@@ -433,7 +441,58 @@ const makeHarness = (projects: ReadonlyArray<Project>) => {
               : Stream.unwrap(
                   ensureQueue(filter.threadId).pipe(Effect.map((queue) => Stream.fromQueue(queue))),
                 ),
-          dispatch: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
+          dispatch: (command) =>
+            Effect.gen(function* () {
+              if (
+                command.type !== "message.dispatch" ||
+                command.dispatchMode.type !== "steer_active"
+              ) {
+                return { sequence: 1, storedEvents: [] };
+              }
+              const targetRunId = command.dispatchMode.targetRunId;
+              const projection = threadProjections.get(command.threadId);
+              const previous = projection?.runs.find((run) => run.id === targetRunId);
+              assert.ok(projection && previous);
+              const now = yield* DateTime.now;
+              const next = {
+                ...previous,
+                id: RunId.make(`${previous.id}-continued`),
+                ordinal: previous.ordinal + 1,
+                userMessageId: command.messageId,
+              };
+              const ended = { ...previous, status: "completed" as const, completedAt: now };
+              threadProjections.set(command.threadId, { ...projection, runs: [ended, next] });
+              threadRuns.set(command.threadId, next.id);
+              sequenceCounter += 1;
+              const oldTerminal: OrchestrationV2StoredEvent = {
+                sequence: sequenceCounter,
+                commandId: null,
+                event: {
+                  id: EventId.make(`evt-${sequenceCounter}`),
+                  threadId: command.threadId,
+                  runId: ended.id,
+                  occurredAt: now,
+                  type: "run.updated",
+                  payload: ended,
+                },
+              };
+              yield* Queue.offer(yield* ensureQueue(command.threadId), oldTerminal);
+              sequenceCounter += 1;
+              const continuation: OrchestrationV2StoredEvent = {
+                sequence: sequenceCounter,
+                commandId: command.commandId,
+                event: {
+                  id: EventId.make(`evt-${sequenceCounter}`),
+                  threadId: command.threadId,
+                  runId: next.id,
+                  occurredAt: now,
+                  type: "run.created",
+                  payload: next,
+                },
+              };
+              yield* Queue.offer(yield* ensureQueue(command.threadId), continuation);
+              return { sequence: sequenceCounter, storedEvents: [continuation] };
+            }),
         }),
       ),
     ),
@@ -679,7 +738,10 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
               askUser: true,
               mountId: mountPublic.id,
               correlationId,
+              acceptance: [{ description: "Feature and relay changes are committed" }],
             },
+            undefined,
+            [{ mountId: mountHq.id, revision: mountHq.revision, relativePath: "HANDOFF.md" }],
           );
           const proposedHq = yield* policy.propose(
             Effect.succeed(owner),
@@ -732,6 +794,12 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             assert.fail("Expected hqWork to use projectWorktree");
           }
           const publicResource = publicWork.resource;
+          const [pinned] = publicWork.inputs;
+          assert.ok(pinned);
+          expect(pinned.digest).toMatch(/^[a-f0-9]{64}$/u);
+          expect(yield* fs.readFileString(path.join(publicResource.directory, pinned.file))).toBe(
+            "# HQ\n",
+          );
           assert.ok(publicResource.branch);
           assert.strictEqual(publicResource.baseCommit, publicBaseSha);
           assert.ok(hqWork.resource.branch);
@@ -844,19 +912,28 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
 
           // 7. Start Public Work on Codex with reasoningEffort=high, commit normal + high-risk files.
           const pubDone = yield* Deferred.make<SilanWork>();
-          const startedPublic = yield* delegation.start(
-            Effect.succeed(owner),
-            {
-              conversationId,
-              workId: publicWork.id,
-              expectedRevision: publicWork.revision,
-              commandId: CommandId.make("start-public-valid"),
-              instanceId: codexInstanceId,
-              model: "gpt-6.2-astra",
-              options: [{ id: "reasoningEffort", value: "high" }],
-            },
-            notifyOnTerminal(pubDone),
-          );
+          const lifecycle: string[] = [];
+          const startedPublic = yield* delegation
+            .start(
+              Effect.succeed(owner),
+              {
+                conversationId,
+                workId: publicWork.id,
+                expectedRevision: publicWork.revision,
+                commandId: CommandId.make("start-public-valid"),
+                instanceId: codexInstanceId,
+                model: "gpt-6.2-astra",
+                options: [{ id: "reasoningEffort", value: "high" }],
+              },
+              notifyOnTerminal(pubDone),
+            )
+            .pipe(
+              Effect.provideService(onWorkLifecycleTransition, (event) =>
+                Effect.sync(() => {
+                  lifecycle.push(event.kind);
+                }),
+              ),
+            );
           const pubThreadId = startedPublic.result.work.delegation?.threadId;
           assert.ok(pubThreadId);
           const pubLaunched = harness.launchedSelections.find((l) => l.threadId === pubThreadId);
@@ -866,6 +943,19 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             options: [{ id: "reasoningEffort", value: "high" }],
           });
 
+          const startedAttempt = startedPublic.result.work.delegation;
+          assert.ok(startedAttempt?.runId);
+          const steered = yield* delegation.steerWork(Effect.succeed(owner), {
+            conversationId,
+            workId: publicWork.id,
+            expectedRevision: startedPublic.result.work.revision,
+            attempt: startedAttempt.attempt,
+            threadId: pubThreadId,
+            runId: startedAttempt.runId,
+            text: "Keep the feature and relay changes in one commit",
+            commandId: CommandId.make("steer-public"),
+          });
+          expect(steered.runId).not.toBe(startedAttempt.runId);
           const wtDir = publicWork.resource.directory;
           const featureLines = Array.from(
             { length: 20 },
@@ -881,7 +971,42 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
           const oldHeadCommit = yield* runGit(git, wtDir, ["rev-parse", "HEAD"]);
 
           yield* harness.emitCompleted(pubThreadId, "Committed feature and relay change.");
-          const pubCompleted = yield* Deferred.await(pubDone);
+          let pubCompleted = yield* Deferred.await(pubDone);
+          expect(lifecycle).toContain("completed");
+          expect(pubCompleted.delegation?.runId).toBe(steered.runId);
+          const beforeRework = pubCompleted.delegation?.result?.gitHandoff;
+          assert.ok(beforeRework);
+          const reworkDone = yield* Deferred.make<SilanWork>();
+          const requested = {
+            workId: publicWork.id,
+            conversationId,
+            expectedRevision: pubCompleted.revision,
+            attempt: startedAttempt.attempt,
+            commandId: CommandId.make("rework-public"),
+            expectedHeadCommit: beforeRework.headCommit,
+            instructions: "Check the result on the same branch",
+          };
+          const reworked = yield* delegation.requestWorkRework(
+            Effect.succeed(owner),
+            requested,
+            notifyOnTerminal(reworkDone),
+          );
+          expect(reworked.result.work.delegation?.threadId).toBe(pubThreadId);
+          expect(reworked.result.work.delegation?.attempt).toBe(2);
+          expect(reworked.result.work.resource).toEqual(pubCompleted.resource);
+          const conflicted = yield* Effect.flip(
+            delegation.requestWorkRework(
+              Effect.succeed(owner),
+              { ...requested, instructions: "Different correction" },
+              () => Effect.void,
+            ),
+          );
+          expect(conflicted._tag).toBe("SilanCommandConflictError");
+          yield* harness.emitCompleted(pubThreadId, "Checked the existing commit.");
+          pubCompleted = yield* Deferred.await(reworkDone);
+          expect(pubCompleted.delegation?.result?.gitHandoff?.headCommit).toBe(
+            beforeRework.headCommit,
+          );
           assert.strictEqual(pubCompleted.delegation?.status, "executed");
           const handoff = pubCompleted.delegation?.result?.gitHandoff;
           assert.ok(handoff);
@@ -936,6 +1061,8 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
           });
           assert.include(relayOnlyDiff.diff, "infra/relay/foo.ts");
           assert.notInclude(relayOnlyDiff.diff, "src/feature.ts");
+          expect(relayOnlyDiff.targetHeadCommit).toBe(publicBaseSha);
+          expect(relayOnlyDiff.behindTarget).toBe(false);
 
           // 9. Advance main with a non-conflicting commit -> mergeWorkFastForward rejects with needsRebase!
           yield* fs.writeFileString(path.join(publicRepoDir, "README.md"), "# Silan v1.2\n");
@@ -955,6 +1082,19 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             summary: "[gate] ALL PASSED",
           });
 
+          const behind = yield* delegation.readWorkDiff(owner, { workId: publicWork.id });
+          expect(behind.targetHeadCommit).toBe(advancedMainSha);
+          expect(behind.behindTarget).toBe(true);
+          const verified = yield* delegation.verify(Effect.succeed(owner), {
+            workId: publicWork.id,
+            conversationId,
+            attempt: 2,
+            expectedRevision: pubCompleted.revision,
+            commandId: CommandId.make("verify-reworked-candidate"),
+          });
+          expect(
+            verified.result.work.delegation?.result?.verification?.gateReceipts?.[0]?.headCommit,
+          ).toBe(oldHeadCommit);
           const needsRebaseErr = yield* Effect.flip(
             delegation.mergeWorkFastForward(owner, {
               workId: publicWork.id,
@@ -1072,6 +1212,19 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
           yield* fs.remove(dirtyMainFile);
 
           // 11. All 6 gates pass -> local ff-only merge advances main to exact newHeadCommit!
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`CREATE TEMP TRIGGER interrupt_merge_receipt BEFORE UPDATE ON silan_work_delegations
+            WHEN json_type(NEW.delegation_json, '$.result.mergeReceipt') = 'object'
+            BEGIN SELECT RAISE(ABORT, 'injected receipt interruption'); END`;
+          yield* Effect.flip(
+            delegation.mergeWorkFastForward(owner, {
+              workId: publicWork.id,
+              expectedHeadCommit: newHeadCommit,
+              acknowledgeHighRiskPaths: true,
+            }),
+          );
+          expect(yield* runGit(git, publicRepoDir, ["rev-parse", "HEAD"])).toBe(newHeadCommit);
+          yield* sql`DROP TRIGGER interrupt_merge_receipt`;
           const merged = yield* delegation.mergeWorkFastForward(owner, {
             workId: publicWork.id,
             expectedHeadCommit: newHeadCommit,
@@ -1178,3 +1331,62 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
+
+it.live("checks both rename paths and private references in historical commits", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "work-history-test-" });
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const base = yield* initTempRepo(git, root, {
+      "private-hq.md": "baseline",
+      "README.md": "hello",
+    });
+    yield* fs.makeDirectory(path.join(root, ".t3-silan-inputs"));
+    yield* runGit(git, root, ["mv", "private-hq.md", ".t3-silan-inputs/moved.md"]);
+    yield* runGit(git, root, ["commit", "-m", "rename Work fixture"]);
+    const rename = yield* runGit(git, root, ["rev-parse", "HEAD"]);
+    const scan = (headCommit: string) =>
+      scanWorkGitHistory(git, {
+        cwd: root,
+        baseCommit: base,
+        headCommit,
+        protectedMountNames: ["private-hq"],
+      });
+    const renameResult = yield* scan(rename);
+    expect(renameResult.violation).toContain("protected path");
+    const portHandoff = yield* collectWorkGitHandoff(git, {
+      cwd: root,
+      baseCommit: base,
+      ignoredPrefixes: [".t3-silan-inputs"],
+    });
+    expect(portHandoff.changedEntries).toContainEqual({
+      path: ".t3-silan-inputs/moved.md",
+      oldPath: "private-hq.md",
+      status: "renamed",
+    });
+
+    yield* runGit(git, root, ["switch", "-c", "history-fixture", base]);
+    yield* fs.writeFileString(path.join(root, "README.md"), "text mentioning private-hq");
+    yield* runGit(git, root, ["add", "README.md"]);
+    yield* runGit(git, root, ["commit", "-m", "introduce fixture text"]);
+    const leaked = yield* runGit(git, root, ["rev-parse", "HEAD"]);
+    yield* runGit(git, root, ["revert", "--no-edit", "HEAD"]);
+    const reverted = yield* runGit(git, root, ["rev-parse", "HEAD"]);
+    expect((yield* scan(reverted)).violation).toContain(`${leaked} b/README.md:1`);
+    yield* runGit(git, root, ["switch", "-c", "message-fixture", base]);
+    yield* runGit(git, root, ["commit", "--allow-empty", "-m", "private-hq work note"]);
+    const message = yield* runGit(git, root, ["rev-parse", "HEAD"]);
+    expect((yield* scan(message)).violation).toContain(`${message} commit message line 1`);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      GitVcsDriver.layer.pipe(
+        Layer.provide(VcsProcess.layer),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "work-history-git-" })),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);

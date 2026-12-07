@@ -1,3 +1,4 @@
+import { scanWorkGitHistory } from "./workGitDriverHistory.ts";
 import {
   ProjectId,
   providerSupportsRuntimeCredentialsEnv,
@@ -33,6 +34,7 @@ import {
   listChangedPathsStrict,
   mergeFastForwardLocal,
   readWorkDiffPage,
+  reconcileFastForwardLocal,
   rebaseWorktreeOnCommit,
 } from "./workGitDriver.ts";
 
@@ -307,9 +309,17 @@ const make = Effect.gen(function* () {
       return { repoRoot, currentBranch, defaultBranch };
     }),
     getRepositoryRoot: Effect.fn("SilanExecutionPort.getRepositoryRoot")(function (cwd) {
-      return withBackend(gitWorkflow, "getRepositoryRoot", (workflow) =>
-        workflow.repositoryRoot(cwd),
-      );
+      return gitWorkflow
+        ? withBackend(gitWorkflow, "getRepositoryRoot", (workflow) => workflow.repositoryRoot(cwd))
+        : withBackend(git, "getRepositoryRoot", (driver) =>
+            driver
+              .execute({
+                operation: "silan.repo.root",
+                cwd,
+                args: ["rev-parse", "--show-toplevel"],
+              })
+              .pipe(Effect.map(({ stdout }) => stdout.trim() || null)),
+          );
     }),
     getCurrentBranch: Effect.fn("SilanExecutionPort.getCurrentBranch")(function (cwd) {
       return withBackend(gitWorkflow, "getCurrentBranch", (workflow) =>
@@ -330,14 +340,17 @@ const make = Effect.gen(function* () {
     createWorktree: Effect.fn("SilanExecutionPort.createWorktree")(function (input) {
       return withBackend(git, "createWorktree", (driver) => createNamedWorktree(driver, input));
     }),
-    removeWorktree: Effect.fn("SilanExecutionPort.removeWorktree")(function (cwd, directory) {
+    removeWorktree: Effect.fn("SilanExecutionPort.removeWorktree")(function (
+      cwd,
+      directory,
+      force = false,
+    ) {
       return withBackend(git, "removeWorktree", (driver) =>
         driver
           .execute({
             operation: "silan.worktree.cleanup",
             cwd,
-            args: ["worktree", "remove", "--force", directory],
-            allowNonZeroExit: true,
+            args: ["worktree", "remove", ...(force ? ["--force"] : []), "--", directory],
           })
           .pipe(Effect.asVoid),
       );
@@ -378,6 +391,16 @@ const make = Effect.gen(function* () {
     rebaseWorktree: Effect.fn("SilanExecutionPort.rebaseWorktree")(function (input) {
       return withBackend(git, "rebaseWorktree", (driver) => rebaseWorktreeOnCommit(driver, input));
     }),
+    scanWorkGitHistory: Effect.fn("SilanExecutionPort.scanWorkGitHistory")(function (input) {
+      return withBackend(git, "scanWorkGitHistory", (driver) => scanWorkGitHistory(driver, input));
+    }),
+    reconcileWorkFastForward: Effect.fn("SilanExecutionPort.reconcileWorkFastForward")(
+      function (input) {
+        return withBackend(git, "reconcileWorkFastForward", (driver) =>
+          reconcileFastForwardLocal(driver, input),
+        );
+      },
+    ),
     mergeWorkFastForward: Effect.fn("SilanExecutionPort.mergeWorkFastForward")(function (input) {
       return withBackend(git, "mergeWorkFastForward", (driver) =>
         mergeFastForwardLocal(driver, input),
@@ -469,6 +492,24 @@ const make = Effect.gen(function* () {
     >(threadId: ThreadId, fields: ReadonlyArray<K>, filter?: Execution.SilanThreadRecordFilter) {
       return withBackend(orchestrator, "getThreadRecords", (service) =>
         service.getThreadRecords(threadId, fields, filter),
+      ).pipe(
+        Effect.mapError((error) => {
+          const projection = error.cause;
+          const cause =
+            typeof projection === "object" && projection !== null && "cause" in projection
+              ? projection.cause
+              : projection;
+          return typeof cause === "object" &&
+            cause !== null &&
+            "_tag" in cause &&
+            cause._tag === "ProjectionStoreThreadNotFoundError"
+            ? new Execution.SilanExecutionError({
+                operation: error.operation,
+                reason: "threadNotFound",
+                cause,
+              })
+            : error;
+        }),
       );
     }),
     getThreadSnapshot: Effect.fn("SilanExecutionPort.getThreadSnapshot")(function (threadId) {

@@ -3497,3 +3497,29 @@ it.effect("replays an accepted send after the project disables the instance", ()
     }
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerFiles)));
 });
+
+it.effect("releases a managed Work run with its controlled setup already complete", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness();
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threadId = IdAllocator.silanWorkThreadId("controlled-setup-fixture");
+      const workspace = { type: "existing_worktree" as const, worktreePath: "/existing-worktree" };
+      const launched = yield* launches.launch({
+        ...launchInput({
+          command: "launch:controlled-work-setup",
+          thread: threadId,
+          message: "Implement",
+          workspace,
+        }),
+        createdBy: "agent",
+        creationSource: "server",
+        controlledWorktreeSetup: true,
+      });
+      const projection = yield* preparationSettled(threadId);
+      assert.equal(projection.thread.worktreePath, workspace.worktreePath);
+      assert.equal(projection.runs.find(({ id }) => id === launched.runId)?.status, "starting");
+      assert.equal(harness.runSetup.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);

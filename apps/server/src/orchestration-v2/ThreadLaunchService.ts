@@ -17,7 +17,7 @@ import {
   type ProviderInteractionMode,
   ProjectId,
   providerSupportsRuntimeCredentialsEnv,
-  type RunId,
+  RunId,
   type RuntimeMode,
   type ScheduledTaskId,
   TextGenerationError,
@@ -95,6 +95,9 @@ export interface ThreadLaunchInput {
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
+  readonly resumeSilanWork?: true;
+  readonly controlledWorktreeSetup?: true;
+  readonly workRuntimeCredentialLease?: true;
   readonly projectId: ProjectId;
   readonly title: string;
   readonly generateTitle?: boolean;
@@ -123,7 +126,7 @@ export interface ThreadLaunchInput {
 
 type PreparationInput = Pick<
   ThreadLaunchInput,
-  "commandId" | "projectId" | "workspaceStrategy" | "initialMessage"
+  "commandId" | "projectId" | "workspaceStrategy" | "initialMessage" | "controlledWorktreeSetup"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
 };
@@ -139,6 +142,7 @@ export interface ThreadLaunchResult {
   readonly projection: OrchestrationV2ThreadProjection;
   /** The launch's last write (the initial message, else the thread claim) was accepted before this call. */
   readonly resumed: boolean;
+  readonly runId?: RunId;
   readonly sequence?: number;
 }
 
@@ -381,6 +385,34 @@ const make = Effect.gen(function* () {
     const projection = yield* threads
       .getThreadRecords(threadId, ["runs"])
       .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+    if (input.resumeSilanWork === true) {
+      if (
+        IdAllocator.isSilanWorkThread(threadId) &&
+        input.createdBy === "agent" &&
+        input.creationSource === "server" &&
+        input.workspaceStrategy.type === "existing_worktree" &&
+        projection.thread.projectId === input.projectId &&
+        projection.thread.worktreePath === input.workspaceStrategy.worktreePath &&
+        projection.thread.runtimeMode === input.runtimeMode &&
+        projection.thread.interactionMode === input.interactionMode &&
+        projection.thread.deletedAt === null &&
+        projection.thread.archivedAt === null &&
+        projection.runs.every(
+          ({ status }) =>
+            status === "completed" ||
+            status === "failed" ||
+            status === "interrupted" ||
+            status === "cancelled" ||
+            status === "rolled_back",
+        )
+      )
+        return;
+      return yield* mapError(
+        input,
+        "update-thread",
+        threadId,
+      )("Work thread is unavailable for continuation.");
+    }
     if (
       projection.thread.projectId !== input.projectId ||
       projection.thread.archivedAt !== null ||
@@ -975,29 +1007,31 @@ const make = Effect.gen(function* () {
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
       const setup =
-        worktreePath === null || IdAllocator.isSilanWorkThread(threadId)
-          ? ({ status: "no-script" } as const)
-          : yield* setupScripts
-              .runForThread({
-                threadId,
-                projectId: input.projectId,
-                projectCwd: project.workspaceRoot,
-                worktreePath,
-                ...(tracked
-                  ? {
-                      observeCompletion: {
-                        onOutputLine: (line: string) =>
-                          setupTracker.appendTail(threadId, "setup-script", line),
-                      },
-                    }
-                  : {}),
-                project: {
-                  id: project.id,
-                  workspaceRoot: project.workspaceRoot,
-                  scripts: project.scripts,
-                },
-              })
-              .pipe(Effect.mapError(mapError(input, "run-setup-script", threadId)));
+        input.controlledWorktreeSetup === true && IdAllocator.isSilanWorkThread(threadId)
+          ? ({ status: "work-ready" } as const)
+          : worktreePath === null || IdAllocator.isSilanWorkThread(threadId)
+            ? ({ status: "no-script" } as const)
+            : yield* setupScripts
+                .runForThread({
+                  threadId,
+                  projectId: input.projectId,
+                  projectCwd: project.workspaceRoot,
+                  worktreePath,
+                  ...(tracked
+                    ? {
+                        observeCompletion: {
+                          onOutputLine: (line: string) =>
+                            setupTracker.appendTail(threadId, "setup-script", line),
+                        },
+                      }
+                    : {}),
+                  project: {
+                    id: project.id,
+                    workspaceRoot: project.workspaceRoot,
+                    scripts: project.scripts,
+                  },
+                })
+                .pipe(Effect.mapError(mapError(input, "run-setup-script", threadId)));
 
       let awaitAsyncSetup = Effect.void;
       if (setup.status === "started") {
@@ -1047,7 +1081,11 @@ const make = Effect.gen(function* () {
           yield* setupTracker.stageStatus(threadId, "setup-script", "done");
         }
       } else {
-        yield* setupTracker.stageStatus(threadId, "setup-script", "skipped");
+        yield* setupTracker.stageStatus(
+          threadId,
+          "setup-script",
+          setup.status === "work-ready" ? "done" : "skipped",
+        );
       }
       // The agent must start on the branch name the thread will show.
       if (branchRename !== null) yield* Fiber.join(branchRename);
@@ -1470,7 +1508,7 @@ const make = Effect.gen(function* () {
                 type: "thread.metadata.update",
                 commandId: input.commandId,
                 threadId: candidateThreadId,
-                expectedEmpty: true,
+                ...(input.resumeSilanWork === true ? {} : { expectedEmpty: true }),
               })
             : threads.dispatch({
                 type: "thread.create",
@@ -1571,10 +1609,18 @@ const make = Effect.gen(function* () {
           runtimeCredentials.length > 0 &&
           runtimeLeases !== undefined
         ) {
+          // Managed Work owns terminal settlement across native continuation runs.
+          const leaseRunId =
+            input.workRuntimeCredentialLease === true &&
+            input.createdBy === "agent" &&
+            input.creationSource === "server" &&
+            IdAllocator.isSilanWorkThread(threadId)
+              ? RunId.make(`silan-work-lease:${threadId}`)
+              : runId;
           acquiredLeaseId = yield* runtimeLeases
             .acquire({
               threadId,
-              ...(runId === null ? {} : { runId }),
+              ...(leaseRunId === null ? {} : { runId: leaseRunId }),
               entries: runtimeCredentials,
             })
             .pipe(Effect.mapError(mapError(input, "runtime-credentials", threadId)));
@@ -1627,6 +1673,7 @@ const make = Effect.gen(function* () {
         return {
           threadId,
           projection,
+          ...(runId === null ? {} : { runId }),
           // An attempt that failed after claiming the thread recorded nothing, so
           // only a repeat of the final write counts as resumed.
           resumed:

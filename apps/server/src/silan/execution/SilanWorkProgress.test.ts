@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import type { SilanWorkProgress } from "@t3tools/contracts/silan/work";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
@@ -278,5 +279,84 @@ it.effect("ignores unrelated turn items", () =>
     expect(
       nextWorkProgress(undefined, item({ type: "assistant_message", text: "hi" }), directory, path),
     ).toBeUndefined();
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("tracks commands, file activity and provider summaries in a bounded window", () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+    const make = (fields: Record<string, unknown>) =>
+      item({ updatedAt: at, startedAt: at, ...fields });
+    const thought = nextWorkProgress(
+      undefined,
+      make({
+        id: "thought",
+        type: "reasoning",
+        status: "running",
+        text: "Review the relevant evidence",
+      }),
+      directory,
+      path,
+    )?.progress;
+    expect(thought?.latestThoughtSummary).toBe("Review the relevant evidence");
+    const running = nextWorkProgress(
+      thought,
+      make({
+        id: "cmd",
+        type: "command_execution",
+        status: "running",
+        title: "Run tests",
+        input: "vp test run",
+      }),
+      directory,
+      path,
+    )?.progress;
+    expect(running?.activeActivity).toMatchObject({ kind: "command", detail: "vp test run" });
+    const failed = nextWorkProgress(
+      running,
+      make({
+        id: "cmd",
+        type: "command_execution",
+        status: "failed",
+        title: "Run tests",
+        input: "vp test run",
+        exitCode: 1,
+        output: "API_TOKEN=private-fixture",
+      }),
+      directory,
+      path,
+    )?.progress;
+    expect(failed?.recentActivities?.at(-1)).toMatchObject({
+      exitCode: 1,
+      status: "failed",
+      outputTail: "API_TOKEN=[redacted]",
+    });
+    let progress = failed;
+    for (let index = 0; index < 18; index++) {
+      progress = nextWorkProgress(
+        progress,
+        make({
+          id: `file-${index}`,
+          type: "file_change",
+          status: "completed",
+          fileName: `src/file-${index}.ts`,
+          additions: 2,
+          deletions: 1,
+        }),
+        directory,
+        path,
+      )?.progress;
+    }
+    const decoded = decodeProgress(progress);
+    expect(decoded.recentActivities).toHaveLength(16);
+    expect(decoded.recentActivities?.[0]?.id).toBe("file-2");
+    expect(decoded.recentActivities?.at(-1)).toMatchObject({
+      kind: "file",
+      targetPath: "src/file-17.ts",
+      additions: 2,
+      deletions: 1,
+    });
+    expect(decoded.activeActivity).toBeUndefined();
   }).pipe(Effect.provide(NodeServices.layer)),
 );

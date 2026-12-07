@@ -3,6 +3,7 @@ import {
   type ChatAttachment,
   type CheckpointRef,
   type CommandId,
+  type MessageId,
   type ModelSelection,
   type OrchestrationGetTurnDiffInput,
   type OrchestrationGetTurnDiffResult,
@@ -42,7 +43,12 @@ export class SilanExecutionError extends Schema.TaggedError<SilanExecutionError>
   "SilanExecutionError",
   {
     operation: Schema.String,
-    reason: Schema.Literals(["unavailable", "failed", "runtimeCredentialsUnsupported"]),
+    reason: Schema.Literals([
+      "unavailable",
+      "failed",
+      "runtimeCredentialsUnsupported",
+      "threadNotFound",
+    ]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -85,12 +91,16 @@ type ProjectCommand = { readonly commandId: CommandId; readonly projectId: Proje
 export interface SilanExecutionLaunchInput extends ProjectCommand {
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
+  readonly resumeSilanWork?: true;
+  readonly controlledWorktreeSetup?: true;
+  readonly workRuntimeCredentialLease?: true;
   readonly title: string;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly workspaceStrategy: SilanThreadWorkspaceStrategy;
   readonly initialMessage?: {
+    readonly messageId?: MessageId;
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
   };
@@ -201,6 +211,7 @@ export class SilanExecutionPort extends Context.Service<
     readonly removeWorktree: (
       cwd: string,
       directory: string,
+      force?: boolean,
     ) => Effect.Effect<void, SilanExecutionError>;
     readonly readHeadCommit: (cwd: string) => Effect.Effect<string, SilanExecutionError>;
     readonly getGitExcludePath: (cwd: string) => Effect.Effect<string, SilanExecutionError>;
@@ -216,6 +227,7 @@ export class SilanExecutionPort extends Context.Service<
       readonly pathPrefix?: string | undefined;
       readonly byteOffset: number;
       readonly maxBytes: number;
+      readonly redact?: (diff: string) => string;
       readonly ignoredPrefixes?: ReadonlyArray<string>;
     }) => Effect.Effect<SilanReadWorkDiffResult, SilanExecutionError>;
     readonly inspectRepoTargetState: (input: {
@@ -243,6 +255,18 @@ export class SilanExecutionPort extends Context.Service<
         },
       SilanExecutionError
     >;
+    readonly scanWorkGitHistory?: (input: {
+      readonly cwd: string;
+      readonly baseCommit: string;
+      readonly headCommit: string;
+      readonly protectedMountNames: ReadonlyArray<string>;
+    }) => Effect.Effect<{ readonly violation?: string }, SilanExecutionError>;
+    readonly reconcileWorkFastForward?: (input: {
+      readonly repoRoot: string;
+      readonly targetBranch: string;
+      readonly expectedBaseCommit: string;
+      readonly commitSha: string;
+    }) => Effect.Effect<"pending" | "applied" | "stale", SilanExecutionError>;
     readonly mergeWorkFastForward: (input: {
       readonly repoRoot: string;
       readonly targetBranch: string;
@@ -255,6 +279,7 @@ export class SilanExecutionPort extends Context.Service<
         readonly threadId: ThreadId;
         readonly projection: OrchestrationV2ThreadProjection;
         readonly resumed: boolean;
+        readonly runId?: RunId;
         readonly sequence?: number;
       },
       SilanExecutionError

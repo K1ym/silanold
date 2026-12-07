@@ -30,25 +30,43 @@ const isIgnoredPath = (filePath: string, ignoredPrefixes: ReadonlyArray<string>)
   });
 };
 
-function countPorcelainEntries(stdout: string, ignoredPrefixes: ReadonlyArray<string>): number {
+function parseDirtyEntries(stdout: string, ignoredPrefixes: ReadonlyArray<string>) {
   const tokens = stdout.split("\0");
-  let count = 0;
-  for (let i = 0; i < tokens.length;) {
-    const token = tokens[i] ?? "";
+  const entries: Array<SilanWorkGitChangedEntry> = [];
+  for (let index = 0; index < tokens.length;) {
+    const token = tokens[index] ?? "";
     if (token.length < 4) {
-      i += 1;
+      index += 1;
       continue;
     }
-    const xy = token.slice(0, 2);
-    const entryPath = token.slice(3);
-    const hasSecondPath = xy[0] === "R" || xy[0] === "C" || xy[1] === "R" || xy[1] === "C";
-    i += hasSecondPath ? 2 : 1;
-    if (!isIgnoredPath(entryPath, ignoredPrefixes)) {
-      count += 1;
-    }
+    const flags = token.slice(0, 2);
+    const path = token.slice(3);
+    const move = /[RC]/u.test(flags);
+    const oldPath = move ? tokens[index + 1] : undefined;
+    index += move ? 2 : 1;
+    if (
+      isIgnoredPath(path, ignoredPrefixes) &&
+      (oldPath === undefined || isIgnoredPath(oldPath, ignoredPrefixes))
+    )
+      continue;
+    entries.push({
+      path: normalizePosix(path),
+      ...(oldPath === undefined ? {} : { oldPath: normalizePosix(oldPath) }),
+      status:
+        oldPath !== undefined
+          ? "renamed"
+          : flags.includes("D")
+            ? "deleted"
+            : flags === "??" || flags.includes("A")
+              ? "added"
+              : "modified",
+    });
   }
-  return count;
+  return entries;
 }
+
+const countPorcelainEntries = (stdout: string, ignoredPrefixes: ReadonlyArray<string>) =>
+  parseDirtyEntries(stdout, ignoredPrefixes).length;
 
 function parsePorcelainUnmergedPaths(stdout: string): ReadonlyArray<string> {
   const tokens = stdout.split("\0");
@@ -87,8 +105,13 @@ function parseNameStatusZ(
       const oldPath = tokens[i + 1] ?? "";
       const newPath = tokens[i + 2] ?? "";
       i += 3;
-      if (newPath.length === 0 || isIgnoredPath(newPath, ignoredPrefixes)) continue;
-      if (code === "R" && oldPath.length > 0) {
+      if (
+        newPath.length === 0 ||
+        (isIgnoredPath(newPath, ignoredPrefixes) &&
+          (oldPath.length === 0 || isIgnoredPath(oldPath, ignoredPrefixes)))
+      )
+        continue;
+      if (oldPath.length > 0) {
         entries.push({
           path: normalizePosix(newPath),
           oldPath: normalizePosix(oldPath),
@@ -346,7 +369,8 @@ export const collectWorkGitHandoff = Effect.fn("SilanWorkGitDriver.collectWorkGi
         return failedHandoff(branch);
       }
 
-      const uncommittedCount = countPorcelainEntries(statusRes.stdout, ignoredPrefixes);
+      const dirtyEntries = parseDirtyEntries(statusRes.stdout, ignoredPrefixes);
+      const uncommittedCount = dirtyEntries.length;
       const changedEntries = parseNameStatusZ(nameStatusRes.stdout, ignoredPrefixes);
       const seenPaths = new Set(changedEntries.map((entry) => entry.path));
       let untrackedAdded = 0;
@@ -360,6 +384,12 @@ export const collectWorkGitHandoff = Effect.fn("SilanWorkGitDriver.collectWorkGi
         }
       }
 
+      for (const entry of dirtyEntries) {
+        if (!seenPaths.has(entry.path)) {
+          seenPaths.add(entry.path);
+          changedEntries.push(entry);
+        }
+      }
       const stat = parseNumstatZ(numstatRes.stdout, ignoredPrefixes);
       const diffStat = {
         filesChanged: stat.filesChanged + untrackedAdded,
@@ -399,6 +429,7 @@ export const readWorkDiffPage = Effect.fn("SilanWorkGitDriver.readWorkDiffPage")
     readonly pathPrefix?: string | undefined;
     readonly byteOffset: number;
     readonly maxBytes: number;
+    readonly redact?: (diff: string) => string;
     readonly ignoredPrefixes?: ReadonlyArray<string>;
   },
 ): Effect.fn.Return<SilanReadWorkDiffResult, GitCommandError> {
@@ -415,7 +446,7 @@ export const readWorkDiffPage = Effect.fn("SilanWorkGitDriver.readWorkDiffPage")
 
   const pathspecs: string[] = [];
   if (input.pathPrefix !== undefined && input.pathPrefix.length > 0) {
-    pathspecs.push(input.pathPrefix);
+    pathspecs.push(`:(literal)${input.pathPrefix}`);
   }
   for (const prefix of input.ignoredPrefixes ?? [".t3-silan-inputs"]) {
     pathspecs.push(`:(exclude)${normalizePosix(prefix).replace(/\/+$/u, "")}`);
@@ -427,15 +458,17 @@ export const readWorkDiffPage = Effect.fn("SilanWorkGitDriver.readWorkDiffPage")
     args: [
       "diff",
       "--no-ext-diff",
+      "--no-textconv",
       "--unified=3",
-      `${input.baseCommit}...${input.headCommit}`,
+      input.baseCommit,
+      input.headCommit,
       "--",
       ...pathspecs,
     ],
     maxOutputBytes: MAX_DIFF_CAPTURE_BYTES,
   });
 
-  const full = NodeBuffer.Buffer.from(diffRes.stdout, "utf8");
+  const full = NodeBuffer.Buffer.from(input.redact?.(diffRes.stdout) ?? diffRes.stdout, "utf8");
   const page = sliceUtf8Page(full, input.byteOffset, input.maxBytes);
   return {
     baseCommit: input.baseCommit,
@@ -607,76 +640,141 @@ export const rebaseWorktreeOnCommit = Effect.fn("SilanWorkGitDriver.rebaseWorktr
   },
 );
 
-export const mergeFastForwardLocal = Effect.fn("SilanWorkGitDriver.mergeFastForwardLocal")(
-  function* (
-    driver: GitVcsDriver.GitVcsDriver["Service"],
-    input: {
-      readonly repoRoot: string;
-      readonly targetBranch: string;
-      readonly expectedBaseCommit: string;
-      readonly commitSha: string;
-    },
-  ) {
-    const beforeHead = (yield* driver.execute({
-      operation: "silan.merge.verifyBase",
-      cwd: input.repoRoot,
+type FastForwardInput = {
+  readonly repoRoot: string;
+  readonly targetBranch: string;
+  readonly expectedBaseCommit: string;
+  readonly commitSha: string;
+};
+
+const syncCheckedOutMerge = Effect.fn("SilanWorkGitDriver.syncCheckedOutMerge")(function* (
+  driver: GitVcsDriver.GitVcsDriver["Service"],
+  input: FastForwardInput,
+) {
+  const cwd = input.repoRoot;
+  const current = yield* driver.execute({
+    operation: "silan.merge.currentBranch",
+    cwd,
+    args: ["symbolic-ref", "--quiet", "HEAD"],
+    allowNonZeroExit: true,
+  });
+  if (current.stdout.trim() !== `refs/heads/${input.targetBranch}`) return;
+  const index = (yield* driver.execute({
+    operation: "silan.merge.indexTree",
+    cwd,
+    args: ["write-tree"],
+  })).stdout.trim();
+  const candidateTree = (yield* driver.execute({
+    operation: "silan.merge.candidateTree",
+    cwd,
+    args: ["rev-parse", `${input.commitSha}^{tree}`],
+  })).stdout.trim();
+  if (index === candidateTree) return;
+  const baseTree = (yield* driver.execute({
+    operation: "silan.merge.baseTree",
+    cwd,
+    args: ["rev-parse", `${input.expectedBaseCommit}^{tree}`],
+  })).stdout.trim();
+  if (index !== baseTree) {
+    return yield* gitFailure(
+      "silan.merge.indexTree",
+      cwd,
+      "git write-tree",
+      "The target index changed after the merge intent was recorded.",
+    );
+  }
+  yield* driver.execute({
+    operation: "silan.merge.syncCheckout",
+    cwd,
+    args: ["read-tree", "-u", "-m", input.expectedBaseCommit, input.commitSha],
+  });
+});
+
+export const reconcileFastForwardLocal = Effect.fn("SilanWorkGitDriver.reconcileFastForwardLocal")(
+  function* (driver: GitVcsDriver.GitVcsDriver["Service"], input: FastForwardInput) {
+    const cwd = input.repoRoot;
+    const target = (yield* driver.execute({
+      operation: "silan.merge.readTarget",
+      cwd,
       args: ["rev-parse", "--verify", `refs/heads/${input.targetBranch}^{commit}`],
     })).stdout.trim();
-    if (beforeHead !== input.expectedBaseCommit) {
-      return yield* gitFailure(
-        "silan.merge.verifyBase",
-        input.repoRoot,
-        `git rev-parse refs/heads/${input.targetBranch}`,
-        `Target branch '${input.targetBranch}' moved from ${input.expectedBaseCommit} to ${beforeHead}.`,
-      );
+    if (target === input.expectedBaseCommit) return "pending" as const;
+    if (target === input.commitSha) {
+      yield* syncCheckedOutMerge(driver, input);
+      return "applied" as const;
     }
-
-    const currentBranchRes = yield* driver.execute({
-      operation: "silan.merge.currentBranch",
-      cwd: input.repoRoot,
-      args: ["symbolic-ref", "--quiet", "--short", "HEAD"],
+    const ancestry = yield* driver.execute({
+      operation: "silan.merge.reconcileAncestry",
+      cwd,
+      args: ["merge-base", "--is-ancestor", input.commitSha, target],
       allowNonZeroExit: true,
     });
-    const currentBranch =
-      currentBranchRes.exitCode === 0 ? currentBranchRes.stdout.trim() || null : null;
+    if (ancestry.exitCode === 0) return "applied" as const;
+    if (ancestry.exitCode === 1) return "stale" as const;
+    return yield* gitFailure(
+      "silan.merge.reconcileAncestry",
+      cwd,
+      "git merge-base",
+      "The target's ancestry could not be checked.",
+    );
+  },
+);
 
-    if (currentBranch === input.targetBranch) {
-      yield* driver.execute({
-        operation: "silan.merge.ffOnly",
-        cwd: input.repoRoot,
-        args: ["merge", "--ff-only", input.commitSha],
-      });
-    } else {
-      yield* driver.execute({
-        operation: "silan.merge.isAncestor",
-        cwd: input.repoRoot,
-        args: ["merge-base", "--is-ancestor", input.expectedBaseCommit, input.commitSha],
-      });
-      yield* driver.execute({
-        operation: "silan.merge.updateRef",
-        cwd: input.repoRoot,
-        args: [
-          "update-ref",
-          `refs/heads/${input.targetBranch}`,
-          input.commitSha,
-          input.expectedBaseCommit,
-        ],
-      });
-    }
-
-    const afterHead = (yield* driver.execute({
-      operation: "silan.merge.verifyMerged",
-      cwd: input.repoRoot,
-      args: ["rev-parse", "--verify", `refs/heads/${input.targetBranch}^{commit}`],
-    })).stdout.trim();
-    if (afterHead !== input.commitSha) {
+export const mergeFastForwardLocal = Effect.fn("SilanWorkGitDriver.mergeFastForwardLocal")(
+  function* (driver: GitVcsDriver.GitVcsDriver["Service"], input: FastForwardInput) {
+    const cwd = input.repoRoot;
+    yield* driver.execute({
+      operation: "silan.merge.isAncestor",
+      cwd,
+      args: [
+        "--no-replace-objects",
+        "merge-base",
+        "--is-ancestor",
+        input.expectedBaseCommit,
+        input.commitSha,
+      ],
+    });
+    const worktrees = yield* driver.execute({
+      operation: "silan.merge.worktreeList",
+      cwd,
+      args: ["worktree", "list", "--porcelain", "-z"],
+    });
+    if (
+      worktrees.stdoutTruncated ||
+      worktrees.stdout
+        .split("\0\0")
+        .some(
+          (entry) =>
+            entry.split("\0").includes(`branch refs/heads/${input.targetBranch}`) &&
+            !entry.startsWith(`worktree ${cwd}\0`),
+        )
+    ) {
       return yield* gitFailure(
-        "silan.merge.verifyMerged",
-        input.repoRoot,
-        `git rev-parse refs/heads/${input.targetBranch}`,
-        `Expected ${input.targetBranch} to reach ${input.commitSha}, got ${afterHead}.`,
+        "silan.merge.worktreeList",
+        cwd,
+        "git worktree list",
+        "The target branch is checked out at a different worktree or could not be inspected.",
       );
     }
-    return { mergedCommit: afterHead };
+    yield* driver.execute({
+      operation: "silan.merge.updateRef",
+      cwd,
+      args: [
+        "update-ref",
+        `refs/heads/${input.targetBranch}`,
+        input.commitSha,
+        input.expectedBaseCommit,
+      ],
+    });
+    const reconciled = yield* reconcileFastForwardLocal(driver, input);
+    if (reconciled !== "applied") {
+      return yield* gitFailure(
+        "silan.merge.verifyMerged",
+        cwd,
+        "git rev-parse",
+        "The candidate is missing from the target branch after the update.",
+      );
+    }
+    return { mergedCommit: input.commitSha };
   },
 );

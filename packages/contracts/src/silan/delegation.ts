@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
 
 // Kept import-free of silan/* modules: `silan/work.ts` imports this file and a
 // back-edge into `domain.ts` would re-enter `protocol.ts` mid-initialization.
@@ -92,6 +92,21 @@ export const SilanWorkTestCount = Schema.Struct({
 });
 export type SilanWorkTestCount = typeof SilanWorkTestCount.Type;
 
+const activityKind = Schema.Literals(["thinking", "tool", "command", "file"]);
+const workActivity = Schema.Struct({
+  id: boundedText(256),
+  kind: Schema.Union([activityKind, Schema.Literal("error")]),
+  title: boundedText(256),
+  targetPath: Schema.optionalKey(boundedText(400)),
+  command: Schema.optionalKey(boundedText(400)),
+  exitCode: Schema.optionalKey(Schema.Int),
+  outputTail: Schema.optionalKey(boundedText(512)),
+  additions: Schema.optionalKey(NonNegativeInt),
+  deletions: Schema.optionalKey(NonNegativeInt),
+  status: Schema.Literals(["running", "completed", "failed"]),
+  timestamp: IsoDateTime,
+});
+
 /**
  * Client-visible progress journaled with the delegation row: `steps` a window
  * over the todo list (`stepsBefore`/`stepsAfter` count omissions), `files` the
@@ -109,5 +124,29 @@ export const SilanWorkProgress = Schema.Struct({
   files: Schema.Array(Schema.String).check(Schema.isMaxLength(SILAN_WORK_PROGRESS_MAX_FILES)),
   filesTruncated: Schema.optionalKey(Schema.Literal(true)),
   filesOutside: Schema.optionalKey(PositiveInt),
+  setupStatus: Schema.optionalKey(
+    Schema.Struct({
+      phase: Schema.Literals(["preparing", "running", "ready", "failed"]),
+      summary: Schema.optionalKey(boundedText(256)),
+      tail: Schema.optionalKey(boundedText(1024)),
+    }),
+  ),
+  activeActivity: Schema.optionalKey(
+    Schema.Struct({
+      kind: activityKind,
+      label: boundedText(256),
+      detail: Schema.optionalKey(boundedText(400)),
+      startedAt: IsoDateTime,
+    }),
+  ),
+  recentActivities: Schema.optionalKey(Schema.Array(workActivity).check(Schema.isMaxLength(16))),
+  latestThoughtSummary: Schema.optionalKey(boundedText(400)),
+  liveUsage: Schema.optionalKey(
+    Schema.Struct({
+      inputTokens: NonNegativeInt,
+      outputTokens: NonNegativeInt,
+      cachedInputTokens: Schema.optionalKey(NonNegativeInt),
+    }),
+  ),
 });
 export type SilanWorkProgress = typeof SilanWorkProgress.Type;

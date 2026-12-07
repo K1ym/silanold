@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import type * as Path from "effect/Path";
 import type {
   SilanWorkProgress,
@@ -9,7 +10,7 @@ import {
   SILAN_WORK_PROGRESS_MAX_STEP_LENGTH,
   SILAN_WORK_PROGRESS_MAX_STEPS,
 } from "@t3tools/contracts/silan/work";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { IsoDateTime, type OrchestrationV2TurnItem } from "@t3tools/contracts";
 
 /** The fields of the `workProgress` run event that change for one turn item. */
 export interface SilanWorkProgressDelta {
@@ -21,16 +22,22 @@ export interface SilanWorkProgressDelta {
   readonly filesAdded?: { readonly from: number; readonly paths: ReadonlyArray<string> };
   readonly filesTruncated?: true;
   readonly filesOutside?: number;
+  readonly telemetryChanged?: true;
 }
 
-/**
- * The item kinds that can change client-visible progress. Cheap gate for
- * `observe` so streaming assistant/output updates never reach the claim.
- */
+const activityTypes = new Set([
+  "reasoning",
+  "dynamic_tool",
+  "mcp_tool_call",
+  "file_search",
+  "web_search",
+  "file_change",
+  "command_execution",
+  "error",
+]);
+
 export const isWorkProgressItem = (item: OrchestrationV2TurnItem): boolean =>
-  item.type === "todo_list" ||
-  (item.type === "file_change" && item.status === "completed") ||
-  (item.type === "command_execution" && TERMINAL.has(item.status) && item.output !== undefined);
+  item.type === "todo_list" || activityTypes.has(item.type);
 
 const ANSI_ESCAPE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
@@ -195,6 +202,123 @@ const sameTests = (a: SilanWorkTestCount | undefined, b: SilanWorkTestCount) =>
 
 const TERMINAL = new Set(["completed", "failed"]);
 
+type Activity = NonNullable<SilanWorkProgress["recentActivities"]>[number];
+
+export const safeProgressText = (text: string, max: number, tail = false) => {
+  const sample = tail ? text.slice(-8192) : text.slice(0, 8192);
+  const clean = sample
+    .replace(ANSI_ESCAPE, "")
+    .replace(/\b(?:Bearer|Basic)\s+[\w.+/=-]+/giu, "[redacted]")
+    .replace(/\b(?:gh[pousr]_[a-z0-9_]+|sk-[a-z0-9_-]{16,})\b/giu, "[redacted]")
+    .replace(
+      /(\b[\w.-]*(?:token|password|passwd|secret|api[-_]?key)[\w.-]*\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s;&,]+)/giu,
+      "$1[redacted]",
+    )
+    .toWellFormed();
+  return truncate(tail ? clean.slice(-max) : clean, max) || undefined;
+};
+
+function activityFor(item: OrchestrationV2TurnItem, at: string): Activity | undefined {
+  if (!item.id || !activityTypes.has(item.type)) return;
+  const status =
+    item.status === "failed" ||
+    item.type === "error" ||
+    (item.type === "command_execution" &&
+      (item.outputIndicatesFailure || (item.exitCode ?? 0) !== 0))
+      ? "failed"
+      : item.status === "completed"
+        ? "completed"
+        : "running";
+  const kind =
+    item.type === "reasoning"
+      ? "thinking"
+      : item.type === "command_execution"
+        ? "command"
+        : item.type === "file_change" || item.type === "file_search"
+          ? "file"
+          : item.type === "error"
+            ? "error"
+            : "tool";
+  const title = safeProgressText(item.title ?? kind, 256) ?? kind;
+  const command = item.type === "command_execution" ? safeProgressText(item.input, 400) : undefined;
+  const output =
+    item.type === "command_execution"
+      ? item.output
+      : item.type === "error"
+        ? item.failure.message
+        : undefined;
+  const outputTail = output === undefined ? undefined : safeProgressText(output, 512, true);
+  const targetPath =
+    item.type === "file_change"
+      ? safeProgressText(item.fileName, 400)
+      : item.type === "file_search" && item.pattern
+        ? safeProgressText(item.pattern, 400)
+        : undefined;
+  return {
+    id: truncate(item.id, 256),
+    kind,
+    title,
+    status,
+    timestamp: IsoDateTime.make(at),
+    ...(command ? { command } : {}),
+    ...(outputTail ? { outputTail } : {}),
+    ...(targetPath ? { targetPath } : {}),
+    ...(item.type === "command_execution" && item.exitCode !== undefined
+      ? { exitCode: item.exitCode }
+      : {}),
+    ...(item.type === "file_change" && item.additions !== undefined
+      ? { additions: item.additions }
+      : {}),
+    ...(item.type === "file_change" && item.deletions !== undefined
+      ? { deletions: item.deletions }
+      : {}),
+  };
+}
+
+function activityProgress(previous: SilanWorkProgress | undefined, item: OrchestrationV2TurnItem) {
+  if (!item.updatedAt) return;
+  const at = DateTime.formatIso(item.updatedAt);
+  const next = activityFor(item, at);
+  if (!next) return;
+  const recent = previous?.recentActivities ?? [];
+  const prior = recent.find(({ id }) => id === next.id);
+  const thought = item.type === "reasoning" ? safeProgressText(item.text, 400) : undefined;
+  if (prior?.status === next.status) {
+    if (next.status === "running" && Date.parse(at) - Date.parse(prior.timestamp) < 1000) return;
+    if (
+      JSON.stringify({ ...prior, timestamp: next.timestamp }) === JSON.stringify(next) &&
+      (thought === undefined || thought === previous?.latestThoughtSummary)
+    )
+      return;
+  }
+
+  const recentActivities = [...recent.filter(({ id }) => id !== next.id), next].slice(-16);
+  const current = recentActivities.findLast(
+    ({ status, kind }) => status === "running" && kind !== "error",
+  );
+  const detail = current?.command ?? current?.targetPath;
+  const activeActivity =
+    current && current.kind !== "error"
+      ? {
+          kind: current.kind,
+          label: current.title,
+          startedAt:
+            current.id === next.id && item.startedAt
+              ? IsoDateTime.make(DateTime.formatIso(item.startedAt))
+              : previous?.activeActivity?.label === current.title
+                ? previous.activeActivity.startedAt
+                : current.timestamp,
+          ...(detail ? { detail } : {}),
+        }
+      : undefined;
+  const latestThoughtSummary = thought ?? previous?.latestThoughtSummary;
+  return {
+    recentActivities,
+    ...(activeActivity ? { activeActivity } : {}),
+    ...(latestThoughtSummary ? { latestThoughtSummary } : {}),
+  };
+}
+
 /**
  * Fold one stored `turn-item.updated` into the attempt's client-visible
  * progress. Returns undefined when nothing visible changed, so callers skip
@@ -214,9 +338,11 @@ export const nextWorkProgress = (
   let filesTruncated = previous?.filesTruncated === true;
   let filesOutside = previous?.filesOutside ?? 0;
   if (!isWorkProgressItem(item)) return undefined;
+  const activity = activityProgress(previous, item);
   const delta: {
     -readonly [K in keyof SilanWorkProgressDelta]: SilanWorkProgressDelta[K];
   } = { revision: (previous?.revision ?? 0) + 1 };
+  if (activity) delta.telemetryChanged = true;
 
   if (item.type === "todo_list") {
     const next = windowSteps(item);
@@ -228,7 +354,7 @@ export const nextWorkProgress = (
     delta.steps = steps;
     if (stepsBefore > 0) delta.stepsBefore = stepsBefore;
     if (stepsAfter > 0) delta.stepsAfter = stepsAfter;
-  } else if (item.type === "file_change") {
+  } else if (item.type === "file_change" && item.status === "completed") {
     const resolved = path.resolve(directory, item.fileName);
     const relative = path.relative(directory, resolved);
     if (
@@ -241,27 +367,42 @@ export const nextWorkProgress = (
       delta.filesOutside = filesOutside;
     } else {
       const name = relative.split(path.sep).join("/");
-      if (files.includes(name)) return undefined;
-      if (files.length >= SILAN_WORK_PROGRESS_MAX_FILES) {
-        if (filesTruncated) return undefined;
+      if (
+        !files.includes(name) &&
+        files.length >= SILAN_WORK_PROGRESS_MAX_FILES &&
+        !filesTruncated
+      ) {
         filesTruncated = true;
         delta.filesTruncated = true;
-      } else {
+      } else if (!files.includes(name) && !filesTruncated) {
         delta.filesAdded = { from: files.length, paths: [name] };
         files.push(name);
       }
     }
-  } else if (item.type === "command_execution") {
-    const count = testsFromOutput(item.output!);
-    if (count === undefined || sameTests(tests, count)) return undefined;
-    tests = count;
-    delta.tests = tests;
-  } else {
-    return undefined;
+  } else if (
+    item.type === "command_execution" &&
+    TERMINAL.has(item.status) &&
+    item.output !== undefined
+  ) {
+    const count = testsFromOutput(item.output);
+    if (count !== undefined && !sameTests(tests, count)) {
+      tests = count;
+      delta.tests = tests;
+    }
   }
+  if (Object.keys(delta).length === 1) return undefined;
 
   return {
     progress: {
+      ...(previous?.setupStatus ? { setupStatus: previous.setupStatus } : {}),
+      ...(previous?.liveUsage ? { liveUsage: previous.liveUsage } : {}),
+      ...(activity ?? {
+        ...(previous?.activeActivity ? { activeActivity: previous.activeActivity } : {}),
+        ...(previous?.recentActivities ? { recentActivities: previous.recentActivities } : {}),
+        ...(previous?.latestThoughtSummary
+          ? { latestThoughtSummary: previous.latestThoughtSummary }
+          : {}),
+      }),
       revision: delta.revision,
       ...(steps === undefined ? {} : { steps }),
       ...(stepsBefore > 0 ? { stepsBefore } : {}),

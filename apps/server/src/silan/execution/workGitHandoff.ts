@@ -1,3 +1,5 @@
+import { publishWorkLifecycle } from "./policy/workLifecycle.ts";
+import type * as Path from "effect/Path";
 import type { ThreadId } from "@t3tools/contracts";
 import type { SilanAccessDeniedError } from "@t3tools/contracts/silan/protocol";
 import {
@@ -68,12 +70,10 @@ function hasPassingGateReceipt(
   result: Pick<SilanWorkResult, "verification"> | undefined,
   headCommit: string,
 ): boolean {
-  return (
-    result?.verification?.gateReceipts?.some(
-      (receipt) =>
-        receipt.headCommit === headCommit && receipt.allPassed === true && receipt.exitCode === 0,
-    ) ?? false
+  const receipt = result?.verification?.gateReceipts?.findLast(
+    (item) => item.headCommit === headCommit,
   );
+  return receipt?.allPassed === true && receipt.exitCode === 0;
 }
 
 export const collectCompletionArtifacts = Effect.fn(
@@ -119,9 +119,11 @@ export const collectCompletionArtifacts = Effect.fn(
 
 interface WorkGitHandoffDeps {
   readonly sql: SqlClient.SqlClient;
+  readonly path: Path.Path;
   readonly execution: SilanExecutionPort.SilanExecutionPort["Service"];
   readonly spaces: SilanSpaces["Service"] | undefined;
   readonly lock: KeyedLock.KeyedLock<SilanWorkId>;
+  readonly targetLock: KeyedLock.KeyedLock<string>;
   readonly latest: (workId: SilanWorkId) => Effect.Effect<
     | {
         readonly directory: string;
@@ -224,18 +226,27 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
       }
       const row = yield* deps.latest(work.id);
       const recordedHandoff = row?.delegation.result?.gitHandoff;
-      const baseCommit =
-        input.baseCommit ?? recordedHandoff?.baseCommit ?? work.resource.baseCommit;
-      const headCommit = input.headCommit ?? recordedHandoff?.headCommit;
+      const baseCommit = recordedHandoff?.baseCommit;
+      const headCommit = recordedHandoff?.headCommit;
       if (
         !baseCommit ||
         !FULL_SHA_RE.test(baseCommit) ||
         !headCommit ||
-        !FULL_SHA_RE.test(headCommit)
+        !FULL_SHA_RE.test(headCommit) ||
+        (input.headCommit !== undefined && input.headCommit !== headCommit) ||
+        (input.baseCommit !== undefined && input.baseCommit !== baseCommit)
       ) {
         return yield* fail("gitHandoffUnavailable");
       }
       const cwd = row?.directory ?? work.resource.directory;
+      const repoRoot = yield* resolveMountRepoRoot(owner, work);
+      const target = yield* deps.execution
+        .inspectRepoTargetState({ repoRoot })
+        .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
+      const secrets =
+        row && work.credentialBindings && work.credentialBindings.length > 0
+          ? yield* deps.loadRedactionSecrets(owner, work, row.delegation.threadId)
+          : [];
       const page = yield* deps.execution
         .readWorkDiff({
           cwd,
@@ -244,17 +255,18 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
           ...(pathPrefix === undefined ? {} : { pathPrefix }),
           byteOffset,
           maxBytes: input.maxBytes ?? SILAN_WORK_DIFF_DEFAULT_MAX_BYTES,
+          ...(secrets.length > 0
+            ? { redact: (diff: string) => redactCredentialValues(diff, secrets) }
+            : {}),
           ignoredPrefixes: [".t3-silan-inputs"],
         })
         .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
 
-      if (row && work.credentialBindings && work.credentialBindings.length > 0) {
-        const secrets = yield* deps.loadRedactionSecrets(owner, work, row.delegation.threadId);
-        if (secrets.length > 0) {
-          return { ...page, diff: redactCredentialValues(page.diff, secrets) };
-        }
-      }
-      return page;
+      return {
+        ...page,
+        targetHeadCommit: target.targetCommit,
+        behindTarget: baseCommit !== target.targetCommit,
+      };
     },
     (effect, _owner, input) =>
       deps.lock.withLock(input.workId, effect.pipe(Effect.catchTags({ SqlError: failed }))),
@@ -321,6 +333,8 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
       if (work.status === "revoked") return yield* fail("notApproved");
       if (work.resource.kind !== "projectWorktree") return yield* fail("gitHandoffUnavailable");
       const row = yield* deps.latest(work.id);
+      if (row && (yield* readPendingMerge(work.id, row.delegation.attempt)))
+        return yield* fail("invalidResultState");
       const result = row?.delegation.result;
       if (!row || !result || result.mergeReceipt !== undefined) {
         return yield* fail("invalidResultState");
@@ -423,6 +437,33 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
       ),
   );
 
+  const intentSchema = Schema.Struct({
+    targetBranch: Schema.String,
+    repoRoot: Schema.String,
+    expectedBaseCommit: Schema.String,
+    candidateHeadCommit: Schema.String,
+    acknowledgedHighRiskPaths: Schema.Array(Schema.String),
+  });
+  const intentJson = Schema.fromJsonString(intentSchema);
+  const decodeIntent = Schema.decodeUnknownSync(intentJson);
+  const encodeIntent = Schema.encodeSync(intentJson);
+
+  const readPendingMerge = Effect.fn("SilanDelegationService.readPendingMerge")(function* (
+    workId: SilanWorkId,
+    attempt: number,
+  ) {
+    const [row] = yield* deps.sql<{ json: string | null }>`
+      SELECT json_extract(delegation_json, '$.pendingMergeIntent') AS json
+      FROM silan_work_delegations WHERE work_id = ${workId} AND attempt = ${attempt}
+    `;
+    return row?.json ? decodeIntent(row.json) : undefined;
+  });
+
+  const closeIntent = (workId: SilanWorkId, attempt: number) => deps.sql`
+    UPDATE silan_work_delegations SET delegation_json = json_remove(delegation_json, '$.pendingMergeIntent')
+    WHERE work_id = ${workId} AND attempt = ${attempt}
+  `;
+
   const mergeWorkFastForward = Effect.fn("SilanDelegationService.mergeWorkFastForward")(
     function* (ownerOrAuthorize: WorkOwnerOrAuthorize, rawInput: SilanMergeWorkFastForwardInput) {
       const owner = yield* resolveOwner(ownerOrAuthorize);
@@ -439,123 +480,200 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
         !row ||
         !result ||
         result.status === "userRejected" ||
-        result.mergeReceipt !== undefined
+        result.status === "boundaryViolation" ||
+        (work.approval?.boundary && work.approval.boundaryReviewed !== true)
       ) {
         return yield* fail("invalidResultState");
       }
-
-      // Gate 1: valid persisted gitHandoff (named branch, complete forensics, ahead > 0).
+      const existing = result.mergeReceipt;
+      if (existing !== undefined) {
+        if (
+          existing.mergedCommit !== input.expectedHeadCommit ||
+          (input.targetBranch !== undefined && existing.targetBranch !== input.targetBranch)
+        ) {
+          return yield* fail("invalidResultState");
+        }
+        return {
+          mergedCommit: existing.mergedCommit,
+          targetBranch: existing.targetBranch,
+          mergedAt: existing.mergedAt,
+          work: { ...work, delegation: row.delegation },
+        } satisfies SilanMergeWorkFastForwardResult;
+      }
       const recordedHandoff = result.gitHandoff;
       if (!recordedHandoff) return yield* fail("gitHandoffUnavailable");
       if (recordedHandoff.branch === null) return yield* fail("detachedHead");
       if (recordedHandoff.collectionStatus !== "complete" || recordedHandoff.aheadCount <= 0) {
         return yield* fail("gitHandoffUnavailable");
       }
-
-      // Gate 2: both isolated worktree and target mounted repository must be clean.
-      const liveHandoff = yield* deps.execution
-        .collectWorkGitHandoff({
-          cwd: row.directory,
-          baseCommit: recordedHandoff.baseCommit,
-          ignoredPrefixes: [".t3-silan-inputs"],
-        })
-        .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
-      if (liveHandoff.branch === null) return yield* fail("detachedHead");
-      if (liveHandoff.dirtyWorktree) return yield* fail("dirtyWorktree");
-      if (liveHandoff.collectionStatus !== "complete" || liveHandoff.aheadCount <= 0) {
-        return yield* fail("gitHandoffUnavailable");
-      }
-
-      const targetRepoRoot = yield* resolveMountRepoRoot(owner, work);
-      const repoState = yield* deps.execution
-        .inspectRepoTargetState({
-          repoRoot: targetRepoRoot,
-          ...(input.targetBranch === undefined ? {} : { targetBranch: input.targetBranch }),
-        })
-        .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
-      if (repoState.dirtyWorktree) return yield* fail("dirtyWorktree");
-
-      // Gate 3: immutable headCommit matches expectedHeadCommit (guards against post-review drift).
-      if (
-        recordedHandoff.headCommit !== input.expectedHeadCommit ||
-        liveHandoff.headCommit !== input.expectedHeadCommit
-      ) {
+      if (recordedHandoff.headCommit !== input.expectedHeadCommit) {
         return yield* fail("headCommitMismatch");
       }
-
-      // Gate 4: target branch HEAD equals baseCommit (otherwise rebase + re-verify first).
-      if (
-        repoState.targetCommit !== recordedHandoff.baseCommit ||
-        repoState.targetCommit !== liveHandoff.baseCommit
-      ) {
-        return yield* fail("needsRebase");
-      }
-
-      // Gate 5: passing gate receipt bound to exact expectedHeadCommit.
-      if (!hasPassingGateReceipt(result, input.expectedHeadCommit)) {
-        return yield* fail("gateReceiptRequired");
-      }
-
-      // Gate 6: explicit acknowledgement required when protected high-risk paths are touched.
-      const highRiskPaths = Array.from(
-        new Set([...recordedHandoff.highRiskPaths, ...liveHandoff.highRiskPaths]),
-      ).toSorted((a, b) => a.localeCompare(b));
-      if (highRiskPaths.length > 0 && input.acknowledgeHighRiskPaths !== true) {
-        return yield* fail(
-          "highRiskPathConfirmationRequired",
-          `Protected high-risk paths require explicit confirmation before merging: ${highRiskPaths.join(", ")}`,
-        );
-      }
-
-      const merged = yield* deps.execution
-        .mergeWorkFastForward({
-          repoRoot: targetRepoRoot,
-          targetBranch: repoState.targetBranch,
-          expectedBaseCommit: recordedHandoff.baseCommit,
-          commitSha: input.expectedHeadCommit,
-        })
-        .pipe(Effect.mapError((err) => fail("mergeFailed", err.message)));
-
-      const mergedAt = DateTime.formatIso(yield* DateTime.now);
-      const mergeReceipt: SilanWorkMergeReceipt = {
-        mergedCommit: merged.mergedCommit,
-        targetBranch: repoState.targetBranch,
-        mergedAt,
-        ...(highRiskPaths.length > 0 ? { acknowledgedHighRiskPaths: highRiskPaths } : {}),
+      const { execution } = deps;
+      const mountRoot = yield* resolveMountRepoRoot(owner, work);
+      const repoRoot = yield* execution
+        .getRepositoryRoot(mountRoot)
+        .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
+      if (!repoRoot) return yield* fail("gitHandoffUnavailable");
+      const intent = yield* readPendingMerge(work.id, row.delegation.attempt);
+      const targetBranch =
+        intent?.targetBranch ??
+        (yield* execution
+          .inspectRepoTargetState({
+            repoRoot,
+            targetBranch: input.targetBranch,
+          })
+          .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")))).targetBranch;
+      const operation = {
+        repoRoot,
+        targetBranch,
+        expectedBaseCommit: recordedHandoff.baseCommit,
+        commitSha: input.expectedHeadCommit,
       };
 
-      const persisted = yield* deps.sql.withTransaction(
+      return yield* deps.targetLock.withLock(
+        `${repoRoot}\0${targetBranch}`,
         Effect.gen(function* () {
-          const nextVerification = result.verification
-            ? { ...result.verification, status: "userAccepted" as const, at: mergedAt }
-            : {
+          let applied = false;
+          if (intent) {
+            if (
+              intent.repoRoot !== repoRoot ||
+              intent.expectedBaseCommit !== operation.expectedBaseCommit ||
+              intent.candidateHeadCommit !== operation.commitSha ||
+              (input.targetBranch !== undefined && input.targetBranch !== targetBranch) ||
+              !execution.reconcileWorkFastForward
+            )
+              return yield* fail("invalidResultState");
+            const status = yield* execution
+              .reconcileWorkFastForward(operation)
+              .pipe(Effect.mapError((error) => fail("mergeFailed", error.message)));
+            if (status === "stale") {
+              yield* closeIntent(work.id, row.delegation.attempt);
+              return yield* fail("needsRebase");
+            }
+            applied = status === "applied";
+          }
+
+          let liveHandoff = recordedHandoff;
+          let highRiskPaths = intent?.acknowledgedHighRiskPaths ?? [];
+          if (!applied) {
+            liveHandoff = yield* execution
+              .collectWorkGitHandoff({
+                cwd: row.directory,
+                baseCommit: recordedHandoff.baseCommit,
+                ignoredPrefixes: [".t3-silan-inputs"],
+              })
+              .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
+            if (liveHandoff.branch === null) return yield* fail("detachedHead");
+            if (liveHandoff.dirtyWorktree) return yield* fail("dirtyWorktree");
+            if (liveHandoff.collectionStatus !== "complete" || liveHandoff.aheadCount <= 0) {
+              return yield* fail("gitHandoffUnavailable");
+            }
+            if (liveHandoff.headCommit !== input.expectedHeadCommit)
+              return yield* fail("headCommitMismatch");
+
+            const repoState = yield* execution
+              .inspectRepoTargetState({ repoRoot, targetBranch })
+              .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
+            if (repoState.dirtyWorktree) return yield* fail("dirtyWorktree");
+            if (repoState.targetCommit !== operation.expectedBaseCommit)
+              return yield* fail("needsRebase");
+            if (!hasPassingGateReceipt(result, input.expectedHeadCommit))
+              return yield* fail("gateReceiptRequired");
+
+            highRiskPaths = [
+              ...new Set([...recordedHandoff.highRiskPaths, ...liveHandoff.highRiskPaths]),
+            ].sort();
+            if (!intent && highRiskPaths.length > 0 && input.acknowledgeHighRiskPaths !== true) {
+              return yield* fail(
+                "highRiskPathConfirmationRequired",
+                `Protected high-risk paths require explicit confirmation before merging: ${highRiskPaths.join(", ")}`,
+              );
+            }
+            const mounts =
+              deps.spaces && work.spaceId !== undefined
+                ? yield* deps.spaces.listSpaceMounts(owner, work.spaceId)
+                : [];
+            const protectedMountNames = mounts.flatMap((mount) =>
+              mount.projectId === work.projectId || mount.id === work.mountId
+                ? []
+                : [mount.repoRoot, mount.workspaceRoot].flatMap((root) =>
+                    root ? [deps.path.basename(root)] : [],
+                  ),
+            );
+            if (!execution.scanWorkGitHistory) return yield* fail("gitHandoffUnavailable");
+            const scan = yield* execution
+              .scanWorkGitHistory({
+                cwd: row.directory,
+                baseCommit: operation.expectedBaseCommit,
+                headCommit: operation.commitSha,
+                protectedMountNames: [...new Set(protectedMountNames)],
+              })
+              .pipe(
+                Effect.mapError(() =>
+                  fail("mergeFailed", "Candidate history could not be inspected completely."),
+                ),
+              );
+            if (scan.violation) return yield* fail("mergeFailed", scan.violation.slice(0, 1000));
+
+            const pending = {
+              repoRoot,
+              targetBranch,
+              expectedBaseCommit: operation.expectedBaseCommit,
+              candidateHeadCommit: operation.commitSha,
+              acknowledgedHighRiskPaths: highRiskPaths,
+            } satisfies typeof intentSchema.Type;
+            yield* deps.sql`
+            UPDATE silan_work_delegations
+            SET delegation_json = json_set(delegation_json, '$.pendingMergeIntent', json(${encodeIntent(pending)}))
+            WHERE work_id = ${work.id} AND attempt = ${row.delegation.attempt}
+          `;
+            yield* execution
+              .mergeWorkFastForward(operation)
+              .pipe(Effect.mapError((error) => fail("mergeFailed", error.message)));
+          }
+
+          const mergedAt = DateTime.formatIso(yield* DateTime.now);
+          const mergeReceipt: SilanWorkMergeReceipt = {
+            mergedCommit: operation.commitSha,
+            targetBranch,
+            mergedAt,
+            ...(highRiskPaths.length > 0 ? { acknowledgedHighRiskPaths: highRiskPaths } : {}),
+          };
+          const persisted = yield* deps.sql.withTransaction(
+            Effect.gen(function* () {
+              const nextVerification = {
+                ...result.verification,
                 status: "userAccepted" as const,
-                criteria: [],
+                criteria: result.verification?.criteria ?? [],
                 at: mergedAt,
                 experience: result.experience,
               };
-          const nextDelegation: SilanWorkDelegation = {
-            ...row.delegation,
-            result: {
-              ...result,
-              status: "userAccepted",
-              gitHandoff: liveHandoff,
-              verification: nextVerification,
-              mergeReceipt,
-            },
-          };
-          yield* deps.save(work.id, nextDelegation, row.providerSequence);
-          const nextWork = yield* deps.advanceResult(work, "completed");
-          return { ...nextWork, delegation: nextDelegation };
+              const nextDelegation: SilanWorkDelegation = {
+                ...row.delegation,
+                result: {
+                  ...result,
+                  status: "userAccepted",
+                  gitHandoff: liveHandoff,
+                  verification: nextVerification,
+                  mergeReceipt,
+                },
+              };
+              yield* deps.save(work.id, nextDelegation, row.providerSequence);
+              yield* closeIntent(work.id, row.delegation.attempt);
+              const nextWork = yield* deps.advanceResult(work, "completed");
+              return { ...nextWork, delegation: nextDelegation };
+            }),
+          );
+          yield* publishWorkLifecycle({ kind: "terminal", work: persisted });
+          return {
+            mergedCommit: operation.commitSha,
+            targetBranch,
+            mergedAt,
+            work: persisted,
+          } satisfies SilanMergeWorkFastForwardResult;
         }),
       );
-
-      return {
-        mergedCommit: merged.mergedCommit,
-        targetBranch: repoState.targetBranch,
-        mergedAt,
-        work: persisted,
-      } satisfies SilanMergeWorkFastForwardResult;
     },
     (effect, _owner, input) =>
       deps.lock.withLock(
@@ -564,10 +682,37 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
       ),
   );
 
+  const recoverPendingMerges = Effect.fn("SilanDelegationService.recoverPendingMerges")(
+    function* () {
+      const rows = yield* deps.sql<SilanOwner & { workId: SilanWorkId; attempt: number }>`
+      SELECT w.id AS workId, w.environment_id AS environmentId, w.owner_scope AS ownerScope,
+        w.principal_id AS principalId, d.attempt
+      FROM silan_work_delegations d JOIN silan_work w ON w.id = d.work_id
+      WHERE json_type(d.delegation_json, '$.pendingMergeIntent') = 'object'
+        AND d.attempt = (SELECT MAX(attempt) FROM silan_work_delegations WHERE work_id = w.id)
+    `;
+      for (const { workId, attempt, ...owner } of rows) {
+        const pending = yield* readPendingMerge(workId, attempt);
+        if (pending) {
+          yield* mergeWorkFastForward(owner, {
+            workId,
+            expectedHeadCommit: pending.candidateHeadCommit,
+            targetBranch: pending.targetBranch,
+          }).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Unable to reconcile Work merge", { workId, error }),
+            ),
+          );
+        }
+      }
+    },
+  );
+
   return {
     readWorkDiff,
     recordWorkGateReceipt,
     rebaseWork,
     mergeWorkFastForward,
+    recoverPendingMerges,
   };
 }
