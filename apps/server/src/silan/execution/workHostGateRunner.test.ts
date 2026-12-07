@@ -48,8 +48,8 @@ import {
   makeWorkHostGateRunner,
   runHostGit,
   type HostGateProcessRequest,
-  type WorkHostGateProgress,
 } from "./workHostGateRunner.ts";
+import type { WorkHostGateProgress } from "./workValidationJob.ts";
 
 const ENV_ID = EnvironmentId.make("env-gate-test");
 const OWNER_SCOPE = SilanScopeId.make("personal:gate-owner");

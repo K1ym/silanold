@@ -28,7 +28,9 @@ const decodeDiff = Schema.decodeUnknownResult(
     workId: SilanWorkId,
     attempt: Schema.optionalKey(SilanSteerWorkInput.fields.attempt),
     pathPrefix: SilanReadWorkDiffInput.fields.pathPrefix,
-    cursor: SilanReadWorkDiffInput.fields.cursor,
+    cursor: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{32}:)?[0-9]{1,16}$/u)),
+    ),
     maxBytes: Schema.optionalKey(
       Schema.Int.check(
         Schema.isBetween({ minimum: 1, maximum: SILAN_WORK_DIFF_DEFAULT_MAX_BYTES }),

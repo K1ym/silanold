@@ -23,8 +23,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Exit from "effect/Exit";
 import type * as Scope from "effect/Scope";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -38,6 +36,13 @@ import { type RedactableSecret, type SilanCredentials } from "../foundation/Sila
 import type { SilanOwner } from "../foundation/SilanStore.ts";
 import type * as SilanExecutionPort from "./port/SilanExecutionPort.ts";
 import { canonicalWorkPath } from "./SilanWorkFiles.ts";
+
+import {
+  makeWorkHostGateJobManager,
+  type GateStage,
+  type ReportGateProgress,
+  type WorkHostGateProgress,
+} from "./workValidationJob.ts";
 
 const DEFAULT_GATE_TIMEOUT_MS = 600_000;
 const MAX_CAPTURE_CHARS = 65_536;
@@ -70,15 +75,6 @@ function appendTail(current: string, chunk: string, maxChars: number): string {
 
 const HOST_DIAGNOSTIC_LIMIT = 8_000;
 const CHECK_PHASES = ["typecheck", "lint", "knip", "i18n", "tests"] as const;
-type GateStage = "preparing" | "uploading" | (typeof CHECK_PHASES)[number] | "finished";
-
-export interface WorkHostGateProgress {
-  readonly workId: SilanWorkId;
-  readonly phase: GateStage;
-  readonly status: "running" | "completed" | "failed" | "cancelled";
-  readonly logTail: string;
-}
-
 export interface HostGateProcessRequest {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
@@ -344,85 +340,6 @@ export const resolveMountedHostScript = Effect.fn("SilanWorkHost.resolveMountedS
   );
 });
 
-type ReportGateProgress = (phase: GateStage, logTail?: string) => void;
-type GateJob = {
-  progress: WorkHostGateProgress;
-  fiber?: Fiber.Fiber<unknown, unknown>;
-};
-
-export type WorkHostGateJobManager = ReturnType<typeof makeWorkHostGateJobManager>;
-
-export function makeWorkHostGateJobManager() {
-  const jobs = new Map<SilanWorkId, GateJob>();
-  const current = (workId: SilanWorkId) => jobs.get(workId)?.progress;
-  const start = <A, E, R>(
-    scope: Scope.Scope,
-    workId: SilanWorkId,
-    run: (report: ReportGateProgress) => Effect.Effect<A, E, R>,
-    onProgress?: (progress: WorkHostGateProgress) => void,
-  ) =>
-    Effect.uninterruptible(
-      Effect.gen(function* () {
-        if (jobs.has(workId))
-          return yield* fail("invalidResultState", "A gate job is already running.");
-        const job: GateJob = {
-          progress: { workId, phase: "preparing", status: "running", logTail: "" },
-        };
-        jobs.set(workId, job);
-        let lastPublished = 0n;
-        const publish = (next: WorkHostGateProgress) => {
-          const previous = job.progress;
-          job.progress = next;
-          try {
-            const now = process.hrtime.bigint();
-            if (
-              next.phase !== previous.phase ||
-              next.status !== previous.status ||
-              now - lastPublished >= 200_000_000n
-            ) {
-              lastPublished = now;
-              onProgress?.(next);
-            }
-          } catch {
-            // A consumer can disconnect while the host job continues.
-          }
-        };
-        const report: ReportGateProgress = (phase, logTail = job.progress.logTail) =>
-          publish({ ...job.progress, phase, logTail });
-        report("preparing");
-        const fiber = yield* Effect.suspend(() => run(report)).pipe(
-          Effect.onExit((exit) =>
-            Effect.sync(() => {
-              jobs.delete(workId);
-              publish({
-                ...job.progress,
-                phase: "finished",
-                status: Exit.isSuccess(exit)
-                  ? "completed"
-                  : Exit.hasInterrupts(exit)
-                    ? "cancelled"
-                    : "failed",
-              });
-            }),
-          ),
-          Effect.interruptible,
-          Effect.forkIn(scope, { startImmediately: true }),
-        );
-        job.fiber = fiber;
-        return { awaitResult: Fiber.join(fiber) };
-      }),
-    ).pipe(Effect.withSpan("SilanWorkHostGate.start"));
-
-  const cancel = Effect.fn("SilanWorkHostGate.cancel")(function* (workId: SilanWorkId) {
-    const fiber = jobs.get(workId)?.fiber;
-    if (!fiber) return false;
-    yield* Fiber.interrupt(fiber);
-    return true;
-  });
-
-  return { start, current, cancel };
-}
-
 function gateDiagnostics(report: ReportGateProgress) {
   let phase: GateStage = "preparing";
   let firstFailure: GateStage | undefined;
@@ -540,6 +457,10 @@ export interface GateProfile {
 }
 
 export interface WorkHostGateRunnerDeps {
+  readonly resolveMountRepoRoot?: (
+    owner: SilanOwner,
+    work: SilanWork,
+  ) => Effect.Effect<string, SilanWorkError | SqlError>;
   readonly resolveProfile?: (
     owner: SilanOwner,
     work: SilanWork,
@@ -569,6 +490,7 @@ export interface WorkHostGateRunnerDeps {
   readonly recordWorkGateReceipt: (
     ownerOrAuthorize: WorkOwnerOrAuthorize,
     input: SilanRecordWorkGateReceiptInput,
+    expected?: { readonly attempt: number; readonly baseCommit: string },
   ) => Effect.Effect<
     { readonly work: SilanWork; readonly receipt: SilanWorkGateReceipt },
     SilanAccessDeniedError | SilanWorkError
@@ -612,6 +534,7 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
         readonly report: ReportGateProgress;
         readonly attempt?: number;
         readonly baseCommit?: string;
+        readonly trustedScriptCommit?: string;
       },
     ) {
       const input = yield* decodeRunGateInput(rawInput).pipe(
@@ -671,15 +594,26 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
           "A gate script cannot resolve outside its candidate checkout.",
         );
       }
+      if (
+        options.trustedScriptCommit &&
+        realScriptPath !== deps.path.join(source, input.scriptPath)
+      )
+        return yield* fail("invalidScope", "The configured gate must use its tracked script path.");
       let script = realScriptPath;
       if (isStrictSubpath(deps.path, source, realScriptPath)) {
-        const base = yield* runHostGit(source, ["rev-parse", `${baseCommit}:${relativeScript}`]);
+        const trusted = yield* runHostGit(source, [
+          "rev-parse",
+          `${options.trustedScriptCommit ?? baseCommit}:${relativeScript}`,
+        ]);
         const head = yield* runHostGit(source, [
           "rev-parse",
           `${input.headCommit}:${relativeScript}`,
         ]);
-        if (base !== head)
-          return yield* fail("invalidScope", "The candidate modified its gate script.");
+        if (trusted !== head)
+          return yield* fail(
+            "invalidScope",
+            "The candidate gate script differs from the approved script.",
+          );
         script = (yield* resolveMountedHostScript(
           deps.fs,
           deps.path,
@@ -788,20 +722,25 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
         latest?.delegation.attempt !== row.delegation.attempt ||
         latest.directory !== row.directory ||
         latest.delegation.result?.gitHandoff?.headCommit !== recordedHandoff?.headCommit ||
+        latest.delegation.result?.gitHandoff?.baseCommit !== recordedHandoff?.baseCommit ||
         (yield* hostCandidateDrifted(source, checkout, input.headCommit).pipe(
           Effect.orElseSucceed(() => true),
         ));
       const durationMs = Math.max(0, DateTime.toEpochMillis(yield* DateTime.now) - startedAtMs);
       const result = diagnostics.result(outcome, durationMs, drifted);
-      const recorded = yield* deps.recordWorkGateReceipt(owner, {
-        workId: work.id,
-        headCommit: input.headCommit,
-        kind: input.kind,
-        targetPaths: sanitizedTargetPaths,
-        exitCode: outcome.exitCode,
-        allPassed: result.allPassed,
-        summary: result.diagnostics.slice(0, 2_000),
-      });
+      const recorded = yield* deps.recordWorkGateReceipt(
+        owner,
+        {
+          workId: work.id,
+          headCommit: input.headCommit,
+          kind: input.kind,
+          targetPaths: sanitizedTargetPaths,
+          exitCode: outcome.exitCode,
+          allPassed: result.allPassed,
+          summary: result.diagnostics.slice(0, 2_000),
+        },
+        { attempt: row.delegation.attempt, baseCommit },
+      );
 
       return {
         receipt: recorded.receipt,
@@ -849,20 +788,34 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
       const base = row?.delegation.result?.gitHandoff?.baseCommit;
       if (!row || !base || !COMMIT.test(base)) return yield* fail("gitHandoffUnavailable");
       let profile = yield* deps.resolveProfile?.(owner, work, input.profileId) ?? Effect.undefined;
-      for (const file of ["silan.json", "t3.json"]) {
-        if (profile) break;
-        const raw = yield* runHostGit(row.directory, ["show", `${base}:${file}`]).pipe(
-          Effect.orElseSucceed(() => ""),
-        );
-        const profiles = parseJsonRecord(parseJsonRecord(raw)?.workGateProfiles);
-        const config = parseJsonRecord(
-          Object.hasOwn(profiles ?? {}, input.profileId) ? profiles?.[input.profileId] : undefined,
-        );
-        if (typeof config?.scriptPath === "string" && canonicalWorkPath(config.scriptPath)) {
-          profile = {
-            scriptPath: config.scriptPath,
-            ...(typeof config.packages === "string" ? { packages: config.packages } : {}),
-          };
+      let trustedScriptCommit: string | undefined;
+      if (!profile && deps.resolveMountRepoRoot) {
+        const repoRoot = yield* deps.resolveMountRepoRoot(owner, work);
+        const target = yield* deps.execution
+          .inspectRepoTargetState({ repoRoot })
+          .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
+        trustedScriptCommit = target.targetCommit;
+        for (const file of ["silan.json", "t3.json"]) {
+          const raw = yield* runHostGit(repoRoot, ["show", `${target.targetCommit}:${file}`]).pipe(
+            Effect.orElseSucceed(() => ""),
+          );
+          const profiles = parseJsonRecord(parseJsonRecord(raw)?.workGateProfiles);
+          const config = parseJsonRecord(
+            Object.hasOwn(profiles ?? {}, input.profileId)
+              ? profiles?.[input.profileId]
+              : undefined,
+          );
+          const scriptPath =
+            typeof config?.scriptPath === "string"
+              ? canonicalWorkPath(config.scriptPath)
+              : undefined;
+          if (scriptPath) {
+            profile = {
+              scriptPath,
+              ...(typeof config?.packages === "string" ? { packages: config.packages } : {}),
+            };
+            break;
+          }
         }
       }
       if (!profile) return yield* fail("invalidInputs", "Unknown gate profile.");
@@ -884,6 +837,7 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
               report,
               attempt: row.delegation.attempt,
               baseCommit: base,
+              ...(trustedScriptCommit === undefined ? {} : { trustedScriptCommit }),
               ...(packages ? { packages } : {}),
             },
           ),

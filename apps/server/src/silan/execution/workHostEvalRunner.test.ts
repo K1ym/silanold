@@ -22,7 +22,8 @@ import {
   type EvalProfile,
   type WorkEvalReceipt,
 } from "./workHostEvalRunner.ts";
-import { runHostGit, type WorkHostGateProgress } from "./workHostGateRunner.ts";
+import { runHostGit } from "./workHostGateRunner.ts";
+import type { WorkHostGateProgress } from "./workValidationJob.ts";
 
 const owner = {
   environmentId: EnvironmentId.make("eval-env"),

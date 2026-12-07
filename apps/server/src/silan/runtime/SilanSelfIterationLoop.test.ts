@@ -624,7 +624,6 @@ it.live(
         const firstStart = yield* approve(first);
         expect(firstStart.startStatus).toBe("started");
         assert.ok(firstStart.work.delegation?.runId);
-        assert.equal(firstStart.work.resource.kind, "projectWorktree");
         assert.ok(firstStart.work.resource.kind === "projectWorktree");
         const firstDir = firstStart.work.resource.directory;
         const firstThread = firstStart.work.delegation.threadId;
@@ -781,6 +780,7 @@ it.live(
         assert.ok(secondStart.work.delegation?.runId);
         const secondThread = secondStart.work.delegation.threadId;
         const secondDir = secondStart.work.resource.directory;
+        yield* executeGit(secondDir, "merge", "--ff-only", fixedHead);
         const secondHead = yield* commitFile(secondDir, "secondary.txt", "finished secondary\n");
         const secondWork = { workId: second.id };
 
@@ -830,7 +830,7 @@ it.live(
         });
         const newHead = rebased.body.headCommit;
         assert.ok(typeof newHead === "string");
-        expect(newHead).not.toBe(secondHead);
+        expect(newHead).toBe(secondHead);
         const afterRebase = yield* coordinator.call(rebased.following, "checkWork", secondWork);
         expect(afterRebase.body).toMatchObject({
           works: [
@@ -841,7 +841,10 @@ it.live(
                 targetHeadCommit: fixedHead,
                 behindTarget: false,
               },
-              gate: { stale: true, receipt: { headCommit: secondHead, allPassed: true } },
+              gate: {
+                stale: true,
+                receipt: { baseCommit: base, headCommit: secondHead, allPassed: true },
+              },
             },
           ],
         });

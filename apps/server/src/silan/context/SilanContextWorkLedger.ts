@@ -1,4 +1,5 @@
 import type { SilanSpaceId } from "@t3tools/contracts/silan/domain";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -6,6 +7,7 @@ import type { SilanRunScope } from "../foundation/SilanRunStore.ts";
 
 interface WorkLedgerRow {
   readonly workId: string;
+  readonly conversationId: string;
   readonly title: string;
   readonly status: string;
   readonly attempt: number | null;
@@ -39,6 +41,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
   scope: SilanRunScope,
   spaceId: SilanSpaceId | undefined,
 ): Effect.fn.Return<SilanWorkLedger | undefined> {
+  const now = yield* Clock.currentTimeMillis;
   const rows = yield* sql<
     WorkLedgerRow & {
       readonly active: number;
@@ -48,7 +51,10 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
   >`
     WITH candidates AS (
       SELECT w.id AS workId, substr(coalesce(json_extract(w.work_json, '$.title'), w.id), 1, 128) AS title,
-        w.status, d.attempt, d.status AS attemptStatus,
+        w.conversation_id AS conversationId,
+        CASE WHEN w.status IN ('proposed', 'approved') AND w.expires_at_ms <= ${now}
+          THEN 'expired' ELSE w.status END AS status,
+        d.attempt, d.status AS attemptStatus,
         COALESCE(json_extract(w.work_json, '$.mountId'), json_extract(w.work_json, '$.resource.mountId')) AS mountId,
         COALESCE(json_extract(d.delegation_json, '$.result.gitHandoff.branch'),
           json_extract(w.work_json, '$.resource.branch')) AS branch,
@@ -84,28 +90,46 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
       SELECT latestReceipts.*,
         CASE
           WHEN json_extract(jobs, '$.gate.headCommit') = headCommit
+            AND COALESCE(json_extract(jobs, '$.gate.baseCommit'), baseCommit) IS baseCommit
             AND json_extract(jobs, '$.gate.progress.status') IN ('running', 'failed', 'cancelled')
             THEN json_extract(jobs, '$.gate.progress.status')
-          WHEN gate IS NULL THEN 'pending'
+          WHEN gate IS NULL THEN CASE WHEN attempt > 1 AND EXISTS (
+            SELECT 1 FROM silan_work_delegations older WHERE older.work_id = latestReceipts.workId
+              AND older.attempt < latestReceipts.attempt
+              AND json_type(older.delegation_json, '$.result.verification.gateReceipts[#-1]') = 'object'
+          ) THEN 'stale' ELSE 'pending' END
           WHEN json_extract(gate, '$.headCommit') IS NOT headCommit THEN 'stale'
+          WHEN COALESCE(json_extract(gate, '$.baseCommit'), baseCommit) IS NOT baseCommit THEN 'stale'
           WHEN json_extract(gate, '$.allPassed') = 1 THEN 'passed'
           ELSE 'failed'
         END AS gateStatus,
         CASE
           WHEN json_extract(jobs, '$.eval.headCommit') = headCommit
+            AND COALESCE(json_extract(jobs, '$.eval.baseCommit'), baseCommit) IS baseCommit
             AND json_extract(jobs, '$.eval.progress.status') IN ('running', 'failed', 'cancelled')
             THEN json_extract(jobs, '$.eval.progress.status')
-          WHEN eval IS NULL THEN 'pending'
+          WHEN eval IS NULL THEN CASE WHEN attempt > 1 AND EXISTS (
+            SELECT 1 FROM silan_work_delegations older WHERE older.work_id = latestReceipts.workId
+              AND older.attempt < latestReceipts.attempt
+              AND json_type(older.delegation_json, '$.result.verification.evalReceipts[#-1]') = 'object'
+          ) THEN 'stale' ELSE 'pending' END
           WHEN json_extract(eval, '$.headCommit') IS NOT headCommit THEN 'stale'
+          WHEN COALESCE(json_extract(eval, '$.baseCommit'), baseCommit) IS NOT baseCommit THEN 'stale'
           WHEN json_extract(eval, '$.allPassed') = 1 THEN 'passed'
           ELSE 'failed'
         END AS evalStatus,
         CASE
           WHEN json_extract(jobs, '$.blindReview.headCommit') = headCommit
+            AND COALESCE(json_extract(jobs, '$.blindReview.baseCommit'), baseCommit) IS baseCommit
             AND json_extract(jobs, '$.blindReview.progress.status') IN ('running', 'failed', 'cancelled')
             THEN json_extract(jobs, '$.blindReview.progress.status')
-          WHEN review IS NULL THEN 'pending'
+          WHEN review IS NULL THEN CASE WHEN attempt > 1 AND EXISTS (
+            SELECT 1 FROM silan_work_delegations older WHERE older.work_id = latestReceipts.workId
+              AND older.attempt < latestReceipts.attempt
+              AND json_type(older.delegation_json, '$.result.verification.blindReviewReceipts[#-1]') = 'object'
+          ) THEN 'stale' ELSE 'pending' END
           WHEN json_extract(review, '$.headCommit') IS NOT headCommit THEN 'stale'
+          WHEN COALESCE(json_extract(review, '$.baseCommit'), baseCommit) IS NOT baseCommit THEN 'stale'
           WHEN json_extract(review, '$.ownerDecision') IS NOT NULL THEN 'owner_decided'
           ELSE json_extract(review, '$.verdict')
         END AS blindReviewStatus,
@@ -122,9 +146,9 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
       SELECT *,
         CASE
           WHEN mergeStatus = 'merged' THEN 3
-          WHEN status = 'revoked' THEN 4
+          WHEN status IN ('revoked', 'expired') OR resultStatus IN ('userAccepted', 'userRejected') THEN 4
           WHEN status = 'proposed' OR attemptStatus IN ('clarification', 'needsVerification', 'failed', 'cancelled')
-            OR resultStatus IN ('verificationFailed', 'boundaryViolation', 'userRejected') THEN 0
+            OR resultStatus IN ('verificationFailed', 'boundaryViolation') THEN 0
           WHEN status = 'approved' OR mergeStatus IN ('pending', 'proposed', 'stale') OR resultStatus = 'awaitingVerification' THEN 1
           ELSE 4
         END AS priority
@@ -134,6 +158,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
       count(*) FILTER (WHERE priority = 3) OVER () AS merged,
       count(*) FILTER (WHERE priority = 4) OVER () AS closed
     FROM prioritized
+    WHERE conversationId = ${scope.conversationId} OR priority < 3
     ORDER BY priority, (attempt IS NULL), workId
     LIMIT ${MAX_PROJECTED_ITEMS}
   `.pipe(Effect.orDie);
@@ -143,6 +168,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
   const entries = rows.map(
     ({
       workId,
+      conversationId,
       title,
       status,
       attempt,
@@ -157,6 +183,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
       mergeStatus,
     }) => ({
       workId,
+      conversationId,
       title,
       status,
       attempt,

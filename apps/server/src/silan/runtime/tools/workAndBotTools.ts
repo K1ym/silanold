@@ -649,8 +649,8 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
       const error = detail.failure;
       return respond({ error: error._tag === "SilanWorkError" ? error.reason : error._tag });
     }
-    const detailed = views[0];
-    const works = detail && detailed ? [{ ...detailed, ...detail.success }] : views;
+    const checked = detail?.success;
+    const works = checked ? [{ ...workToolView(checked.work), ...checked.fields }] : views;
     const availableExecutors =
       call.toolName === "checkWork" &&
       actions.listAvailableExecutors &&

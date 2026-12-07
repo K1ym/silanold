@@ -186,6 +186,66 @@ export function canonicalWorkPath(path: string) {
 
 const verificationMaxBytes = 256 * 1024;
 
+export const readBoundedWorkFile = Effect.fn("SilanWorkFiles.readBounded")(function* (
+  root: string,
+  path: string,
+  maxBytes: number,
+  expectedSize?: number,
+) {
+  return yield* Effect.tryPromise({
+    try: async (signal) => {
+      const candidate = NodePath.join(root, path);
+      if ((await NodeFSP.realpath(candidate)) !== candidate) return;
+      const before = await NodeFSP.lstat(candidate);
+      if (
+        !before.isFile() ||
+        before.nlink !== 1 ||
+        before.size > maxBytes ||
+        (expectedSize !== undefined && before.size !== expectedSize)
+      )
+        return;
+      const handle = await NodeFSP.open(
+        candidate,
+        NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK,
+      );
+      try {
+        const stat = await handle.stat();
+        if (
+          !stat.isFile() ||
+          stat.dev !== before.dev ||
+          stat.ino !== before.ino ||
+          stat.nlink !== 1 ||
+          stat.size !== before.size
+        )
+          return;
+        const content = Buffer.alloc(stat.size + 1);
+        let offset = 0;
+        while (offset < content.length) {
+          signal.throwIfAborted();
+          const { bytesRead } = await handle.read(content, offset, content.length - offset, offset);
+          if (bytesRead === 0) break;
+          offset += bytesRead;
+        }
+        if (offset !== stat.size || (await NodeFSP.realpath(candidate)) !== candidate) return;
+        const after = await NodeFSP.lstat(candidate);
+        if (
+          after.dev !== stat.dev ||
+          after.ino !== stat.ino ||
+          after.nlink !== 1 ||
+          after.size !== stat.size ||
+          after.mtimeMs !== stat.mtimeMs ||
+          after.ctimeMs !== stat.ctimeMs
+        )
+          return;
+        return content.subarray(0, offset);
+      } finally {
+        await handle.close();
+      }
+    },
+    catch: () => new SilanWorkError({ reason: "resultChanged" }),
+  });
+});
+
 export const readRecordedWorkFile = Effect.fn("SilanWorkFiles.readRecordedWorkFile")(function* (
   root: string,
   files: SilanWorkResult["files"],
@@ -198,55 +258,8 @@ export const readRecordedWorkFile = Effect.fn("SilanWorkFiles.readRecordedWorkFi
   if (recorded.sizeBytes > verificationMaxBytes)
     return yield* new SilanWorkError({ reason: "fileTooLarge" });
 
-  const bytes = yield* Effect.tryPromise({
-    try: async (signal) => {
-      const candidate = NodePath.join(root, path);
-      if ((await NodeFSP.realpath(candidate)) !== candidate) return;
-      const before = await NodeFSP.lstat(candidate);
-      if (!before.isFile() || before.nlink !== 1 || before.size !== recorded.sizeBytes) return;
-      const handle = await NodeFSP.open(
-        candidate,
-        NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK,
-      );
-      try {
-        const stat = await handle.stat();
-        if (
-          !stat.isFile() ||
-          stat.dev !== before.dev ||
-          stat.ino !== before.ino ||
-          stat.nlink !== 1 ||
-          stat.size !== recorded.sizeBytes
-        )
-          return;
-        const content = Buffer.alloc(recorded.sizeBytes + 1);
-        let offset = 0;
-        while (offset < content.length) {
-          signal.throwIfAborted();
-          const { bytesRead } = await handle.read(content, offset, content.length - offset, offset);
-          if (bytesRead === 0) break;
-          offset += bytesRead;
-        }
-        if (offset !== recorded.sizeBytes || (await NodeFSP.realpath(candidate)) !== candidate)
-          return;
-        const after = await NodeFSP.lstat(candidate);
-        if (
-          after.dev !== stat.dev ||
-          after.ino !== stat.ino ||
-          after.nlink !== 1 ||
-          after.size !== stat.size ||
-          after.mtimeMs !== stat.mtimeMs ||
-          after.ctimeMs !== stat.ctimeMs
-        )
-          return;
-        const bytes = content.subarray(0, offset);
-        if (NodeCrypto.createHash("sha256").update(bytes).digest("hex") === recorded.sha256)
-          return bytes;
-      } finally {
-        await handle.close();
-      }
-    },
-    catch: () => new SilanWorkError({ reason: "resultChanged" }),
-  });
-  if (!bytes) return yield* new SilanWorkError({ reason: "resultChanged" });
+  const bytes = yield* readBoundedWorkFile(root, path, verificationMaxBytes, recorded.sizeBytes);
+  if (!bytes || NodeCrypto.createHash("sha256").update(bytes).digest("hex") !== recorded.sha256)
+    return yield* new SilanWorkError({ reason: "resultChanged" });
   return { recorded, bytes };
 });

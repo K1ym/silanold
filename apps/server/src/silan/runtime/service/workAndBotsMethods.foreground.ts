@@ -11,6 +11,7 @@ import {
   type SilanWork,
   type SilanWorkId,
 } from "@t3tools/contracts/silan/work";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -46,6 +47,8 @@ export function makeForegroundWorkMethods(
     authorizeNoteRun,
     delegation,
     credentials,
+    digest,
+    encoder,
     execution,
     spaces,
     publishLiveEvent,
@@ -115,10 +118,10 @@ export function makeForegroundWorkMethods(
     run: NoteRun,
     workId: SilanWorkId,
   ) {
-    if (!delegation) return {};
+    if (!delegation) return undefined;
     const { owner, work } = yield* load(job, run, workId);
     const attempt = work.delegation;
-    if (!attempt) return {};
+    if (!attempt) return { work, fields: {} };
     const git = attempt.result?.gitHandoff;
     const verification = attempt.result?.verification;
     const currentGate = verification?.gateReceipts?.at(-1);
@@ -154,7 +157,12 @@ export function makeForegroundWorkMethods(
       { concurrency: 2 },
     );
     const gate = currentGate
-      ? { receipt: currentGate, stale: currentGate.headCommit !== git?.headCommit }
+      ? {
+          receipt: currentGate,
+          stale:
+            currentGate.headCommit !== git?.headCommit ||
+            (currentGate.baseCommit !== undefined && currentGate.baseCommit !== git?.baseCommit),
+        }
       : prior
           .flatMap(({ result }) => result.verification?.gateReceipts?.slice(-1) ?? [])
           .map((receipt) => ({ receipt, stale: true }))[0];
@@ -169,7 +177,7 @@ export function makeForegroundWorkMethods(
     const staleProposal = prior.flatMap(({ result }) =>
       result.mergeProposed ? [result.mergeProposed] : [],
     )[0];
-    return {
+    const fields = {
       activeActivity: attempt.progress?.activeActivity ?? null,
       gitHandoff: git
         ? {
@@ -191,6 +199,7 @@ export function makeForegroundWorkMethods(
         ? {
             receipt: {
               attempt: evaluation.attempt,
+              baseCommit: evaluation.baseCommit,
               headCommit: evaluation.headCommit,
               profileId: evaluation.profileId,
               allPassed: evaluation.allPassed,
@@ -200,13 +209,16 @@ export function makeForegroundWorkMethods(
               summary: evaluation.summary.slice(0, 2_000),
             },
             stale:
-              evaluation.attempt !== attempt.attempt || evaluation.headCommit !== git?.headCommit,
+              evaluation.attempt !== attempt.attempt ||
+              evaluation.headCommit !== git?.headCommit ||
+              evaluation.baseCommit !== git?.baseCommit,
           }
         : null,
       blindReview: review
         ? {
             receipt: {
               attempt: review.attempt,
+              baseCommit: review.baseCommit,
               headCommit: review.headCommit,
               reviewId: review.reviewId,
               verdict: review.verdict,
@@ -215,7 +227,10 @@ export function makeForegroundWorkMethods(
               ownerDecisionOptions: review.ownerDecisionOptions,
               ownerDecision: review.ownerDecision,
             },
-            stale: review.attempt !== attempt.attempt || review.headCommit !== git?.headCommit,
+            stale:
+              review.attempt !== attempt.attempt ||
+              review.headCommit !== git?.headCommit ||
+              review.baseCommit !== git?.baseCommit,
           }
         : null,
       merge: mergeReceipt
@@ -236,12 +251,13 @@ export function makeForegroundWorkMethods(
             ? { status: "awaitingClientConfirmation", receipt: staleProposal, stale: true }
             : null,
     };
+    return { work, fields };
   });
 
   const readDiff = Effect.fn("SilanService.readRunWorkDiff")(function* (
     job: SilanJob,
     run: NoteRun,
-    { attempt: expectedAttempt, ...input }: RunDiffInput,
+    { attempt: expectedAttempt, cursor, ...input }: RunDiffInput,
   ) {
     const { delegation, authorize, owner, work, attempt, git } = yield* candidate(
       job,
@@ -250,13 +266,26 @@ export function makeForegroundWorkMethods(
     );
     if (expectedAttempt !== undefined && expectedAttempt !== attempt.attempt)
       return yield* new SilanWorkError({ reason: "invalidResultState" });
-    const page = yield* delegation.readWorkDiff(authorize, {
+    const prefix = input.pathPrefix === undefined ? undefined : canonicalWorkPath(input.pathPrefix);
+    const identity = encoder.encode(
+      [work.id, attempt.attempt, git.baseCommit, git.headCommit, prefix ?? ""].join("\0"),
+    );
+    const key = (yield* digest.digestHex(Digest.sha256, identity)).slice(0, 32);
+    const cursorParts = cursor?.split(":") ?? [];
+    if (cursorParts.length === 2 && cursorParts[0] !== key)
+      return yield* new SilanWorkError({ reason: "headCommitMismatch" });
+    const offset = cursorParts.at(-1);
+    const diff = yield* delegation.readWorkDiff(authorize, {
       ...input,
+      ...(offset === undefined ? {} : { cursor: offset }),
       baseCommit: git.baseCommit,
       headCommit: git.headCommit,
     });
+    const page = {
+      ...diff,
+      nextCursor: diff.nextCursor === null ? null : `${key}:${diff.nextCursor}`,
+    };
     if (page.byteOffset !== 0) return { ...page, attempt: attempt.attempt };
-    const prefix = input.pathPrefix === undefined ? undefined : canonicalWorkPath(input.pathPrefix);
     const matches = (path: string) =>
       prefix === undefined || path === prefix || path.startsWith(prefix + "/");
     const ids = work.credentialBindings?.map(({ credentialId }) => credentialId) ?? [];
@@ -379,7 +408,7 @@ export function makeForegroundWorkMethods(
     const result = yield* delegation.rebaseWork(authorize, input);
     if (result.status === "rebased") yield* publishMutation(owner, result.work);
     return result;
-  });
+  }, Effect.uninterruptible);
 
   const proposeMerge = Effect.fn("SilanService.proposeRunWorkMerge")(function* (
     job: SilanJob,
@@ -390,7 +419,7 @@ export function makeForegroundWorkMethods(
     const result = yield* delegation.proposeWorkMerge(authorize, { workId, expectedHeadCommit });
     yield* publishMutation(owner, result.work);
     return result;
-  });
+  }, Effect.uninterruptible);
 
   return { details, readDiff, steer, rework, gate, runEval, review, rebase, proposeMerge };
 }

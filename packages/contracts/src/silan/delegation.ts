@@ -153,6 +153,9 @@ export type SilanWorkProgress = typeof SilanWorkProgress.Type;
 
 export const SilanWorkValidationProgress = Schema.Struct({
   workId: SilanWorkId,
+  attempt: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  baseCommit: Schema.optionalKey(Schema.String),
+  headCommit: Schema.optionalKey(Schema.String),
   phase: Schema.Literals([
     "preparing",
     "uploading",

@@ -6773,7 +6773,21 @@ it.effect("launches an approved Work when a running Work releases the configured
         instanceId: request.instanceId,
         model: request.model,
       };
+      const ready = yield* Deferred.make<void>();
+      const changes = yield* Queue.unbounded<number>();
+      yield* service.subscribe(owner, { includeWork: true }).pipe(
+        Stream.runForEach((event) =>
+          event.type === "snapshot"
+            ? Deferred.succeed(ready, undefined)
+            : event.type === "workChanged" && event.conversationId === request.conversationId
+              ? Queue.offer(changes, event.sequence)
+              : Effect.void,
+        ),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(ready);
       const queued = yield* service.approveWork(owner, approve);
+      const queuedSequence = yield* Queue.take(changes);
       expect(queued.startStatus).toBe("queued_to_start");
       expect(queued.work.approval?.autoStart?.status).toBe("queued_to_start");
       expect(harness.launches).toHaveLength(1);
@@ -6781,6 +6795,9 @@ it.effect("launches an approved Work when a running Work releases the configured
       expect((yield* Queue.take(harness.changes)).delegation?.status).toBe("executed");
       yield* runtime.drain("foreground");
       expect(harness.launches).toHaveLength(2);
+      expect(yield* Queue.take(changes)).toBeGreaterThan(queuedSequence);
+      const { works } = yield* service.listWork(owner, { conversationId: request.conversationId });
+      expect(works.find(({ id }) => id === result.work.id)?.delegation?.runId).toBeDefined();
       expect((yield* service.approveWork(owner, approve)).work.delegation?.runId).toBeDefined();
     }).pipe(
       Effect.provide(

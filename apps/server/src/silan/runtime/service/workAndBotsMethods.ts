@@ -250,7 +250,7 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
       yield* publishWorkMutationEvent(owner, result.work);
     }
     return result;
-  });
+  }, Effect.uninterruptible);
   const mergeWorkFastForward = Effect.fn("SilanService.mergeWorkFastForward")(function* (
     caller: SilanStore.SilanCaller,
     input: SilanMergeWorkFastForwardInput,
@@ -260,7 +260,7 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     const result = yield* delegation.mergeWorkFastForward(owner, input);
     yield* publishWorkMutationEvent(owner, result.work);
     return result;
-  });
+  }, Effect.uninterruptible);
   const runWorkGate = Effect.fn("SilanService.runWorkGate")(function* (
     caller: SilanStore.SilanCaller,
     input: SilanRunWorkGateRequest,

@@ -807,6 +807,8 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
           assert.strictEqual(proposedPublic.result.work.mountId, mountPublic.id);
           assert.strictEqual(proposedHq.result.work.mountId, mountHq.id);
 
+          yield* fs.writeFileString(path.join(hqRepoDir, "HANDOFF.md"), "# Updated\n");
+
           // Approve both Works -> each gets a named branch worktree and exact 40-char baseCommit.
           const approvedPublic = yield* policy.decide(
             Effect.succeed(owner),
@@ -1125,6 +1127,26 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             summary: "[gate] ALL PASSED",
           });
 
+          const obsoleteGate = yield* delegation
+            .recordWorkGateReceipt(
+              owner,
+              {
+                workId: publicWork.id,
+                headCommit: oldHeadCommit,
+                kind: "gate-explicit",
+                targetPaths: [],
+                exitCode: 1,
+                allPassed: false,
+                summary: "Earlier attempt finished late.",
+              },
+              { attempt: 1, baseCommit: publicBaseSha },
+            )
+            .pipe(Effect.result);
+          expect(obsoleteGate).toMatchObject({
+            _tag: "Failure",
+            failure: { reason: "headCommitMismatch" },
+          });
+
           const evalScript = path.join(hqRepoDir, "eval-fixture.sh");
           yield* fs.writeFileString(
             evalScript,
@@ -1150,11 +1172,18 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
               },
             ],
           };
-          yield* delegation.startWorkBlindReview(owner, reviewInput, (event) =>
-            event.type === "workChanged" && event.validation?.phase === "finished"
-              ? Deferred.succeed(review, undefined).pipe(Effect.asVoid)
-              : Effect.void,
-          );
+          yield* delegation.startWorkBlindReview(owner, reviewInput, (event) => {
+            if (event.type !== "workChanged" || event.validation?.phase !== "finished")
+              return Effect.void;
+            return Effect.sync(() => {
+              expect(event.validation).toMatchObject({
+                kind: "blindReview",
+                attempt: 2,
+                baseCommit: publicBaseSha,
+                headCommit: oldHeadCommit,
+              });
+            }).pipe(Effect.andThen(Deferred.succeed(review, undefined)), Effect.asVoid);
+          });
           yield* delegation
             .runWorkEval(
               owner,
@@ -1192,7 +1221,12 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             workId: publicWork.id,
             kind: "eval",
           });
-          expect(validated.progress?.status).toBe("completed");
+          expect(validated.progress).toMatchObject({
+            status: "completed",
+            attempt: 2,
+            baseCommit: publicBaseSha,
+            headCommit: oldHeadCommit,
+          });
           expect(validated.work.delegation?.result?.verification).toMatchObject({
             gateReceipts: [{ headCommit: oldHeadCommit, allPassed: true }],
             evalReceipts: [{ headCommit: oldHeadCommit, allPassed: true }],

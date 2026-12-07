@@ -1,3 +1,4 @@
+import type { makeWorkAttemptStore } from "./delegation/workAttemptStore.ts";
 import { publishWorkLifecycle } from "./policy/workLifecycle.ts";
 import type * as Path from "effect/Path";
 import type { ThreadId } from "@t3tools/contracts";
@@ -55,6 +56,7 @@ const decodeMergeInput = Schema.decodeEffect(SilanMergeWorkFastForwardInput, {
 
 type Authorize = Effect.Effect<SilanOwner, SilanAccessDeniedError>;
 type WorkOwnerOrAuthorize = SilanOwner | Authorize;
+type GateReceiptCandidate = { readonly attempt: number; readonly baseCommit: string };
 
 const resolveOwner = (
   ownerOrAuthorize: WorkOwnerOrAuthorize,
@@ -68,10 +70,12 @@ const failed = () => Effect.fail(fail("failed"));
 
 function hasPassingGateReceipt(
   result: Pick<SilanWorkResult, "verification"> | undefined,
-  headCommit: string,
+  { baseCommit, headCommit }: Pick<SilanWorkGitHandoff, "baseCommit" | "headCommit">,
 ): boolean {
   const receipt = result?.verification?.gateReceipts?.findLast(
-    (item) => item.headCommit === headCommit,
+    (item) =>
+      item.headCommit === headCommit &&
+      (item.baseCommit === undefined || item.baseCommit === baseCommit),
   );
   return receipt?.allPassed === true && receipt.exitCode === 0;
 }
@@ -124,15 +128,7 @@ interface WorkGitHandoffDeps {
   readonly spaces: SilanSpaces["Service"] | undefined;
   readonly lock: KeyedLock.KeyedLock<SilanWorkId>;
   readonly targetLock: KeyedLock.KeyedLock<string>;
-  readonly latest: (workId: SilanWorkId) => Effect.Effect<
-    | {
-        readonly directory: string;
-        readonly providerSequence: number;
-        readonly delegation: SilanWorkDelegation;
-      }
-    | undefined,
-    SqlError
-  >;
+  readonly latest: ReturnType<typeof makeWorkAttemptStore>["latest"];
   readonly save: (
     workId: SilanWorkId,
     delegation: SilanWorkDelegation,
@@ -265,7 +261,9 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
       return {
         ...page,
         targetHeadCommit: target.targetCommit,
-        behindTarget: baseCommit !== target.targetCommit,
+        behindTarget:
+          baseCommit !== target.targetCommit &&
+          row?.delegation.result?.mergeReceipt?.mergedCommit !== target.targetCommit,
       };
     },
     (effect, _owner, input) =>
@@ -273,7 +271,11 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
   );
 
   const recordWorkGateReceipt = Effect.fn("SilanDelegationService.recordWorkGateReceipt")(
-    function* (ownerOrAuthorize: WorkOwnerOrAuthorize, rawInput: SilanRecordWorkGateReceiptInput) {
+    function* (
+      ownerOrAuthorize: WorkOwnerOrAuthorize,
+      rawInput: SilanRecordWorkGateReceiptInput,
+      expected?: GateReceiptCandidate,
+    ) {
       const owner = yield* resolveOwner(ownerOrAuthorize);
       const input = yield* decodeGateReceiptInput(rawInput).pipe(
         Effect.mapError(() => fail("invalidInputs")),
@@ -286,10 +288,26 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
           }
           const row = yield* deps.latest(work.id);
           const result = row?.delegation.result;
-          if (!row || !result) return yield* fail("invalidResultState");
+          if (
+            !row ||
+            !result ||
+            row.pendingMerge ||
+            result.mergeReceipt ||
+            work.status === "revoked"
+          )
+            return yield* fail("invalidResultState");
+          const handoff = result.gitHandoff;
+          const baseCommit = handoff?.baseCommit ?? work.resource.baseCommit;
+          if (
+            (handoff && handoff.headCommit !== input.headCommit) ||
+            (expected &&
+              (row.delegation.attempt !== expected.attempt || baseCommit !== expected.baseCommit))
+          )
+            return yield* fail("headCommitMismatch");
           const at = DateTime.formatIso(yield* DateTime.now);
           const receipt: SilanWorkGateReceipt = {
             headCommit: input.headCommit,
+            ...(FULL_SHA_RE.test(baseCommit) ? { baseCommit } : {}),
             kind: input.kind,
             targetPaths: [...input.targetPaths],
             exitCode: input.exitCode,
@@ -319,7 +337,7 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
         }),
       );
     },
-    (effect, _owner, input) =>
+    (effect, _owner, input, _expected?: GateReceiptCandidate) =>
       deps.lock.withLock(input.workId, effect.pipe(Effect.catchTags({ SqlError: failed }))),
   );
 
@@ -390,10 +408,23 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
 
       const persisted = yield* deps.sql.withTransaction(
         Effect.gen(function* () {
+          const verification = result.verification;
+          const gateReceipts = verification?.gateReceipts;
           const nextDelegation: SilanWorkDelegation = {
             ...row.delegation,
             result: {
               ...result,
+              ...(verification && gateReceipts && FULL_SHA_RE.test(liveBefore.baseCommit)
+                ? {
+                    verification: {
+                      ...verification,
+                      gateReceipts: gateReceipts.map((receipt) => ({
+                        ...receipt,
+                        baseCommit: receipt.baseCommit ?? liveBefore.baseCommit,
+                      })),
+                    },
+                  }
+                : {}),
               files: listing.files,
               filesTruncated:
                 listing.filesTruncated || freshHandoff.collectionStatus === "truncated",
@@ -584,7 +615,7 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
             if (repoState.dirtyWorktree) return yield* fail("dirtyWorktree");
             if (repoState.targetCommit !== operation.expectedBaseCommit)
               return yield* fail("needsRebase");
-            if (!hasPassingGateReceipt(result, input.expectedHeadCommit))
+            if (!hasPassingGateReceipt(result, liveHandoff))
               return yield* fail("gateReceiptRequired");
 
             highRiskPaths = [
@@ -758,6 +789,7 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
   );
 
   return {
+    resolveMountRepoRoot,
     readWorkDiff,
     recordWorkGateReceipt,
     rebaseWork,

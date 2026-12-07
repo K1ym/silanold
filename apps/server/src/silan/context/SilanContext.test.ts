@@ -100,6 +100,7 @@ it("keeps a stable prefix, compacts at 75% toward 50%, and protects the current 
     { role: "tool", toolCallId: "a", content: "material result" },
   ] as const;
   const work = {
+    conversationId: "fixture-conversation",
     workId: "work-live",
     title: "Repair in progress",
     status: "approved",

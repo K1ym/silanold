@@ -160,6 +160,7 @@ const make = Effect.gen(function* () {
     latest,
     loadRedactionSecrets,
     recordWorkGateReceipt: gitHandoffOps.recordWorkGateReceipt,
+    resolveMountRepoRoot: gitHandoffOps.resolveMountRepoRoot,
   });
 
   const autoStartGate = yield* Semaphore.make(1);
@@ -181,6 +182,7 @@ const make = Effect.gen(function* () {
     resolveSession: store.resolveRunOwner,
   });
   const { withLifecycle, notifyCoordinatorEvents } = coordinator;
+  let drainRequested = false;
   const notifyAfterCommit =
     (notify: Notify): Notify =>
     (work, sequence) =>
@@ -201,11 +203,21 @@ const make = Effect.gen(function* () {
       withLifecycle(autoStart.approve(authorize, input, notifyAfterCommit(notify), notifyBot)).pipe(
         Effect.ensuring(notifyCoordinatorEvents),
       ),
-    drainQueuedWork: (...[notify, notifyBot]: Parameters<typeof autoStart.drain>) =>
-      withLifecycle(autoStart.drain(notifyAfterCommit(notify), notifyBot)).pipe(
-        autoStartGate.withPermitsIfAvailable(1),
-        Effect.asVoid,
-      ),
+    drainQueuedWork: Effect.fn("SilanDelegationService.drainQueuedWork")(function* (
+      ...[notify, notifyBot]: Parameters<typeof autoStart.drain>
+    ) {
+      drainRequested = true;
+      const drained = yield* autoStartGate.withPermitsIfAvailable(1)(
+        Effect.gen(function* () {
+          while (drainRequested) {
+            drainRequested = false;
+            yield* withLifecycle(autoStart.drain(notifyAfterCommit(notify), notifyBot));
+          }
+        }),
+      );
+      // A concurrent wake can arrive as the drain releases its permit.
+      if (Option.isSome(drained) && drainRequested) yield* notifyCoordinatorEvents;
+    }),
     startWorkGate: validation.startGate,
     runWorkEval: validation.startEval,
     startWorkBlindReview: validation.startReview,

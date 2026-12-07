@@ -22,13 +22,11 @@ import {
   hostCandidateDrifted,
   hostLineRedactor,
   hostScriptEnv,
-  makeWorkHostGateJobManager,
   parseJsonRecord,
   resolveMountedHostScript,
   spawnHostGateProcess,
-  type WorkHostGateJobManager,
-  type WorkHostGateProgress,
 } from "./workHostGateRunner.ts";
+import { makeWorkHostGateJobManager, type WorkHostGateProgress } from "./workValidationJob.ts";
 
 interface EvalCandidate {
   readonly workId: SilanWorkId;
@@ -284,7 +282,7 @@ export function makeWorkHostEvalRunner(deps: {
   >;
   readonly tempRoot?: string;
 }) {
-  const jobs: WorkHostGateJobManager = makeWorkHostGateJobManager();
+  const jobs = makeWorkHostGateJobManager();
   const run = Effect.fn("SilanWorkHostEval.run")(function* (
     owner: SilanOwner,
     candidate: EvalCandidate,

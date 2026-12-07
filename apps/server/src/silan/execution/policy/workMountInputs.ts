@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 
 import type { SilanSpaces } from "../../foundation/SilanSpaces.ts";
 import type { SilanOwner } from "../../foundation/SilanStore.ts";
-import { canonicalWorkPath } from "../SilanWorkFiles.ts";
+import { canonicalWorkPath, readBoundedWorkFile } from "../SilanWorkFiles.ts";
 import { fail } from "./workPolicyModel.ts";
 
 const mountSpec = Schema.Struct({
@@ -70,16 +70,10 @@ export function makeReadWorkMountSpec(deps: {
         return yield* fail("invalidInputs");
       }
       const root = yield* fs.realPath(resolved.mount.workspaceRoot);
-      const file = path.join(root, relativePath);
-      const info = yield* fs.lstat(file);
-      if (
-        info.type !== "File" ||
-        info.size > BigInt(SILAN_MATERIAL_MAX_BYTES) ||
-        (yield* fs.realPath(file)) !== file
-      )
-        return yield* fail("invalidInputs");
-      const bytes = yield* fs.readFile(file);
-      if (bytes.length > SILAN_MATERIAL_MAX_BYTES) return yield* fail("invalidInputs");
+      const bytes = yield* readBoundedWorkFile(root, relativePath, SILAN_MATERIAL_MAX_BYTES).pipe(
+        Effect.mapError(() => fail("invalidInputs")),
+      );
+      if (!bytes) return yield* fail("invalidInputs");
       const text = yield* Effect.try({
         try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
         catch: () => fail("invalidInputs"),

@@ -45,18 +45,13 @@ import { fail, failed, type Notify } from "./delegation/workAttemptModel.ts";
 import type { makeWorkAttemptStore } from "./delegation/workAttemptStore.ts";
 import type { makeWorkStart } from "./delegation/workStart.ts";
 import type { makeWorkCoordinatorEvents } from "./policy/workCoordinatorEvents.ts";
-import {
-  makeWorkHostGateJobManager,
-  parseJsonRecord,
-  runHostGit,
-  type makeWorkHostGateRunner,
-  type WorkHostGateProgress,
-} from "./workHostGateRunner.ts";
+import { parseJsonRecord, runHostGit, type makeWorkHostGateRunner } from "./workHostGateRunner.ts";
+import { makeWorkHostGateJobManager, type WorkHostGateProgress } from "./workValidationJob.ts";
 import { makeWorkHostEvalRunner } from "./workHostEvalRunner.ts";
 
 type Publish = (event: SilanLiveEvent) => Effect.Effect<void>;
 type Kind = SilanWorkValidationTarget["kind"];
-type Progress = WorkHostGateProgress;
+type Progress = typeof ProgressSchema.Type;
 type Report = (phase: Progress["phase"], logTail?: string) => void;
 const workJson = Schema.fromJsonString(SilanWork);
 const decodeWork = Schema.decodeSync(workJson);
@@ -162,6 +157,7 @@ export function makeWorkValidation(deps: {
     readonly sessionId?: AuthSessionId;
     readonly checkpoint?: unknown;
     readonly headCommit: string;
+    readonly baseCommit?: string;
   };
   const jobPath = (kind: Kind) => `$.validationJobs.${kind}`;
   const writeState = (source: Candidate, kind: Kind, state: JobState) => sql`
@@ -179,12 +175,16 @@ export function makeWorkValidation(deps: {
           : parseJsonRecord(parseJsonRecord(attempt.json)?.validationJobs)?.[kind];
       const storedState = parseJsonRecord(stored);
       const decoded = decodeProgress(storedState?.progress);
-      const headCommit = attempt?.delegation.result?.gitHandoff?.headCommit;
+      const handoff = attempt?.delegation.result?.gitHandoff;
       const storedProgress =
-        storedState?.headCommit === headCommit ? Option.getOrNull(decoded) : null;
+        handoff &&
+        storedState?.headCommit === handoff.headCommit &&
+        (storedState.baseCommit === undefined || storedState.baseCommit === handoff.baseCommit)
+          ? Option.getOrNull(decoded)
+          : null;
       const progress =
         storedProgress?.status === "running"
-          ? (jobs[kind].current(workId) ?? storedProgress)
+          ? { ...storedProgress, ...jobs[kind].current(workId) }
           : storedProgress;
       return {
         kind,
@@ -199,8 +199,13 @@ export function makeWorkValidation(deps: {
     owner: SilanOwner,
     target: SilanWorkValidationTarget,
   ) {
-    yield* status(owner, target);
-    yield* jobs[target.kind].cancel(target.workId);
+    const interrupt = yield* lock.withLock(
+      target.workId,
+      status(owner, target).pipe(
+        Effect.map(() => jobs[target.kind].interruptCurrent(target.workId)),
+      ),
+    );
+    yield* interrupt;
     return yield* status(owner, target);
   });
 
@@ -305,16 +310,23 @@ export function makeWorkValidation(deps: {
             current.candidate.baseCommit !== candidate.baseCommit
           )
             return yield* fail("headCommitMismatch");
+          const identity = {
+            attempt: candidate.attempt,
+            baseCommit: candidate.baseCommit,
+            headCommit: candidate.headCommit,
+          };
           const progress: Progress = {
             workId: work.id,
+            ...identity,
             phase: "preparing",
             status: "running",
             logTail: "",
           };
           const id = persisted?.id ?? (yield* deps.random.uuidV4());
-          const state: JobState = { ...persisted, id, progress, headCommit: candidate.headCommit };
+          const state: JobState = { ...persisted, id, progress, ...identity };
           yield* writeState(source, kind, state);
-          const progressQueue = yield* Queue.sliding<Progress>(8);
+          yield* publishProgress(owner, work, progress, kind, publish);
+          const progressQueue = yield* Queue.sliding<WorkHostGateProgress>(8);
           yield* jobs[kind].start(
             scope,
             work.id,
@@ -323,7 +335,9 @@ export function makeWorkValidation(deps: {
                 Effect.gen(function* () {
                   yield* Effect.forever(
                     Queue.take(progressQueue).pipe(
-                      Effect.flatMap((entry) => publishProgress(owner, work, entry, kind, publish)),
+                      Effect.flatMap((entry) =>
+                        publishProgress(owner, work, { ...entry, ...identity }, kind, publish),
+                      ),
                     ),
                   ).pipe(Effect.forkScoped);
                   return yield* run(state, report);
@@ -334,37 +348,37 @@ export function makeWorkValidation(deps: {
                     .withLock(
                       work.id,
                       Effect.gen(function* () {
-                        const finalProgress: Progress = {
-                          ...(jobs[kind].current(work.id) ?? progress),
-                          phase: "finished",
-                          status: Exit.isSuccess(exit)
-                            ? "completed"
-                            : Exit.hasInterrupts(exit)
-                              ? "cancelled"
-                              : "failed",
-                        };
-                        yield* sql
+                        const finalProgress = yield* sql
                           .withTransaction(
                             Effect.gen(function* () {
                               const current = yield* readOwned(owner, work.id);
-                              const currentHead =
-                                current.attempt?.delegation.result?.gitHandoff?.headCommit;
+                              const currentResult = current.attempt?.delegation.result;
+                              const currentGit = currentResult?.gitHandoff;
                               const fresh =
                                 current.attempt?.delegation.attempt === candidate.attempt &&
                                 !current.attempt.pendingMerge &&
-                                currentHead === candidate.headCommit;
+                                current.work.status !== "revoked" &&
+                                !currentResult?.mergeReceipt &&
+                                currentGit?.headCommit === candidate.headCommit &&
+                                currentGit.baseCommit === candidate.baseCommit;
+                              const finished: Progress = {
+                                ...(jobs[kind].current(work.id) ?? progress),
+                                ...identity,
+                                phase: "finished",
+                                status:
+                                  !fresh || Exit.hasInterrupts(exit)
+                                    ? "cancelled"
+                                    : Exit.isSuccess(exit)
+                                      ? "completed"
+                                      : "failed",
+                              };
                               let updated =
                                 fresh && current.attempt
                                   ? { ...current.work, delegation: current.attempt.delegation }
                                   : work;
                               let outcome: "passed" | "failed" | "completed" | "cancelled" =
-                                finalProgress.status === "cancelled" ? "cancelled" : "failed";
-                              if (
-                                Exit.isSuccess(exit) &&
-                                fresh &&
-                                current.work.status !== "revoked" &&
-                                !current.attempt?.delegation.result?.mergeReceipt
-                              ) {
+                                finished.status === "cancelled" ? "cancelled" : "failed";
+                              if (Exit.isSuccess(exit) && fresh) {
                                 const receipt = exit.value;
                                 if ("gatePassed" in receipt)
                                   outcome = receipt.gatePassed ? "passed" : "failed";
@@ -380,10 +394,11 @@ export function makeWorkValidation(deps: {
                               }
                               yield* writeState(source, kind, {
                                 id,
-                                headCommit: state.headCommit,
-                                progress: finalProgress,
+                                ...identity,
+                                progress: finished,
                               });
                               yield* deps.coordinator.finishValidation(updated, kind, id, outcome);
+                              return finished;
                             }),
                           )
                           .pipe(Effect.orDie);
@@ -395,7 +410,9 @@ export function makeWorkValidation(deps: {
                 ),
               ),
             (entry) => {
-              Queue.offerUnsafe(progressQueue, entry);
+              if (entry.status === "running" && (entry.phase !== "preparing" || entry.logTail)) {
+                Queue.offerUnsafe(progressQueue, entry);
+              }
             },
           );
           return { kind, work, progress } satisfies SilanWorkValidationStatus;
@@ -518,6 +535,9 @@ export function makeWorkValidation(deps: {
         input.workId,
         resume?.headCommit ?? input.headCommit,
       );
+      if (!source.work.categories.includes("read")) return yield* fail("invalidScope");
+      if (resume?.baseCommit !== undefined && resume.baseCommit !== source.candidate.baseCommit)
+        return yield* fail("headCommitMismatch");
       if (
         new Set(input.seats.map(({ seatId }) => seatId)).size !== input.seats.length ||
         new Set(input.seats.map(({ instanceId, model }) => JSON.stringify([instanceId, model])))
@@ -725,6 +745,7 @@ export function makeWorkValidation(deps: {
               input,
               sessionId,
               headCommit: String(stored.headCommit),
+              ...(typeof stored.baseCommit === "string" ? { baseCommit: stored.baseCommit } : {}),
               checkpoint: stored.checkpoint,
               progress: { workId: work.id, phase: "preparing", status: "running", logTail: "" },
             });
@@ -739,8 +760,12 @@ export function makeWorkValidation(deps: {
               ${jobPath(kind)}, json(${encodeJobJson({
                 id,
                 headCommit: stored?.headCommit,
+                baseCommit: stored?.baseCommit,
                 progress: {
                   workId: work.id,
+                  attempt: row.attempt,
+                  baseCommit: stored?.baseCommit,
+                  headCommit: stored?.headCommit,
                   phase: "finished",
                   status: "failed",
                   logTail: "Interrupted by server restart.",

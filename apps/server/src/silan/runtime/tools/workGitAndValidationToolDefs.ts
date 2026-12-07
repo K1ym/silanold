@@ -20,7 +20,7 @@ export const workGitAndValidationToolEntries = [
         workId,
         attempt: revisionProperty,
         pathPrefix: relativePath,
-        cursor: { type: "string", pattern: "^[0-9]+$", maxLength: 32 },
+        cursor: { type: "string", pattern: "^(?:[a-f0-9]{32}:)?[0-9]{1,16}$", maxLength: 49 },
         maxBytes: { type: "integer", minimum: 1, maximum: 32_768 },
       },
       required: ["workId"],

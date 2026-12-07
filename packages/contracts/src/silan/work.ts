@@ -226,6 +226,7 @@ export type SilanWorkGitHandoff = typeof SilanWorkGitHandoff.Type;
 
 export const SilanWorkGateReceipt = Schema.Struct({
   headCommit: gitSha,
+  baseCommit: Schema.optionalKey(gitSha),
   kind: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   targetPaths: Schema.Array(Schema.String),
   exitCode: Schema.Int,
