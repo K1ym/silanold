@@ -20,6 +20,13 @@ import {
 
 import { idProperty, revisionProperty, type SilanToolInventoryEntry } from "./shared.ts";
 
+import { workGitAndValidationToolEntries } from "./workGitAndValidationToolDefs.ts";
+
+const workOptionsProperty = {
+  type: "object",
+  additionalProperties: { type: ["string", "boolean"] },
+  description: "Options keyed by ID from the selected executor model's optionDescriptors.",
+};
 const workPathProperty = { type: "string" };
 const workResultProperties = {
   workId: idProperty,
@@ -164,6 +171,28 @@ export const workAndBotToolEntries = [
         botId: {
           type: "string",
           description: "Active Bot ID from availableBots when delegating to a specific Bot.",
+        },
+        baseRef: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Git ref or commit to start from in the mounted repository.",
+        },
+        options: workOptionsProperty,
+        specMaterials: {
+          type: "array",
+          maxItems: SILAN_WORK_MAX_INPUTS,
+          description: "Read-only specification snapshots from mounts in the same Space.",
+          items: {
+            type: "object",
+            properties: {
+              mountId: idProperty,
+              revision: revisionProperty,
+              relativePath: { type: "string", minLength: 1, maxLength: 240 },
+            },
+            required: ["mountId", "revision", "relativePath"],
+            additionalProperties: false,
+          },
         },
         materialIds: {
           type: "array",
@@ -320,7 +349,7 @@ export const workAndBotToolEntries = [
     name: "startWork",
     access: "write",
     description:
-      "Start approved Work with the selected provider instance and model; prefer Codex when enabled. Repair verificationFailed or boundaryViolation results within the remaining budget; you may add a short repairNote saying what the next attempt must fix. A repairNote cannot change the directory, executor, budget or approved scope. Correcting how the goal restated the user's words is a repair; when what the user wants changes, propose new Work.",
+      "Start approved Work with the selected provider instance and model; prefer Codex when enabled. Uses the approved base ref and specification snapshots. Repair verificationFailed or boundaryViolation results within the remaining budget; you may add a short repairNote saying what the next attempt must fix. A repairNote cannot change the directory, executor, budget or approved scope. Correcting how the goal restated the user's words is a repair; when what the user wants changes, propose new Work.",
     parameters: {
       type: "object",
       properties: {
@@ -328,6 +357,7 @@ export const workAndBotToolEntries = [
         expectedRevision: { type: "integer", minimum: 1 },
         instanceId: { type: "string" },
         model: { type: "string", minLength: 1, maxLength: 256 },
+        options: workOptionsProperty,
         repairNote: {
           type: "string",
           minLength: 1,
@@ -344,7 +374,7 @@ export const workAndBotToolEntries = [
     name: "checkWork",
     access: "readOnly",
     description:
-      "Read Work status, goal, acceptance, events and evidence. Omit workId for recent Work; pass workId for full acceptance criteria, files and events.",
+      "Read recent Work, or pass workId for a detailed status including active activity, Git handoff, target drift and the latest validation and merge receipts.",
     parameters: {
       type: "object",
       properties: { workId: { type: "string" } },
@@ -410,7 +440,8 @@ export const workAndBotToolEntries = [
   },
 ] as const satisfies ReadonlyArray<SilanToolInventoryEntry>;
 
-export const workFollowUpTools = new Set([
+export const workFollowUpTools = new Set<string>([
+  ...workGitAndValidationToolEntries.map(({ name }) => name),
   "startWork",
   "checkWork",
   "cancelWork",

@@ -8,13 +8,14 @@ import {
   type SilanBlindReviewSubject,
   type SilanBlindReviewSynthesis,
   type SilanBot,
+  type SilanBotError,
   type SilanBotGroup,
   type SilanBotGroupChange,
   type SilanBotGroupId,
   type SilanBotId,
   type SilanMutateBotGroupInput,
 } from "@t3tools/contracts/silan/bots";
-import type { SilanModelRequest } from "@t3tools/contracts/silan/protocol";
+import type { SilanAccessDeniedError, SilanModelRequest } from "@t3tools/contracts/silan/protocol";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -50,7 +51,13 @@ import {
   sanitizeBlindReviewDisclosure,
 } from "./workBlindReview.ts";
 import { buildModeratorSynthesisPrompt } from "./groupReviewPrompt.ts";
-import type { PrepareGroupWorkReview } from "./botGroups.ts";
+export type PrepareGroupWorkReview = (
+  authorize: Authorize,
+  change: Extract<SilanMutateBotGroupInput["change"], { action: "startBlindReview" }>,
+) => Effect.Effect<
+  { readonly headCommit: string; readonly patch: string },
+  SilanBotError | SilanAccessDeniedError
+>;
 
 export {
   BLIND_REVIEW_SEAT_TIMEOUT_MS,

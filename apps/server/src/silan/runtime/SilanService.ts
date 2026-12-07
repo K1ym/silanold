@@ -240,6 +240,7 @@ import { makeMemoryAndConsolidationMethods } from "./service/memoryAndConsolidat
 import { buildSilanServiceContext } from "./service/shared.ts";
 import { makeSpacesAndNotesMethods } from "./service/spacesAndNotesMethods.ts";
 import { makeSubscriptions } from "./service/subscriptions.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import { makeWorkAndBotsMethods } from "./service/workAndBotsMethods.ts";
 
 type NoteRun = SilanActionGate.SilanRunAuthority & { readonly id: SilanJob["runId"] };
@@ -362,18 +363,15 @@ export class SilanService extends Context.Service<
       commandId: CommandId,
       input: Omit<SilanStartWorkInput, "conversationId" | "commandId">,
     ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
+    readonly getRunWorkTools: ReturnType<typeof makeWorkAndBotsMethods>["getRunWorkTools"];
     readonly checkRunWork: (
       job: SilanJob,
       run: NoteRun,
       workId?: SilanWorkId,
     ) => Effect.Effect<ReadonlyArray<SilanWork>, SilanWorkRpcError>;
-    readonly listAvailableWorkExecutors: () => Effect.Effect<
-      ReadonlyArray<{
-        readonly instanceId: string;
-        readonly driver: string;
-        readonly model: string;
-      }>
-    >;
+    readonly listAvailableWorkExecutors: ReturnType<
+      typeof makeWorkAndBotsMethods
+    >["listAvailableWorkExecutors"];
     readonly cancelRunWork: (
       job: SilanJob,
       run: NoteRun,
@@ -862,7 +860,10 @@ const make = Effect.gen(function* () {
   const conversationMethods = makeConversationMethods(ctx);
   const memoryMethods = makeMemoryAndConsolidationMethods(ctx);
   const spacesAndNotesMethods = makeSpacesAndNotesMethods(ctx);
-  const { publishWorkChange, ...workAndBotsMethods } = makeWorkAndBotsMethods(ctx);
+  const { publishWorkChange, ...workAndBotsMethods } = makeWorkAndBotsMethods(
+    ctx,
+    yield* SqlClient.SqlClient,
+  );
   const credentialMethods = makeCredentialMethods(ctx, publishWorkChange);
   const subscriptions = makeSubscriptions(ctx);
 

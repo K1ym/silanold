@@ -7,7 +7,6 @@ import {
   SILAN_BOT_MAX_DELEGATION_DEPTH,
   SilanLaunchBotThreadResult,
   type SilanBot,
-  type SilanBotError,
   type SilanBotGroup,
   type SilanBotGroupId,
   type SilanBotProjectMembership,
@@ -41,7 +40,11 @@ import {
   type BotLaunchCaller,
 } from "../SilanBotGovernance.ts";
 import type * as SilanExecutionPort from "../port/SilanExecutionPort.ts";
-import { isBlindReviewGroupChange, makeBlindReviewEngine } from "./blindReview.ts";
+import {
+  isBlindReviewGroupChange,
+  makeBlindReviewEngine,
+  type PrepareGroupWorkReview,
+} from "./blindReview.ts";
 import {
   executeBotThreadLaunch,
   resolveUnspacedBotProjectTarget,
@@ -71,14 +74,6 @@ type ReadWorkDiff = (
   owner: SilanOwner,
   input: SilanReadWorkDiffInput,
 ) => Effect.Effect<SilanReadWorkDiffResult, SilanWorkRpcError>;
-
-export type PrepareGroupWorkReview = (
-  authorize: Authorize,
-  change: Extract<SilanMutateBotGroupInput["change"], { action: "startBlindReview" }>,
-) => Effect.Effect<
-  { readonly headCommit: string; readonly patch: string },
-  SilanBotError | SilanAccessDeniedError
->;
 
 const launchThreadReceiptCodec = Schema.fromJsonString(SilanLaunchBotThreadResult);
 const GROUP_DISCUSSION_DIR_SEGMENTS = ["silan", "group-discussions"] as const;

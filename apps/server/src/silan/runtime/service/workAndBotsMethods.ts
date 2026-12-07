@@ -54,6 +54,7 @@ import {
 } from "@t3tools/contracts/silan/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import type { SilanJob } from "../../foundation/SilanOutbox.ts";
@@ -61,7 +62,9 @@ import type * as SilanStore from "../../foundation/SilanStore.ts";
 import { toBotMemoryTemporal } from "../../memory/SilanMemoryTemporal.ts";
 import type { NoteRun, SilanServiceContext } from "./shared.ts";
 
-export function makeWorkAndBotsMethods(ctx: SilanServiceContext) {
+import { makeForegroundWorkMethods } from "./workAndBotsMethods.foreground.ts";
+
+export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.SqlClient) {
   const {
     store,
     work,
@@ -815,8 +818,16 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext) {
     return yield* bots.loadRunActorBot(owner, botId, spaceId);
   });
 
+  const foregroundWorkTools = makeForegroundWorkMethods(
+    ctx,
+    sql,
+    publishWorkChange,
+    publishWorkMutationEvent,
+  );
+
   return {
     publishWorkChange,
+    getRunWorkTools: () => Effect.succeed(foregroundWorkTools),
     loadRunActorBot,
     listWork,
     approveWork,

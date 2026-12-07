@@ -648,7 +648,7 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
       const { realScriptPath, executable } = yield* resolveMountedHostScript(
         deps.fs,
         deps.path,
-        yield* rootsForOwner(owner),
+        [...(yield* rootsForOwner(owner)), row.directory],
         scriptPath,
       );
       const source = yield* deps.fs

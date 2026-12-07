@@ -1,4 +1,8 @@
-import { ProjectId } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ProviderOptionSelection,
+  ProviderOptionSelectionValue,
+} from "@t3tools/contracts";
 import {
   SilanBotProjectRole,
   SilanBotTemplateId,
@@ -21,6 +25,7 @@ import {
   type SilanReadWorkFileResult,
   type SilanWork,
   type SilanWorkRpcError,
+  type SilanWorkExecutorOption,
 } from "@t3tools/contracts/silan/work";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -32,6 +37,7 @@ import type {
   SilanProposeFromRunResult,
 } from "../../execution/SilanBotService.ts";
 import type { SilanGrantMemoriesToBotResult } from "../../memory/SilanMemoryStore.ts";
+import type { WorkGitAndValidationToolActions } from "./workGitAndValidationTools.ts";
 import {
   noteArgs,
   summarizeSilanToolTarget,
@@ -94,6 +100,12 @@ const ProposeBotArguments = Schema.Struct({
 const decodeProposeBot = Schema.decodeUnknownResult(ProposeBotArguments, {
   onExcessProperty: "error",
 });
+const isWorkOptions = Schema.is(
+  Schema.Union([
+    Schema.Array(ProviderOptionSelection),
+    Schema.Record(Schema.String, ProviderOptionSelectionValue),
+  ]),
+);
 const decodeWorkProposal = Schema.decodeUnknownResult(SilanWorkProposal, {
   onExcessProperty: "error",
 });
@@ -102,6 +114,7 @@ const WorkStartArguments = Schema.Struct({
   expectedRevision: SilanStartWorkInput.fields.expectedRevision,
   instanceId: SilanStartWorkInput.fields.instanceId,
   model: SilanStartWorkInput.fields.model,
+  options: SilanStartWorkInput.fields.options,
   repairNote: SilanStartWorkInput.fields.repairNote,
 });
 const WorkCancelArguments = Schema.Struct({
@@ -233,13 +246,7 @@ export interface WorkAndBotToolActions {
   readonly checkWork: (
     workId?: SilanWorkId,
   ) => Effect.Effect<ReadonlyArray<SilanWork>, SilanWorkRpcError>;
-  readonly listAvailableExecutors?: () => Effect.Effect<
-    ReadonlyArray<{
-      readonly instanceId: string;
-      readonly driver: string;
-      readonly model: string;
-    }>
-  >;
+  readonly listAvailableExecutors?: () => Effect.Effect<ReadonlyArray<SilanWorkExecutorOption>>;
   readonly cancelWork: (
     input: typeof WorkCancelArguments.Type,
   ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
@@ -256,9 +263,18 @@ export interface WorkAndBotToolActions {
 
 export const executeWorkAndBotTool = Effect.fnUntraced(function* (
   call: SilanModelToolCall,
-  actions: WorkAndBotToolActions,
+  actions: WorkAndBotToolActions & {
+    readonly workGitAndValidation: WorkGitAndValidationToolActions;
+  },
   respond: SilanToolRespond,
 ): Effect.fn.Return<SilanToolResult | undefined> {
+  if (
+    (call.toolName === "proposeWork" || call.toolName === "startWork") &&
+    call.arguments.options !== undefined &&
+    !isWorkOptions(call.arguments.options)
+  ) {
+    return respond({ error: "invalidArguments" });
+  }
   if (call.toolName === "proposeWork") {
     const input = decodeWorkProposal(call.arguments);
     if (Result.isFailure(input) || !input.success.acceptance) {
@@ -623,7 +639,18 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
       return respond({ error: error._tag === "SilanWorkError" ? error.reason : error._tag });
     }
     const summary = call.toolName === "checkWork" && call.arguments.workId === undefined;
-    const works = result.success.map((work) => workToolView(work, summary));
+    const views = result.success.map((work) => workToolView(work, summary));
+    const detailId = call.toolName === "checkWork" && !summary ? result.success[0]?.id : undefined;
+    const detail =
+      detailId === undefined
+        ? undefined
+        : yield* actions.workGitAndValidation.details(detailId).pipe(Effect.result);
+    if (detail && Result.isFailure(detail)) {
+      const error = detail.failure;
+      return respond({ error: error._tag === "SilanWorkError" ? error.reason : error._tag });
+    }
+    const detailed = views[0];
+    const works = detail && detailed ? [{ ...detailed, ...detail.success }] : views;
     const availableExecutors =
       call.toolName === "checkWork" &&
       actions.listAvailableExecutors &&

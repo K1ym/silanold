@@ -45,6 +45,11 @@ import {
   workFollowUpTools,
 } from "./tools/workAndBotToolDefs.ts";
 import { executeWorkAndBotTool, type WorkAndBotToolActions } from "./tools/workAndBotTools.ts";
+import { workGitAndValidationToolEntries } from "./tools/workGitAndValidationToolDefs.ts";
+import {
+  executeWorkGitAndValidationTool,
+  type WorkGitAndValidationToolActions,
+} from "./tools/workGitAndValidationTools.ts";
 import {
   executeWebSearchTool,
   webSearchTool,
@@ -70,6 +75,7 @@ const toolInventory: ReadonlyArray<SilanToolInventoryEntry> = [
   ...leadingMaterialToolEntries,
   ...coreMemoryToolEntries,
   ...workAndBotToolEntries,
+  ...workGitAndValidationToolEntries,
   proposeWorkingRuleToolEntry,
   findConversationsToolEntry,
   ...noteToolEntries,
@@ -99,12 +105,7 @@ const BOT_FORBIDDEN_TOOLS = new Set<string>([
   "proposeWorkingRule",
   "proposeMcpWrite",
   "proposeWork",
-  "startWork",
-  "cancelWork",
-  "verifyWork",
-  "readWorkFile",
-  "recordJudgement",
-  "checkWork",
+  ...workFollowUpTools,
   "listAvailableExecutors",
   "listMountableProjects",
   "setConversationTitle",
@@ -176,6 +177,7 @@ export interface SilanToolActions
     WorkAndBotToolActions,
     MemoryToolActions,
     WebSearchToolActions {
+  readonly workGitAndValidation: WorkGitAndValidationToolActions;
   readonly repeated: boolean;
   readonly notes: NoteActions;
 }
@@ -205,6 +207,12 @@ export const executeSilanTool = Effect.fn("SilanTools.execute")(function* (
   if (fromMaterialOrCred !== undefined) return fromMaterialOrCred;
   const fromWorkOrBot = yield* executeWorkAndBotTool(call, actions, respond);
   if (fromWorkOrBot !== undefined) return fromWorkOrBot;
+  const fromWorkGit = yield* executeWorkGitAndValidationTool(
+    call,
+    actions.workGitAndValidation,
+    respond,
+  );
+  if (fromWorkGit !== undefined) return fromWorkGit;
   const fromNote = yield* executeNoteTool(call, actions.notes, respond);
   if (fromNote !== undefined) return fromNote;
   const fromMemory = yield* executeMemoryTool(call, actions, respond, privateSave);

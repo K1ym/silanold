@@ -584,10 +584,12 @@ const make = Effect.gen(function* () {
     Effect.forever(
       drain(channel).pipe(
         Effect.andThen(awaitChannelWork(channel)),
-        Effect.catchCause(() =>
-          Effect.logError("Silan outbox could not process pending work", { channel }).pipe(
-            Effect.andThen(Effect.sleep("1 second")),
-          ),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          () =>
+            Effect.logError("Silan outbox could not process pending work", { channel }).pipe(
+              Effect.andThen(Effect.sleep("1 second")),
+            ),
         ),
       ),
     );

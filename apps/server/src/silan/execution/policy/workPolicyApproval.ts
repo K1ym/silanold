@@ -658,7 +658,7 @@ export function makeWorkPolicyApproval({
       .withTransaction(
         decide(authorize, input, true, input.startImmediately !== false).pipe(
           Effect.tap((committed) =>
-            committed.replayed
+            committed.replayed || committed.result.work.approval?.autoStart !== undefined
               ? Effect.void
               : publishWorkLifecycle({
                   kind: "unblocked",

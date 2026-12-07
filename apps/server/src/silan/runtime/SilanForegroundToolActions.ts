@@ -102,7 +102,7 @@ export interface ForegroundToolActionsDeps {
 
 export function buildForegroundToolActions(
   deps: ForegroundToolActionsDeps,
-): Parameters<typeof executeSilanTool>[1] {
+): Omit<Parameters<typeof executeSilanTool>[1], "workGitAndValidation"> {
   const {
     sql,
     outbox,

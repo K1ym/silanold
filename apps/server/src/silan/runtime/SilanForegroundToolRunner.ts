@@ -60,6 +60,10 @@ import {
   writeCallTarget,
   type SilanToolActorRole,
 } from "./SilanTools.ts";
+import {
+  bindWorkGitAndValidationTools,
+  workGitAndValidationWriteTarget,
+} from "./tools/workGitAndValidationTools.ts";
 import { noteVisualAndDbWriteCallTarget } from "./tools/noteVisualAndDbTools.ts";
 import type { SelectedWebSearchCredential } from "./tools/webSearchTool.ts";
 
@@ -202,7 +206,10 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
 
   return Effect.fn("SilanRuntime.executeTool")(function* (call: SilanModelToolCall) {
     let nextEpoch = run.epoch;
-    const target = writeCallTarget(call) ?? noteVisualAndDbWriteCallTarget(call);
+    const target =
+      writeCallTarget(call) ??
+      workGitAndValidationWriteTarget(call) ??
+      noteVisualAndDbWriteCallTarget(call);
     const fingerprint = writeCallFingerprint(call, target);
     const count = fingerprint === undefined ? 0 : (callCounts.get(fingerprint) ?? 0);
     const repeated = count >= 2;
@@ -396,9 +403,14 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
       }
       return toolResult(call, { error: "mcpUnavailable" }, undefined, false, target);
     });
-    const nativeExecution = executeSilanTool(
-      call,
-      buildForegroundToolActions({
+    const nativeExecution = executeSilanTool(call, {
+      workGitAndValidation: bindWorkGitAndValidationTools(
+        yield* service.getRunWorkTools(),
+        job,
+        run,
+        commandId,
+      ),
+      ...buildForegroundToolActions({
         sql,
         outbox,
         experiences,
@@ -442,7 +454,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
           nextEpoch = next;
         },
       }),
-    );
+    });
     const execution = Effect.suspend(() => {
       if (call.toolName === "delegateSubtask") return delegateSubtask(call);
       if (call.toolName === "proposeMcpWrite" && canProposeWrite) return proposeExternal;
