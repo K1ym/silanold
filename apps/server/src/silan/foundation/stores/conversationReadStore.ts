@@ -139,7 +139,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
       FROM silan_conversation_messages
       WHERE environment_id = ${scope.environmentId} AND owner_scope = ${scope.ownerScope}
         AND conversation_id = ${scope.conversationId} AND message_id = ${messageId}
-        AND lifecycle = 'active'
+        AND lifecycle = 'active' AND origin = 'user'
     `.pipe(Effect.orDie);
     return row;
   });
@@ -155,19 +155,19 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
       clientMetadataJson: string | null;
       previousUserMessageAt: string | null;
     }>`
-      SELECT m.ordinal, m.content AS input, m.attachments_json AS attachmentsJson,
+      SELECT coalesce(m.context_ordinal, m.ordinal) AS ordinal, m.content AS input, m.attachments_json AS attachmentsJson,
         m.client_metadata_json AS clientMetadataJson,
         (
           SELECT prev.created_at FROM silan_conversation_messages prev
           WHERE prev.environment_id = m.environment_id AND prev.owner_scope = m.owner_scope
-            AND prev.conversation_id = m.conversation_id AND prev.lifecycle = 'active'
-            AND prev.ordinal < m.ordinal
+            AND prev.conversation_id = m.conversation_id AND prev.lifecycle = 'active' AND prev.origin = 'user'
+            AND prev.ordinal < coalesce(m.context_ordinal, m.ordinal)
           ORDER BY prev.ordinal DESC LIMIT 1
         ) AS previousUserMessageAt
       FROM silan_conversation_messages m
       WHERE m.environment_id = ${scope.environmentId} AND m.owner_scope = ${scope.ownerScope}
         AND m.conversation_id = ${scope.conversationId} AND m.message_id = ${messageId}
-        AND m.lifecycle = 'active'
+        AND (m.lifecycle = 'active' OR m.origin = 'coordinator_continuation')
     `;
     if (!row) return undefined;
     const metadata = row.clientMetadataJson
@@ -207,7 +207,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
         attachments_json AS attachmentsJson
       FROM silan_conversation_messages
       WHERE environment_id = ${scope.environmentId} AND owner_scope = ${scope.ownerScope}
-        AND conversation_id = ${scope.conversationId} AND lifecycle = 'active'
+        AND conversation_id = ${scope.conversationId} AND lifecycle = 'active' AND origin = 'user'
         AND ordinal > ${options.after} AND ordinal < ${options.before}
       ORDER BY ordinal ${options.forSummary ? sql`ASC` : sql`DESC`} LIMIT ${options.limit}
     `;
@@ -280,7 +280,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
               WHERE m.environment_id = c.environment_id
                 AND m.owner_scope = c.owner_scope
                 AND m.conversation_id = c.conversation_id
-                AND m.lifecycle = 'active'
+                AND m.lifecycle = 'active' AND m.origin = 'user'
                 AND m.sequence <= ${snapshotSequence}
             ), c.created_at)`;
             const spaceFilter =
@@ -357,7 +357,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
                 WHERE environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}
                   AND conversation_id = ${conversation.id}
                   AND message_id = ${aroundMessageId}
-                  AND lifecycle = 'active'
+                  AND lifecycle = 'active' AND origin = 'user'
                 LIMIT 1
               `;
               if (!anchor) {
@@ -367,7 +367,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
                 SELECT ${shared.messageColumns} FROM silan_conversation_messages
                 WHERE environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}
                   AND conversation_id = ${conversation.id}
-                  AND lifecycle = 'active'
+                  AND lifecycle = 'active' AND origin = 'user'
                   AND (ordinal, message_id) <= (${anchor.ordinal}, ${anchor.messageId})
                 ORDER BY ordinal DESC, message_id DESC LIMIT ${limit + 1}
               `;
@@ -377,7 +377,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
                       SELECT ${shared.messageColumns} FROM silan_conversation_messages
                       WHERE environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}
                         AND conversation_id = ${conversation.id}
-                        AND lifecycle = 'active'
+                        AND lifecycle = 'active' AND origin = 'user'
                         AND (ordinal, message_id) > (${anchor.ordinal}, ${anchor.messageId})
                       ORDER BY ordinal ASC, message_id ASC LIMIT ${limit - 1}
                     `
@@ -397,7 +397,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
                 SELECT ${shared.messageColumns} FROM silan_conversation_messages
                 WHERE environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}
                   AND conversation_id = ${conversation.id}
-                  AND lifecycle = 'active'
+                  AND lifecycle = 'active' AND origin = 'user'
                   ${cursor ? sql`AND (ordinal, message_id) < (${cursor.ordinal}, ${cursor.messageId})` : sql``}
                 ORDER BY ordinal DESC, message_id DESC LIMIT ${limit + 1}
               `;
@@ -467,7 +467,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
           OR EXISTS (
             SELECT 1 FROM silan_conversation_messages sm
             WHERE sm.environment_id = c.environment_id AND sm.owner_scope = c.owner_scope
-              AND sm.conversation_id = c.conversation_id AND sm.lifecycle = 'active'
+              AND sm.conversation_id = c.conversation_id AND sm.lifecycle = 'active' AND sm.origin = 'user'
               AND instr(lower(sm.content), ${term}) > 0
           )
           OR EXISTS (
@@ -475,7 +475,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
             JOIN silan_conversation_messages sm2
               ON sm2.environment_id = sr.environment_id AND sm2.owner_scope = sr.owner_scope
               AND sm2.conversation_id = sr.conversation_id AND sm2.message_id = sr.input_message_id
-              AND sm2.lifecycle = 'active'
+              AND sm2.lifecycle = 'active' AND sm2.origin = 'user'
             WHERE sr.environment_id = c.environment_id AND sr.owner_scope = c.owner_scope
               AND sr.conversation_id = c.conversation_id
               AND instr(lower(sr.material_names_json), ${term}) > 0
@@ -523,7 +523,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
           WHERE m.environment_id = ${owner.environmentId}
             AND m.owner_scope = ${owner.ownerScope}
             AND m.conversation_id = ${row.id}
-            AND m.lifecycle = 'active'
+            AND m.lifecycle = 'active' AND m.origin = 'user'
           ORDER BY m.ordinal DESC
           LIMIT 3
         `;
@@ -532,7 +532,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
           JOIN silan_conversation_messages m
             ON m.environment_id = r.environment_id AND m.owner_scope = r.owner_scope
             AND m.conversation_id = r.conversation_id AND m.message_id = r.input_message_id
-            AND m.lifecycle = 'active'
+            AND m.lifecycle = 'active' AND m.origin = 'user'
           WHERE r.environment_id = ${owner.environmentId}
             AND r.owner_scope = ${owner.ownerScope}
             AND r.conversation_id = ${row.id}
@@ -592,7 +592,7 @@ export function makeConversationReadStore(deps: SilanStoreDeps, shared: SilanSha
           AND c.lifecycle = 'active'
         JOIN silan_conversation_messages m ON m.environment_id = r.environment_id
           AND m.owner_scope = r.owner_scope AND m.conversation_id = r.conversation_id
-          AND m.message_id = r.input_message_id AND m.lifecycle = 'active'
+          AND m.message_id = r.input_message_id AND m.lifecycle = 'active' AND m.origin = 'user'
         WHERE r.environment_id = ${owner.environmentId} AND r.owner_scope = ${owner.ownerScope}
           AND r.steering_run_id IS NULL
           AND EXISTS (

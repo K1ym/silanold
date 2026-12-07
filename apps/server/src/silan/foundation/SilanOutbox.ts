@@ -92,6 +92,17 @@ const make = Effect.gen(function* () {
               AND active.conversation_id = candidate.conversation_id
               AND active.status = 'running'
           )
+          AND (candidate.origin = 'user' OR (
+            NOT EXISTS (
+              SELECT 1 FROM silan_queued_messages q
+              WHERE q.environment_id = candidate.environment_id AND q.owner_scope = candidate.owner_scope
+                AND q.conversation_id = candidate.conversation_id
+            ) AND NOT EXISTS (
+              SELECT 1 FROM silan_runs u
+              WHERE u.environment_id = candidate.environment_id AND u.owner_scope = candidate.owner_scope
+                AND u.conversation_id = candidate.conversation_id AND u.origin = 'user' AND u.status = 'queued'
+            )
+          ))
           AND NOT EXISTS (
             SELECT 1 FROM silan_outbox claimed JOIN silan_runs active ON active.run_id = claimed.run_id
             WHERE claimed.channel = 'foreground' AND claimed.lease IS NOT NULL

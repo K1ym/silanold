@@ -125,6 +125,7 @@ describe("V2 preview upgrade", () => {
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -304,6 +305,7 @@ describe("V2 preview upgrade", () => {
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -434,6 +436,7 @@ it.effect(
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
       assert.deepEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name IN ('silan_matters', 'silan_matter_fts')`,
@@ -495,6 +498,7 @@ it.effect(
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
 
       assert.deepEqual(
@@ -568,6 +572,7 @@ it.effect(
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -673,6 +678,7 @@ it.effect(
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1136,6 +1142,7 @@ it.effect(
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1287,6 +1294,7 @@ it.effect(
         [137, "SilanNoteBacklinks"],
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1421,7 +1429,7 @@ it.effect(
 );
 
 it.effect(
-  "upgrades from migration 138 to 139 preserving existing credential requests and adding origin columns and indexes",
+  "upgrades from migration 138 through 140 and preserves existing credential requests",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1445,7 +1453,10 @@ it.effect(
            'global', 'vault', NULL, NULL, 0, NULL, ${ts}, NULL)
       `;
 
-      assert.deepEqual(yield* runMigrations(), [[139, "SilanCredentialRequestPersistence"]]);
+      assert.deepEqual(yield* runMigrations(), [
+        [139, "SilanCredentialRequestPersistence"],
+        [140, "SilanCoordinatorEvents"],
+      ]);
       assert.deepEqual(yield* runMigrations(), []);
 
       const rows = yield* sql<{

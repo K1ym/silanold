@@ -99,6 +99,21 @@ it("keeps a stable prefix, compacts at 75% toward 50%, and protects the current 
     },
     { role: "tool", toolCallId: "a", content: "material result" },
   ] as const;
+  const work = {
+    workId: "work-live",
+    title: "Repair in progress",
+    status: "approved",
+    attempt: 3,
+    attemptStatus: "running",
+    mountId: "mount-target",
+    branch: "silan/work/chinese-ledger",
+    baseCommit: "a".repeat(40),
+    headCommit: "b".repeat(40),
+    gateStatus: "pending",
+    evalStatus: "pending",
+    blindReviewStatus: "pending",
+    mergeStatus: "pending",
+  };
   const next = compileSilanContext({
     input: "What about the material?",
     materials: [{ name: "plan.md", materialId: "123", revision: 1, digest: "abc", sizeBytes: 1 }],
@@ -106,8 +121,14 @@ it("keeps a stable prefix, compacts at 75% toward 50%, and protects the current 
     checkpoint: { through: 1, anchors: anchors ?? [] },
     recent: [recent, older],
     exchange,
+    workLedger: { entries: [work], active: 1, merged: 3, closed: 2 },
     window,
   });
+  const ledger = next?.messages.find(({ content }) => content?.includes("workEngineeringLedger"));
+  expect(JSON.parse(ledger?.content ?? "{}")).toMatchObject({
+    workEngineeringLedger: { entries: [work], merged: 3, closed: 2 },
+  });
+  expect(next?.messages.some(({ content }) => content?.includes(older.input))).toBe(false);
   expect(next?.messages[0]).toBe(first?.messages[0]);
   expect(next?.messages.at(1)).not.toEqual(first?.messages.at(1));
   expect(next?.messages.slice(-2)).toEqual(exchange);

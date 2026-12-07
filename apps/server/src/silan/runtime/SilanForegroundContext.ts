@@ -1,3 +1,4 @@
+import { loadSilanWorkLedger } from "../context/SilanContextWorkLedger.ts";
 import type { SilanCredentialSummary } from "@t3tools/contracts/silan/credentials";
 import { workingRuleParts, type SilanSpaceId } from "@t3tools/contracts/silan/domain";
 import { SILAN_TEMPORAL_UPCOMING_MAX_LIMIT } from "@t3tools/contracts/silan/temporal";
@@ -443,10 +444,17 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
         : turn,
     );
     const materials = (yield* runs.materials(run.id)).map(materialMetadata);
+    const coordinatorEvents =
+      run.origin === "coordinator_continuation"
+        ? (yield* runs.listCoordinatorEvents(run, run.id)).map(
+            ({ eventKey: _eventKey, ...event }) => event,
+          )
+        : undefined;
     const noteReference = yield* loadNoteReference(owner, runInput.noteReference);
     return {
       epoch,
       checkpoint,
+      ...(coordinatorEvents === undefined ? {} : { coordinatorEvents }),
       recentLimit,
       recent,
       materials,
@@ -525,6 +533,10 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
         const contextBasis =
           basis?.epoch === currentEpoch ? basis : yield* loadBasis(initial, owner, currentEpoch);
         const conversation = yield* store.readConversation(owner, initial.conversationId);
+        const workLedger =
+          initial.actorBot === undefined
+            ? yield* loadSilanWorkLedger(sql, initial, conversation.spaceId ?? undefined)
+            : undefined;
         let actorBotProfile: RunActorBotProfile | undefined;
         let botMemoryActor: BotMemoryActor | undefined;
         let disclosure: DisclosureContext;
@@ -635,7 +647,8 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
           disclosure,
           upcomingItems,
           workingDefaults: disclosure.workingDefaults,
-          hasConversationWork: (toolFlags?.hasWork ?? 0) === 1,
+          hasConversationWork: workLedger !== undefined || (toolFlags?.hasWork ?? 0) === 1,
+          workLedger,
           hasConversationNote,
           hasPersistedFoundMaterials,
         };

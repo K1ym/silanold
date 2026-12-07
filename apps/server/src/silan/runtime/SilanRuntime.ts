@@ -34,7 +34,11 @@ import {
   type SilanChannel,
   type SilanJob,
 } from "../foundation/SilanOutbox.ts";
-import { SilanRunStore, type SilanRunOutcome } from "../foundation/SilanRunStore.ts";
+import {
+  SilanRunStore,
+  type SilanRunOutcome,
+  type SilanRunScope,
+} from "../foundation/SilanRunStore.ts";
 import { SilanStore, type SilanOwner } from "../foundation/SilanStore.ts";
 import { recoverRuns } from "../execution/SilanRecovery.ts";
 import {
@@ -79,7 +83,6 @@ const make = Effect.gen(function* () {
   const scheduler = yield* SilanWorkerScheduler;
   const hooks = yield* SilanHooks;
   const attachmentServices = yield* captureSilanAttachmentServices;
-  const recover = service.recoverWork.pipe(Effect.andThen(recoverRuns(runs, outbox)));
 
   type Run = NonNullable<Effect.Success<ReturnType<typeof runs.get>>>;
   type RunText = Effect.Success<ReturnType<typeof control.openText>>;
@@ -144,6 +147,81 @@ const make = Effect.gen(function* () {
     fenceRunning,
   });
 
+  const notifyCoordinatorEvents = Effect.fn("SilanRuntime.notifyCoordinatorEvents")(
+    (_scope?: SilanRunScope) => outbox.wake("foreground"),
+  );
+
+  const wakeCoordinatorUnlocked = Effect.fn("SilanRuntime.wakeCoordinatorUnlocked")(function* (
+    scope: SilanRunScope,
+  ) {
+    if (executing.has(scope.conversationId) || (yield* runs.active(scope))) return undefined;
+    if (yield* runs.hasQueuedUserInput(scope)) return undefined;
+    for (const source of yield* runs.coordinatorSessions(scope)) {
+      const owner = yield* store
+        .resolveRunOwner(source.sessionId)
+        .pipe(Effect.catchTags({ SilanAccessDeniedError: () => Effect.undefined }));
+      if (
+        !owner ||
+        owner.environmentId !== scope.environmentId ||
+        owner.ownerScope !== scope.ownerScope
+      )
+        continue;
+      yield* service.dispatchPendingCredentialContinuation({ ...scope, ...source });
+      const id = yield* outbox.transaction(
+        Effect.gen(function* () {
+          if (yield* runs.hasUnclaimedCoordinatorEvents(scope))
+            yield* runs.releaseCoordinatorEvents(scope);
+          const epoch = yield* store.readEpoch(owner);
+          const runId = yield* runs.claimCoordinatorEvents(scope, {
+            sessionId: source.sessionId,
+            principalId: owner.principalId,
+            epoch,
+          });
+          if (runId) yield* outbox.enqueue("foreground", runId, runId);
+          return runId;
+        }),
+      );
+      if (id) {
+        yield* runs.publish(scope.conversationId);
+        yield* notifyCoordinatorEvents(scope);
+      }
+      return id;
+    }
+    return undefined;
+  });
+
+  const wakeCoordinatorIfIdle = Effect.fn("SilanRuntime.wakeCoordinatorIfIdle")(
+    wakeCoordinatorUnlocked,
+    claimGate.withPermit,
+  );
+
+  const schedulePendingCoordinator = Effect.fn("SilanRuntime.schedulePendingCoordinator")(
+    function* () {
+      let progressed = false;
+      for (const scope of yield* runs.pendingCoordinatorScopes()) {
+        if (executing.has(scope.conversationId)) continue;
+        if (yield* service.dispatchNextQueued(scope)) {
+          progressed = true;
+          continue;
+        }
+        if (yield* wakeCoordinatorUnlocked(scope)) return true;
+      }
+      return progressed;
+    },
+  );
+
+  const recover = recoverRuns(runs, outbox).pipe(
+    Effect.andThen(service.recoverWork),
+    Effect.andThen(
+      claimGate.withPermit(
+        Effect.gen(function* () {
+          yield* schedulePendingCoordinator();
+          yield* notifyCoordinatorEvents();
+        }),
+      ),
+    ),
+  );
+
   const commitTerminal = Effect.fn("SilanRuntime.commitTerminal")(function* (
     terminal: PendingTerminal,
   ) {
@@ -200,7 +278,9 @@ const make = Effect.gen(function* () {
             );
             if (authorized && status === "completed") {
               settledCompleted = true;
-              enqueueTitle = yield* store.shouldAutoTitle(run);
+              if (run.origin !== "coordinator_continuation" && !run.credentialContinuations) {
+                enqueueTitle = yield* store.shouldAutoTitle(run);
+              }
               yield* outbox.enqueue(
                 "summary",
                 MEMORY_CONSOLIDATION_JOB_PREFIX + run.conversationId,
@@ -254,17 +334,45 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const claimForeground = Effect.fn("SilanRuntime.claimForeground")(function* () {
+    const [queued] = yield* runs.queuedCoordinatorWithUserInput();
+    if (!queued) return yield* claim("foreground");
+    yield* runs.stop(queued, queued.id);
+    yield* outbox.retireRun(queued.id);
+    yield* runs.releaseCoordinatorEvents(queued);
+    return { channel: "preempted" as const, scope: queued };
+  }, outbox.transaction);
+
   const nextForeground = Effect.fn("SilanRuntime.nextForeground")(function* () {
-    const next = yield* claim("foreground");
+    const next = yield* claimForeground();
+    if (next?.channel === "preempted") return next;
     if (next?.channel === "foreground") {
       executing.add(next.run.conversationId);
       return next;
     }
     const terminal = pending.values().next().value;
-    if (!terminal) return false;
-    const completed = yield* commitTerminal(terminal);
-    return { channel: "settled" as const, run: terminal.run, completed };
+    if (terminal) {
+      const completed = yield* commitTerminal(terminal);
+      return { channel: "settled" as const, run: terminal.run, completed };
+    }
+    const progressed = yield* schedulePendingCoordinator();
+    const scheduled = yield* claimForeground();
+    if (!scheduled || scheduled.channel === "summary") return progressed;
+    if (scheduled.channel === "foreground") executing.add(scheduled.run.conversationId);
+    return scheduled;
   }, claimGate.withPermit);
+
+  const afterForeground = Effect.fn("SilanRuntime.afterForeground")(function* (
+    run: Run,
+    completed: boolean,
+  ) {
+    if (run.origin !== "coordinator_continuation") yield* runs.releaseCoordinatorEvents(run);
+    if (completed) {
+      yield* service.dispatchNextQueued(run);
+      if (executing.size === 0) yield* outbox.wake("summary");
+    }
+    yield* notifyCoordinatorEvents(run);
+  });
 
   const executeForeground = Effect.fn("SilanRuntime.executeForeground")(
     (yieldForWork: YieldForWork, resumeForeground: Effect.Effect<void>) =>
@@ -272,16 +380,14 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const next = yield* nextForeground();
           if (typeof next === "boolean") return next;
+          if (next.channel === "preempted") {
+            yield* runs.publish(next.scope.conversationId);
+            yield* service.dispatchNextQueued(next.scope);
+            yield* notifyCoordinatorEvents(next.scope);
+            return true;
+          }
           if (next.channel === "settled") {
-            if (next.completed) {
-              const resumedCredential = yield* service.dispatchPendingCredentialContinuation(
-                next.run,
-              );
-              if (!resumedCredential) {
-                yield* service.dispatchNextQueued(next.run);
-              }
-            }
-            yield* outbox.wake("foreground");
+            yield* afterForeground(next.run, next.completed);
             return true;
           }
           const { job, run, sequence } = next;
@@ -407,16 +513,7 @@ const make = Effect.gen(function* () {
               return yield* commitTerminal(terminal);
             }),
           );
-          if (settledCompleted) {
-            const resumedCredential = yield* service.dispatchPendingCredentialContinuation(run);
-            if (!resumedCredential) {
-              yield* service.dispatchNextQueued(run);
-            }
-            if (executing.size === 0) {
-              yield* outbox.wake("summary");
-            }
-          }
-          yield* outbox.wake("foreground");
+          yield* afterForeground(run, settledCompleted);
           return true;
         }),
       ),
@@ -502,7 +599,7 @@ const make = Effect.gen(function* () {
       : workLoop(channel),
   );
 
-  return { executeOne, drain, recover, work };
+  return { executeOne, drain, recover, work, wakeCoordinatorIfIdle, notifyCoordinatorEvents };
 });
 
 export class SilanRuntime extends Context.Service<SilanRuntime, Effect.Success<typeof make>>()(

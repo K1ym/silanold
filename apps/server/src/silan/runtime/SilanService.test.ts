@@ -39,6 +39,8 @@ import {
   SilanPrincipalId,
   SilanScopeId,
   SilanSpaceId,
+  SilanSpaceMountId,
+  type SilanConversation,
   SilanRevision,
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
@@ -110,7 +112,7 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { SilanDelegationService } from "../execution/SilanDelegationService.ts";
 import {
   SilanWorkId,
-  type SilanWork,
+  SilanWork,
   type SilanWorkCategory,
   type SilanWorkProposal,
 } from "@t3tools/contracts/silan/work";
@@ -1036,7 +1038,7 @@ it.effect(
       const db = path.join(directory, "silan.sqlite");
       const fromDisk = () => silanLayer.pipe(Layer.provide(SqlitePersistence.layerFromPath(db)));
 
-      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 139);
+      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 140);
       const at99 = silanLayer.pipe(
         Layer.provideMerge(
           Layer.effectDiscard(runMigrations({ silanToMigrationInclusive: 99 })).pipe(
@@ -1168,10 +1170,365 @@ it.effect(
         assert.equal(recalled[0]?.id, remembered.entry!.id);
       }).pipe(Effect.provide(fromDisk()));
       assert.deepStrictEqual(recordedSilanMigrations(db)?.at(-1), {
-        id: 139,
-        name: "SilanCredentialRequestPersistence",
+        id: 140,
+        name: "SilanCoordinatorEvents",
       });
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const encodeCoordinatorFixture = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const encodeCoordinatorFixtureWork = Schema.encodeSync(Schema.fromJsonString(SilanWork));
+
+function coordinatorFixtureWork(
+  conversation: SilanConversation,
+  workId: SilanWorkId,
+  resource: SilanWork["resource"] = { kind: "sandboxDirectory", directory: "/test/work" },
+) {
+  return encodeCoordinatorFixtureWork({
+    id: workId,
+    environmentId: conversation.environmentId,
+    ownerScope: conversation.ownerScope,
+    principalId: conversation.createdByPrincipalId,
+    conversationId: conversation.id,
+    title: "Work in progress",
+    goal: "Verify the candidate.",
+    categories: ["read"],
+    budget: 1,
+    inputs: [],
+    executor: { kind: "t3Provider" },
+    resource,
+    expiresAt: "2030-01-01T00:00:00.000Z",
+    status: "approved",
+    revision: SilanRevision.make(1),
+  });
+}
+
+it.effect(
+  "batches coordinator events behind real input and keeps the internal anchor out of evidence",
+  () =>
+    Effect.gen(function* () {
+      const streaming = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const requests: SilanModelRequest[] = [];
+      const driver = makeSilanLayer((request) => {
+        requests.push(request);
+        if (request.messages.at(-1)?.content === "Read my instruction first.") {
+          return Stream.fail(new SilanModelError({ reason: "protocolError" }));
+        }
+        if (requests.length !== 1) return reply("Handled.");
+        return Stream.concat(
+          Stream.make<SilanModelStreamEvent[]>(started),
+          Stream.fromEffect(
+            Deferred.succeed(streaming, undefined).pipe(Effect.andThen(Deferred.await(release))),
+          ).pipe(
+            Stream.flatMap(() =>
+              Stream.make<SilanModelStreamEvent[]>(
+                { type: "textDelta", text: "First reply." },
+                completed,
+              ),
+            ),
+          ),
+        );
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* SilanService.SilanService;
+        const runtime = yield* SilanRuntime;
+        const runs = yield* SilanRunStore;
+        const experiences = yield* SilanExperiences;
+        const sql = yield* SqlClient.SqlClient;
+        const outbox = yield* SilanOutbox;
+        yield* registerOwner();
+        const { conversation, runId } = yield* service.createConversation(owner, {
+          commandId: CommandId.make("coordinator-batching-topic"),
+          initialMessage: { content: "Start the work.", runRequest: { materials: [] } },
+        });
+        assert.ok(runId);
+        const { environmentId, ownerScope, id: conversationId } = conversation;
+        const scope = { environmentId, ownerScope, conversationId };
+        const worker = yield* runtime.executeOne("foreground").pipe(Effect.forkScoped);
+        yield* Deferred.await(streaming);
+
+        const ids = ["a", "b", "c"].map((id) => SilanWorkId.make(id.repeat(32)));
+        const baseCommit = "a".repeat(40);
+        const headCommit = "b".repeat(40);
+        const branch = "silan/work/coordinator-ledger";
+        yield* sql`
+        INSERT INTO silan_work
+          (id, environment_id, owner_scope, principal_id, conversation_id, source_run_id, expires_at_ms, status, work_json)
+        VALUES
+          (${ids[0]!}, ${environmentId}, ${ownerScope}, ${conversation.createdByPrincipalId}, ${conversationId},
+           ${runId}, 999999, 'approved', ${coordinatorFixtureWork(conversation, ids[0]!, {
+             kind: "projectWorktree",
+             projectId: ProjectId.make("project-one"),
+             mountId: SilanSpaceMountId.make("mount-one"),
+             directory: "/test/work",
+             branch,
+             baseCommit,
+           })})
+      `;
+        yield* sql`
+        INSERT INTO silan_work_delegations
+          (work_id, attempt, thread_id, claim_id, directory, status, delegation_json)
+        VALUES (${ids[0]!}, 2, 'attempt-two', 'claim-two', '/test/work', 'needsVerification',
+          ${encodeCoordinatorFixture({ result: { gitHandoff: { branch, baseCommit, headCommit } } })})
+      `;
+        const events = ids.map((workId) => ({
+          ...scope,
+          workId,
+          eventKey: workId,
+          kind: "work_completed" as const,
+          attempt: 1,
+          revision: 2,
+          baseCommit,
+          headCommit,
+        }));
+        const rolledBack = yield* outbox
+          .transaction(
+            runs
+              .recordCoordinatorEvent({ ...events[0]!, eventKey: "rolled-back" })
+              .pipe(Effect.andThen(Effect.fail("transaction-aborted"))),
+          )
+          .pipe(Effect.flip);
+        assert.equal(rolledBack, "transaction-aborted");
+        assert.deepEqual(
+          yield* Effect.forEach(events, runs.recordCoordinatorEvent, { concurrency: "unbounded" }),
+          [true, true, true],
+        );
+        assert.isFalse(yield* runs.enqueueCoordinatorEvent(events[0]!));
+        yield* runtime.notifyCoordinatorEvents(scope);
+        assert.isUndefined(yield* runtime.wakeCoordinatorIfIdle(scope));
+
+        yield* service.mutateQueue(owner, {
+          commandId: CommandId.make("coordinator-batching-user-priority"),
+          conversationId,
+          change: {
+            action: "enqueue",
+            content: "Read my instruction first.",
+            runRequest: { materials: [] },
+          },
+        });
+        yield* Deferred.succeed(release, undefined);
+        assert.isTrue(yield* Fiber.join(worker));
+        yield* runtime.drain("foreground");
+        assert.lengthOf(requests, 3);
+        assert.equal(requests[1]?.messages.at(-1)?.content, "Read my instruction first.");
+        assert.match(dynamicContextText(requests[1]?.messages), /workEngineeringLedger/);
+        const handoff = dynamicContextText(requests[2]?.messages);
+        assert.include(handoff, "coordinatorHandoff");
+        for (const workId of ids) assert.include(handoff, workId);
+        for (const anchor of [branch, baseCommit, headCommit]) assert.include(handoff, anchor);
+        assert.equal(requests[2]?.messages.at(-1)?.role, "system");
+
+        const [systemRun, ...others] = yield* sql<{
+          readonly runId: NonNullable<typeof runId>;
+          readonly messageId: SilanMessageId;
+          readonly status: string;
+        }>`
+        SELECT run_id AS runId, input_message_id AS messageId, status
+        FROM silan_runs WHERE origin = 'coordinator_continuation'
+      `;
+        assert.lengthOf(others, 0);
+        assert.ok(systemRun);
+        assert.equal(systemRun.status, "completed");
+        assert.equal(
+          yield* experiences
+            .captureMessage(scope, systemRun.messageId, conversation.createdAt)
+            .pipe(
+              Effect.flip,
+              Effect.map(({ _tag }) => _tag),
+            ),
+          "SilanExperienceSourceNotFoundError",
+        );
+        const page = yield* service.getConversation(owner, { conversationId, includeRuns: true });
+        assert.deepEqual(
+          page.messages.map(({ content }) => content),
+          ["Read my instruction first.", "Start the work."],
+        );
+        assert.include(
+          page.runs?.find(({ id }) => id === systemRun.runId),
+          {
+            origin: "coordinator_continuation",
+            contextOrdinal: 3,
+            text: "Handled.",
+          },
+        );
+        const consumed = yield* sql<{ readonly runId: string; readonly count: number }>`
+        SELECT claimed_by_run_id AS runId, count(*) AS count FROM silan_coordinator_events
+        WHERE consumed_at IS NOT NULL GROUP BY claimed_by_run_id
+      `;
+        assert.deepEqual(consumed, [{ runId: systemRun.runId, count: 3 }]);
+
+        yield* runtime.drain("title");
+        assert.lengthOf(requests, 4);
+        assert.notInclude(dynamicContextText(requests[3]?.messages), "coordinatorHandoff");
+      }).pipe(Effect.provide(driver.pipe(Layer.provideMerge(SqlitePersistence.layerMemory))));
+    }),
+);
+
+it.effect(
+  "recovers a credential result from an older run and closes only orphaned attempt requests",
+  () =>
+    Effect.gen(function* () {
+      const requests: SilanModelRequest[] = [];
+      const driver = makeSilanLayer((request) => {
+        requests.push(request);
+        return reply("Handled.");
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const service = yield* SilanService.SilanService;
+        const runtime = yield* SilanRuntime;
+        yield* registerOwner();
+        const original = yield* service.createConversation(owner, {
+          ...createInput,
+          initialMessage: { content: "Original user turn", runRequest: { materials: [] } },
+        });
+        assert.ok(original.runId);
+        yield* runtime.drain("foreground");
+        const {
+          environmentId,
+          ownerScope,
+          id: conversationId,
+          createdByPrincipalId,
+        } = original.conversation;
+        const next = yield* service.appendUserMessage(owner, {
+          ...appendInput,
+          commandId: CommandId.make("credential-result-older-run"),
+          conversationId,
+          content: "Newer user turn",
+          expectedRevision: original.conversation.revision,
+          runRequest: { materials: [] },
+        });
+        assert.ok(next.runId);
+        yield* runtime.drain("foreground");
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const workId = SilanWorkId.make("a".repeat(32));
+        yield* sql`
+        INSERT INTO silan_work
+          (id, environment_id, owner_scope, principal_id, conversation_id, source_run_id, expires_at_ms, status, work_json)
+        VALUES (${workId}, ${environmentId}, ${ownerScope}, ${createdByPrincipalId}, ${conversationId},
+          ${original.runId}, 9999999, 'approved', ${coordinatorFixtureWork(original.conversation, workId)})
+      `;
+        yield* sql`
+        INSERT INTO silan_work_delegations
+          (work_id, attempt, thread_id, claim_id, directory, status, delegation_json)
+        VALUES (${workId}, 1, 'old-attempt', 'old-claim', '/test/old', 'needsVerification', '{"runId":"old-run"}'),
+          (${workId}, 2, 'live-attempt', 'live-claim', '/test/live', 'running', '{"runId":"live-run"}')
+      `;
+        yield* sql`
+        INSERT INTO orchestration_v2_projection_runs
+          (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES ('live-run', 'live-attempt', 1, 'test', 'waiting', ${now}, '{}')
+      `;
+        yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('live-item', 'live-attempt', 'live-run', 1, 'secret_request', 'waiting', ${now}, '{"secretStatus":"pending"}'),
+          ('old-item-in-live-thread', 'live-attempt', 'older-run', 2, 'secret_request', 'waiting', ${now}, '{"secretStatus":"pending"}')
+      `;
+        yield* sql`
+        INSERT INTO silan_credential_requests (request_id, environment_id, owner_scope, conversation_id, run_id,
+          status, label, reason, auto_continue, origin_kind, origin_thread_id, origin_turn_item_id,
+          origin_work_id, created_at, resolved_at)
+        VALUES
+          ('orphan', ${environmentId}, ${ownerScope}, ${conversationId}, ${original.runId},
+            'pending', 'Old', 'Old attempt', 0, 'botThread', 'old-attempt', 'old-item', ${workId}, ${now}, NULL),
+          ('live', ${environmentId}, ${ownerScope}, ${conversationId}, ${original.runId},
+            'pending', 'Live', 'Live attempt', 0, 'botThread', 'live-attempt', 'live-item', ${workId}, ${now}, NULL),
+          ('stale-run', ${environmentId}, ${ownerScope}, ${conversationId}, ${original.runId},
+            'pending', 'Stale', 'Different run', 0, 'botThread', 'live-attempt', 'old-item-in-live-thread', ${workId}, ${now}, NULL),
+          ('answered', ${environmentId}, ${ownerScope}, ${conversationId}, ${original.runId},
+            'cancelled', 'Declined', 'Prior turn', 1, 'silan', NULL, NULL, NULL, ${now}, ${now})
+      `;
+        yield* runtime.recover;
+        yield* runtime.recover;
+        yield* runtime.drain("foreground");
+        assert.deepEqual(
+          yield* sql`SELECT request_id, status, auto_continue FROM silan_credential_requests ORDER BY request_id`,
+          [
+            { request_id: "answered", status: "cancelled", auto_continue: 0 },
+            { request_id: "live", status: "pending", auto_continue: 0 },
+            { request_id: "orphan", status: "expired", auto_continue: 0 },
+            { request_id: "stale-run", status: "expired", auto_continue: 0 },
+          ],
+        );
+        assert.lengthOf(requests, 3);
+        assert.include(dynamicContextText(requests[2]?.messages), '"requestId":"answered"');
+        assert.include(dynamicContextText(requests[2]?.messages), '"status":"declined"');
+        assert.notInclude(dynamicContextText(requests[2]?.messages), '"requestId":"orphan"');
+        assert.isFalse(yield* runtime.executeOne("foreground"));
+      }).pipe(Effect.provide(driver.pipe(Layer.provideMerge(SqlitePersistence.layerMemory))));
+    }),
+);
+
+it.effect(
+  "releases an unconsumed coordinator batch after queued user preemption and startup recovery",
+  () =>
+    Effect.gen(function* () {
+      let systemRequests = 0;
+      const driver = makeSilanLayer((request) => {
+        if (!dynamicContextText(request.messages).includes("coordinatorHandoff"))
+          return reply("User reply.");
+        systemRequests += 1;
+        return reply("Recovered the handoff.");
+      });
+      yield* Effect.gen(function* () {
+        yield* registerOwner();
+        const service = yield* SilanService.SilanService;
+        const runtime = yield* SilanRuntime;
+        const runs = yield* SilanRunStore;
+        const sql = yield* SqlClient.SqlClient;
+        const { conversation } = yield* service.createConversation(owner, {
+          ...createInput,
+          initialMessage: { content: "Start.", runRequest: { materials: [] } },
+        });
+        yield* runtime.drain("foreground");
+        const { environmentId, ownerScope, id: conversationId } = conversation;
+        const scope = { environmentId, ownerScope, conversationId };
+        yield* runs.recordCoordinatorEvent({
+          ...scope,
+          eventKey: "held-until-recovery",
+          workId: SilanWorkId.make("d".repeat(32)),
+          kind: "work_failed",
+          attempt: 1,
+        });
+        const staged = yield* runtime.wakeCoordinatorIfIdle(scope);
+        assert.ok(staged);
+        yield* service.mutateQueue(owner, {
+          commandId: CommandId.make("preempt-staged-coordinator"),
+          conversationId,
+          change: { action: "enqueue", content: "Handle me first.", runRequest: { materials: [] } },
+        });
+        assert.isTrue(yield* runtime.executeOne("foreground"));
+        assert.equal((yield* runs.get(staged))?.status, "interrupted");
+        assert.isTrue(yield* runtime.executeOne("foreground"));
+        assert.equal(systemRequests, 0);
+
+        const startedRun = yield* runtime.wakeCoordinatorIfIdle(scope);
+        assert.ok(startedRun);
+        const outbox = yield* SilanOutbox;
+        yield* outbox.transaction(
+          Effect.gen(function* () {
+            const job = yield* outbox.claim("foreground");
+            assert.ok(job);
+            assert.equal(job.runId, startedRun);
+            assert.isTrue(yield* runs.start(job.runId, job.lease));
+          }),
+        );
+        yield* runtime.recover;
+        yield* runtime.drain("foreground");
+        assert.equal(systemRequests, 1);
+        const [consumed] = yield* sql<{ readonly runId: NonNullable<typeof staged> }>`
+        SELECT claimed_by_run_id AS runId FROM silan_coordinator_events
+        WHERE event_key = 'held-until-recovery' AND consumed_at IS NOT NULL
+      `;
+        assert.ok(consumed);
+        assert.notEqual(consumed.runId, staged);
+        assert.notEqual(consumed.runId, startedRun);
+        assert.equal((yield* runs.get(consumed.runId))?.text, "Recovered the handoff.");
+      }).pipe(Effect.provide(driver.pipe(Layer.provideMerge(SqlitePersistence.layerMemory))));
+    }),
 );
 
 it.effect("commits one generating receipt and rolls back an enqueue failure", () =>

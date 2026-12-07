@@ -201,12 +201,16 @@ export const SilanMessageClientMetadata = Schema.Struct({
   botMentions: Schema.optionalKey(SilanBotMentions),
 });
 
+export const SilanMessageOrigin = Schema.Literals(["user", "coordinator_continuation"]);
+export type SilanMessageOrigin = typeof SilanMessageOrigin.Type;
+
 export const SilanConversationMessage = Schema.Struct({
   ...silanRecordFields,
   id: SilanMessageId,
   conversationId: SilanConversationId,
   authorPrincipalId: SilanPrincipalId,
   kind: Schema.Literal("user"),
+  origin: Schema.optionalKey(SilanMessageOrigin),
   ordinal: PositiveInt,
   content: SilanMessageContentOrEmpty,
   attachments: Schema.optionalKey(SilanMessageAttachments),
@@ -215,7 +219,8 @@ export const SilanConversationMessage = Schema.Struct({
   steering: Schema.optionalKey(Schema.Literal(true)),
 }).check(
   Schema.makeFilter(
-    ({ content, attachments }) =>
+    ({ content, attachments, origin }) =>
+      origin === "coordinator_continuation" ||
       /\S/u.test(content) ||
       (attachments !== undefined && attachments.length > 0) ||
       "Message content or attachments are required",

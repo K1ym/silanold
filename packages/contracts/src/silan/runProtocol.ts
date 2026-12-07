@@ -28,6 +28,7 @@ import {
   SilanMessageAttachments,
   SilanMessageContentOrEmpty,
   SilanMessageId,
+  SilanMessageOrigin,
   SilanMessageInputMetadata,
   SilanObjectRef,
   SilanPrincipalId,
@@ -322,6 +323,7 @@ export type SilanRunActivity = typeof SilanRunActivity.Type;
 export const SilanRunSummary = Schema.Struct({
   id: SilanRunId,
   inputMessageId: SilanMessageId,
+  origin: Schema.optionalKey(SilanMessageOrigin),
   status: SilanRunStatus,
   failure: Schema.NullOr(SilanRunFailure),
   truncated: Schema.optionalKey(Schema.Literal(true)),
@@ -375,6 +377,7 @@ export const SILAN_RETRY_SAFE_ACTIVITY_KINDS = [
  */
 export function isSilanRunRetryable(run: SilanRunSummary): boolean {
   if (run.status !== "failed" || run.failure === null) return false;
+  if (run.origin === "coordinator_continuation") return false;
   return (
     (SILAN_RETRYABLE_FAILURES as ReadonlyArray<string>).includes(run.failure) &&
     (run.activity ?? []).every(
@@ -397,6 +400,7 @@ export const SilanRunProjection = Schema.Struct({
   ),
   text: Schema.String,
   sequence: NonNegativeInt,
+  contextOrdinal: Schema.optionalKey(PositiveInt),
 });
 export type SilanRunProjection = typeof SilanRunProjection.Type;
 

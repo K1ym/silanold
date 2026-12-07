@@ -13,6 +13,7 @@ export const recoverRuns = Effect.fn("SilanRecovery.recoverRuns")(function* (
       const classified = yield* outbox.recoverActions();
       yield* runs.recover(classified);
       yield* outbox.recover();
+      yield* runs.releaseCoordinatorEvents();
     }),
   );
 });

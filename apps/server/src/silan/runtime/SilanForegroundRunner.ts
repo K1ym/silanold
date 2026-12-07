@@ -211,6 +211,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
     let usedTokens = 0;
     let usedCostUsd = 0;
     let truncationRecoveries = 0;
+    let acknowledgedHandoff = false;
     const effectiveSelection = {
       ...binding.selection,
       model: initial.requestedModel ?? binding.selection.model,
@@ -341,6 +342,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         upcomingItems,
         workingDefaults,
         hasConversationWork,
+        workLedger,
         hasConversationNote,
         hasPersistedFoundMaterials,
       } = yield* loadRoundSnapshot(job, initial, epoch, basis, hasFoundMaterials);
@@ -430,6 +432,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
             ];
         const compiled = compileSilanContext({
           ...contextBasis,
+          ...(workLedger === undefined ? {} : { workLedger }),
           input: resolvedBasis.input,
           ...(resolvedBasis.inputImages.length > 0
             ? { inputImages: resolvedBasis.inputImages }
@@ -661,6 +664,20 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         );
       }).pipe(Effect.result);
       yield* flushRoundReasoning();
+      if (
+        initial.origin === "coordinator_continuation" &&
+        !acknowledgedHandoff &&
+        Result.isSuccess(answer) &&
+        (answer.success.calls.length > 0 || visibleText.slice(answerStart).trim())
+      ) {
+        yield* outbox.transaction(
+          Effect.gen(function* () {
+            yield* fenceRunning(job, run);
+            yield* runs.consumeCoordinatorEvents(run, run.id);
+          }),
+        );
+        acknowledgedHandoff = true;
+      }
       const finishTurn = hooks.emit({ phase: "turnEnd", runId: initial.id, turn: iteration + 1 });
       if (finalizing || Result.isFailure(answer) || !answer.success.calls.length) yield* finishTurn;
       if (finalizing) {

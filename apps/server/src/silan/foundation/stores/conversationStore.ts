@@ -950,7 +950,7 @@ export function makeConversationStore(
             AND m.owner_scope = r.owner_scope
             AND m.conversation_id = r.conversation_id
             AND m.message_id = r.input_message_id
-            AND m.lifecycle = 'active'
+            AND m.lifecycle = 'active' AND m.origin = 'user'
           WHERE r.environment_id = ${scope.environmentId}
             AND r.owner_scope = ${scope.ownerScope}
             AND r.conversation_id = ${scope.conversationId}

@@ -35,12 +35,21 @@ import type { SilanWork } from "@t3tools/contracts/silan/work";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import type { SilanJob } from "../../foundation/SilanOutbox.ts";
-import type { SilanCredentialContinuationItem } from "../../foundation/SilanRunStore.ts";
+import type {
+  SilanCredentialContinuationItem,
+  SilanRunScope,
+} from "../../foundation/SilanRunStore.ts";
 import type * as SilanStore from "../../foundation/SilanStore.ts";
 import type { NoteRun, SilanServiceContext } from "./shared.ts";
+
+const encodeCredentialEventKey = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Tuple([Schema.Literal("credential"), Schema.String, Schema.String, Schema.String]),
+  ),
+);
 
 export function makeCredentialMethods(
   ctx: SilanServiceContext,
@@ -128,46 +137,89 @@ export function makeCredentialMethods(
     function* (
       owner: SilanStore.SilanOwner,
       conversationId: SilanConversationId,
-      runId: SilanRunId,
-      items: ReadonlyArray<SilanCredentialContinuationItem>,
       sessionId?: AuthSessionId,
     ) {
-      if (items.length === 0) return undefined;
       const scope = {
         environmentId: owner.environmentId,
         ownerScope: owner.ownerScope,
         conversationId,
       };
-      const continued = yield* outbox
+      const result = yield* outbox
         .transaction(
           Effect.gen(function* () {
-            if (yield* runs.active(scope)) return undefined;
-            const epoch = yield* store.readEpoch(owner);
-            yield* outbox.retireRun(runId);
-            const requeued = yield* runs.requeueForCredentialResult(
-              scope,
-              runId,
-              sessionId,
-              epoch,
-              items,
+            if ((yield* runs.active(scope)) || (yield* runs.hasQueuedUserInput(scope)))
+              return undefined;
+            const pending = yield* credentials
+              .listPendingContinuations(owner, { conversationId })
+              .pipe(Effect.orDie);
+            if (pending.length === 0) return undefined;
+            const items = pending.map(({ request, outcome, credential }) =>
+              buildContinuationItem(request, outcome, credential),
             );
-            if (!requeued) return undefined;
+            const source = pending[0]?.request.runId;
+            let runId: SilanRunId | undefined;
+            // Preserve the in-place reply when the request still belongs to the latest user turn.
+            if (
+              source &&
+              pending.every(({ request }) => request.runId === source) &&
+              !(yield* runs.hasUnclaimedCoordinatorEvents(scope))
+            ) {
+              const epoch = yield* store.readEpoch(owner);
+              const resumed = yield* runs.requeueForCredentialResult(
+                scope,
+                source,
+                sessionId,
+                epoch,
+                items,
+              );
+              if (resumed) {
+                yield* outbox.retireRun(source);
+                yield* outbox.enqueue("foreground", resumed.runId, resumed.runId);
+                runId = resumed.runId;
+              }
+            }
+            if (!runId) {
+              for (const item of items) {
+                const safeItem = {
+                  requestId: item.requestId,
+                  status: item.status,
+                  label: "Credential request",
+                  ...(item.credential === undefined
+                    ? {}
+                    : {
+                        credential: {
+                          ...item.credential,
+                          name: item.credential.slug,
+                          previewHint: "",
+                        },
+                      }),
+                };
+                yield* runs.recordCoordinatorEvent({
+                  ...scope,
+                  eventKey: encodeCredentialEventKey([
+                    "credential",
+                    scope.environmentId,
+                    scope.ownerScope,
+                    item.requestId,
+                  ]),
+                  kind: "credential_resolved",
+                  credential: safeItem,
+                });
+              }
+            }
             yield* credentials
               .markContinuationsDispatched(
                 owner,
-                items.map((item) => item.requestId),
+                items.map(({ requestId }) => requestId),
               )
               .pipe(Effect.orDie);
-            yield* outbox.enqueue("foreground", requeued.runId, requeued.runId);
-            return requeued.runId;
+            return { runId };
           }),
         )
         .pipe(Effect.catchTags({ SqlError: Effect.die }));
-      if (continued !== undefined) {
-        yield* runs.publish(conversationId);
-        yield* outbox.wake("foreground");
-      }
-      return continued;
+      if (result?.runId !== undefined) yield* runs.publish(conversationId);
+      if (result !== undefined) yield* outbox.wake("foreground");
+      return result?.runId;
     },
   );
 
@@ -175,41 +227,37 @@ export function makeCredentialMethods(
     "SilanService.expirePendingCredentialRequestsUnlocked",
   )(function* (owner: SilanStore.SilanOwner, cutoff?: IsoDateTime) {
     const expired = yield* credentials.expirePendingRequests(owner, cutoff);
-    const resumedRunIds: SilanRunId[] = [];
+    const conversations = new Set<SilanConversationId>();
     for (const request of expired) {
       yield* publishCredentialRequestUpdated(owner, request);
-      if (request.autoContinue && request.conversationId !== null && request.runId !== null) {
-        const resumed = yield* scheduleCredentialContinuation(
-          owner,
-          request.conversationId,
-          request.runId,
-          [buildContinuationItem(request, "expired")],
-        );
-        if (resumed !== undefined) resumedRunIds.push(resumed);
-      }
+      if (request.autoContinue && request.conversationId !== null)
+        conversations.add(request.conversationId);
     }
+    const resumedRunIds: SilanRunId[] = [];
+    for (const conversationId of conversations) {
+      const resumed = yield* scheduleCredentialContinuation(owner, conversationId);
+      if (resumed !== undefined) resumedRunIds.push(resumed);
+    }
+    if (conversations.size) yield* outbox.wake("foreground");
     return { expired, resumedRunIds };
   });
 
-  const recoverWork = Effect.all([
-    delegation?.recover(publishWorkChange, publishLiveEvent) ?? Effect.void,
-    bots.recover(publishLiveEvent),
-    credentials.expireAllPendingRequests().pipe(
-      Effect.flatMap((expired) =>
-        Effect.forEach(expired, (request) =>
-          publishCredentialRequestUpdated(
-            {
-              environmentId: request.environmentId,
-              ownerScope: request.ownerScope,
-              principalId: SilanPrincipalId.make(request.ownerScope),
-            },
-            request,
-          ),
-        ),
-      ),
-      Effect.ignore,
-    ),
-  ]).pipe(Effect.asVoid);
+  const recoverWork = Effect.gen(function* () {
+    yield* delegation?.recover(publishWorkChange, publishLiveEvent) ?? Effect.void;
+    yield* bots.recover(publishLiveEvent);
+    const expired = yield* credentials.expireAllPendingRequests().pipe(Effect.orDie);
+    const orphaned = yield* credentials.reconcilePendingRequestsOnStartup().pipe(Effect.orDie);
+    for (const request of [...expired, ...orphaned]) {
+      yield* publishCredentialRequestUpdated(
+        {
+          environmentId: request.environmentId,
+          ownerScope: request.ownerScope,
+          principalId: SilanPrincipalId.make(request.ownerScope),
+        },
+        request,
+      );
+    }
+  });
 
   const listCredentials = Effect.fn("SilanService.listCredentials")(function* (
     caller: SilanStore.SilanCaller,
@@ -310,19 +358,13 @@ export function makeCredentialMethods(
         }
       }
       let resumedRunId: SilanRunId | undefined;
-      if (
-        resolved.transitioned &&
-        resolved.request.autoContinue &&
-        resolved.request.conversationId !== null &&
-        resolved.request.runId !== null
-      ) {
+      if (resolved.request.conversationId !== null) {
         resumedRunId = yield* scheduleCredentialContinuation(
           owner,
           resolved.request.conversationId,
-          resolved.request.runId,
-          [buildContinuationItem(resolved.request, resolved.outcome, resolved.credential)],
           caller?.sessionId,
         );
+        yield* outbox.wake("foreground");
       }
       return {
         request: resolved.request,
@@ -420,25 +462,19 @@ export function makeCredentialMethods(
   const dispatchPendingCredentialContinuation = Effect.fn(
     "SilanService.dispatchPendingCredentialContinuation",
   )(
-    function* (run: {
-      readonly id: SilanRunId;
-      readonly conversationId: SilanConversationId;
-      readonly sessionId: AuthSessionId;
-    }) {
-      const owner = yield* store.resolveRunOwner(run.sessionId).pipe(Effect.option);
-      if (Option.isNone(owner)) return false;
-      const pending = yield* credentials
-        .listPendingContinuationsForRun(owner.value, run.id)
-        .pipe(Effect.orElseSucceed(() => []));
-      if (pending.length === 0) return false;
-      const items = pending.map(({ request, outcome, credential }) =>
-        buildContinuationItem(request, outcome, credential),
-      );
+    function* (run: SilanRunScope & { readonly sessionId: AuthSessionId }) {
+      const owner = yield* store
+        .resolveRunOwner(run.sessionId)
+        .pipe(Effect.catchTags({ SilanAccessDeniedError: () => Effect.undefined }));
+      if (
+        !owner ||
+        owner.environmentId !== run.environmentId ||
+        owner.ownerScope !== run.ownerScope
+      )
+        return false;
       const resumed = yield* scheduleCredentialContinuation(
-        owner.value,
+        owner,
         run.conversationId,
-        run.id,
-        items,
         run.sessionId,
       );
       return resumed !== undefined;
