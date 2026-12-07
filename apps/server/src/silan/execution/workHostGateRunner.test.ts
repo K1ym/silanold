@@ -32,7 +32,6 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -45,7 +44,12 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import type { SilanCredentials } from "../foundation/SilanCredentials.ts";
 import type { SilanOwner } from "../foundation/SilanStore.ts";
 import type * as SilanExecutionPort from "./port/SilanExecutionPort.ts";
-import { makeWorkHostGateRunner, type HostGateProcessRequest } from "./workHostGateRunner.ts";
+import {
+  makeWorkHostGateRunner,
+  runHostGit,
+  type HostGateProcessRequest,
+  type WorkHostGateProgress,
+} from "./workHostGateRunner.ts";
 
 const ENV_ID = EnvironmentId.make("env-gate-test");
 const OWNER_SCOPE = SilanScopeId.make("personal:gate-owner");
@@ -59,8 +63,6 @@ const WORK_ID = SilanWorkId.make("e".repeat(32));
 const RUN_ID = SilanRunId.make("f".repeat(32));
 const THREAD_ID = ThreadId.make("thread-gate-1");
 const CRED_ID = SilanCredentialId.make("cred-gate-token");
-const BASE_SHA = "1".repeat(40);
-const HEAD_SHA = "2".repeat(40);
 const OTHER_SHA = "3".repeat(40);
 const SECRET_VALUE = "ghp_host_gate_super_secret_token_9876543210";
 
@@ -78,7 +80,7 @@ const testLayer = Layer.mergeAll(
   SqlitePersistence.layerMemory,
 );
 
-function makeSeedWork(workDir: string): SilanWork {
+function makeSeedWork(workDir: string, baseCommit: string): SilanWork {
   return {
     id: WORK_ID,
     environmentId: ENV_ID,
@@ -102,13 +104,13 @@ function makeSeedWork(workDir: string): SilanWork {
       mountId: MOUNT_ID,
       directory: workDir,
       branch: "t3/gate-test",
-      baseCommit: BASE_SHA,
+      baseCommit,
     },
     expiresAt: IsoDateTime.make("2026-12-08T00:00:00.000Z"),
   };
 }
 
-function makeSeedDelegation(): SilanWorkDelegation {
+function makeSeedDelegation(baseCommit: string, headCommit: string): SilanWorkDelegation {
   const now = IsoDateTime.make("2026-12-07T00:00:00.000Z");
   return {
     attempt: 1,
@@ -131,8 +133,8 @@ function makeSeedDelegation(): SilanWorkDelegation {
       checkpoint: null,
       gitHandoff: {
         branch: "t3/gate-test",
-        baseCommit: BASE_SHA,
-        headCommit: HEAD_SHA,
+        baseCommit,
+        headCommit,
         collectionStatus: "complete",
         dirtyWorktree: false,
         uncommittedCount: 0,
@@ -152,7 +154,37 @@ const seedTables = Effect.fn("WorkHostGateRunnerTest.seedTables")(function* (
   const sql = yield* SqlClient.SqlClient;
   const now = "2026-12-07T00:00:00.000Z";
   const expiresAtMs = 1_796_688_000_000;
-  const work = makeSeedWork(workDir);
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const git = (...args: string[]) => runHostGit(workDir, args);
+  const commit = (message: string) =>
+    git(
+      "-c",
+      "user.name=Gate Test",
+      "-c",
+      "user.email=gate@example.test",
+      "commit",
+      "-qm",
+      message,
+    );
+  yield* git("init", "-q");
+  yield* fs.makeDirectory(path.join(workDir, "packages/notes"), { recursive: true });
+  yield* fs.writeFileString(
+    path.join(workDir, "packages/notes/package.json"),
+    JSON.stringify({
+      name: "@t3tools/notes",
+      scripts: { typecheck: "check" },
+    }),
+  );
+  yield* fs.writeFileString(path.join(workDir, "packages/notes/index.ts"), "export const a = 1;");
+  yield* git("add", ".");
+  yield* commit("base");
+  const baseCommit = (yield* git("rev-parse", "HEAD")).trim();
+  yield* fs.writeFileString(path.join(workDir, "packages/notes/index.ts"), "export const a = 2;");
+  yield* git("add", ".");
+  yield* commit("candidate");
+  const headCommit = (yield* git("rev-parse", "HEAD")).trim();
+  const work = makeSeedWork(workDir, baseCommit);
   yield* sql`
     INSERT INTO silan_scope_states (
       environment_id, owner_scope, owner_principal_id, scope_context_epoch, event_sequence,
@@ -215,7 +247,7 @@ const seedTables = Effect.fn("WorkHostGateRunnerTest.seedTables")(function* (
       ${expiresAtMs}, 'completed', ${encodeWork(work)}, ${SPACE_ID}, ${MOUNT_ID}
     )
   `;
-  return { work, delegation: makeSeedDelegation() };
+  return { work, delegation: makeSeedDelegation(baseCommit, headCommit), baseCommit, headCommit };
 });
 
 function makeMockCredentials(): SilanCredentials["Service"] {
@@ -277,7 +309,12 @@ describe("workHostGateRunner", () => {
             'MODE=$(stat -c "%a" "$GATE_SECRET_FILE")',
             'TOKEN=$(cat "$GATE_SECRET_FILE")',
             'echo "secret_path=$GATE_SECRET_FILE mode=$MODE token=$TOKEN args=$*"',
+            'echo "[colab-check] uploading candidate"',
+            'echo "[gate] typecheck:$GATE_PKGS"',
+            'echo "checkout=$(git rev-parse HEAD)"',
+            'echo "[gate] lint"',
             'echo "[gate] ALL PASSED"',
+            'echo "COLAB_RC=0"',
           ].join("\n"),
         );
 
@@ -288,6 +325,9 @@ describe("workHostGateRunner", () => {
             "#!/usr/bin/env bash",
             "set -euo pipefail",
             'echo "failed_path=$GATE_SECRET_FILE"',
+            'echo "[gate] typecheck"',
+            'echo "src/index.ts:1 - error TS2322"',
+            'for (( i=0; i<1000; i++ )); do printf "%0100d\\n" "$i"; done',
             "exit 2",
           ].join("\n"),
         );
@@ -295,7 +335,7 @@ describe("workHostGateRunner", () => {
         const outsideScript = path.join(outsideDir, "escape.sh");
         yield* fs.writeFileString(outsideScript, "#!/usr/bin/env bash\necho '[gate] ALL PASSED'\n");
 
-        const { work, delegation } = yield* seedTables(mountRoot, workDir);
+        const { work, delegation, headCommit, baseCommit } = yield* seedTables(mountRoot, workDir);
         const recordedReceipts: SilanWorkGateReceipt[] = [];
         const execution = {
           collectWorkGitHandoff: () => Effect.succeed(delegation.result!.gitHandoff!),
@@ -308,6 +348,14 @@ describe("workHostGateRunner", () => {
           random,
           execution,
           credentials: makeMockCredentials(),
+          resolveProfile: (_owner, _work, profileId) =>
+            Effect.succeed(
+              profileId === "explicit-gate"
+                ? { scriptPath: passScript, credentialIds: [CRED_ID] }
+                : profileId === "failure"
+                  ? { scriptPath: failScript, credentialIds: [CRED_ID] }
+                  : undefined,
+            ),
           lock,
           latest: () => Effect.succeed({ directory: workDir, providerSequence: 1, delegation }),
           loadRedactionSecrets: () => Effect.succeed([]),
@@ -331,7 +379,7 @@ describe("workHostGateRunner", () => {
         const escaped = yield* runner
           .runWorkGate(owner, {
             workId: WORK_ID,
-            headCommit: HEAD_SHA,
+            headCommit,
             kind: "explicit-gate",
             scriptPath: outsideScript,
             targetPaths: ["src/index.ts"],
@@ -358,37 +406,83 @@ describe("workHostGateRunner", () => {
         }
 
         // 3. Passing gate: stages 0600 file, redacts token & temp path, records receipt, cleans up
-        const passResult = yield* runner.runWorkGate(owner, {
-          workId: WORK_ID,
-          headCommit: HEAD_SHA,
-          kind: "explicit-gate",
-          scriptPath: passScript,
-          targetPaths: ["src/index.ts"],
-          credentialIds: [CRED_ID],
-        });
+        const progress: WorkHostGateProgress[] = [];
+        const scope = yield* Effect.scope;
+        const passJob = yield* runner.start(
+          scope,
+          owner,
+          {
+            workId: WORK_ID,
+            headCommit,
+            profileId: "explicit-gate",
+            targetPaths: ["src/index.ts"],
+          },
+          (value) => progress.push(value),
+        );
+        const passResult = yield* passJob.awaitResult;
         expect(passResult.receipt.exitCode).toBe(0);
         expect(passResult.receipt.allPassed).toBe(true);
         expect(passResult.receipt.summary).toContain("mode=600");
         expect(passResult.receipt.summary).not.toContain(SECRET_VALUE);
         expect(passResult.receipt.summary).toContain("[REDACTED_GATE_TEMP]");
         expect(recordedReceipts).toHaveLength(1);
+        expect(progress.map((item) => item.phase)).toEqual(
+          expect.arrayContaining(["preparing", "uploading", "typecheck", "lint", "finished"]),
+        );
+        expect(passResult.diagnostics).toContain("@t3tools/notes");
+        expect(passResult.diagnostics).toContain(`checkout=${headCommit}`);
+        expect(JSON.stringify(progress)).not.toContain(SECRET_VALUE);
 
         // 4. Failing gate: records exit code & allPassed=false
-        const failResult = yield* runner.runWorkGate(owner, {
+        const failJob = yield* runner.start(scope, owner, {
           workId: WORK_ID,
-          headCommit: HEAD_SHA,
-          kind: "explicit-gate",
-          scriptPath: failScript,
+          headCommit,
+          profileId: "failure",
           targetPaths: ["src/index.ts"],
-          credentialIds: [CRED_ID],
         });
+        const failResult = yield* failJob.awaitResult;
+        expect(failResult.diagnostics.length).toBeLessThanOrEqual(8_000);
+        expect(failResult.diagnostics).toContain("error TS2322");
+        expect(failResult.failureStage).toBe("typecheck");
         expect(failResult.receipt.exitCode).toBe(2);
         expect(failResult.receipt.allPassed).toBe(false);
         expect(recordedReceipts).toHaveLength(2);
+
+        yield* fs.writeFileString(passScript, "echo '[gate] ALL PASSED'\necho 'COLAB_RC=4'\n");
+        const contradictory = yield* runner.runWorkGate(owner, {
+          workId: WORK_ID,
+          headCommit,
+          kind: "explicit-gate",
+          scriptPath: passScript,
+          targetPaths: [],
+        });
+        expect(contradictory.receipt.allPassed).toBe(false);
+
+        // The host script drifts the source worktree while the actual test checkout stays pinned.
+        yield* fs.writeFileString(
+          passScript,
+          [
+            `git -C '${workDir}' reset --hard ${baseCommit} >/dev/null`,
+            `test "$(git rev-parse HEAD)" = ${headCommit} || exit 3`,
+            "echo '[gate] ALL PASSED'",
+          ].join("\n"),
+        );
+        const driftJob = yield* runner.start(scope, owner, {
+          workId: WORK_ID,
+          headCommit,
+          profileId: "explicit-gate",
+          targetPaths: [],
+        });
+        const drift = yield* driftJob.awaitResult;
+        expect(drift).toMatchObject({
+          candidateDrifted: true,
+          allPassed: false,
+          receipt: { exitCode: 0 },
+        });
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect(
+  it.live(
     "unconditionally removes staged 0600 temp secret files when gate execution is interrupted",
     () =>
       Effect.gen(function* () {
@@ -406,7 +500,7 @@ describe("workHostGateRunner", () => {
         const scriptPath = path.join(mountRoot, "gate.sh");
         yield* fs.writeFileString(scriptPath, "#!/usr/bin/env bash\necho ok\n");
 
-        const { work, delegation } = yield* seedTables(mountRoot, workDir);
+        const { work, delegation, headCommit } = yield* seedTables(mountRoot, workDir);
         const started = yield* Deferred.make<string>();
 
         const execution = {
@@ -420,6 +514,7 @@ describe("workHostGateRunner", () => {
           random,
           execution,
           credentials: makeMockCredentials(),
+          resolveProfile: () => Effect.succeed({ scriptPath, credentialIds: [CRED_ID] }),
           lock,
           latest: () => Effect.succeed({ directory: workDir, providerSequence: 1, delegation }),
           loadRedactionSecrets: () => Effect.succeed([]),
@@ -436,20 +531,24 @@ describe("workHostGateRunner", () => {
             }).pipe(Effect.orDie),
         });
 
-        const fiber = yield* Effect.forkChild(
-          runner.runWorkGate(owner, {
-            workId: WORK_ID,
-            headCommit: HEAD_SHA,
-            kind: "explicit-gate",
-            scriptPath,
-            targetPaths: ["src/index.ts"],
-            credentialIds: [CRED_ID],
-          }),
-        );
-
+        const scope = yield* Effect.scope;
+        const input = {
+          workId: WORK_ID,
+          headCommit,
+          profileId: "explicit-gate",
+          targetPaths: ["src/index.ts"],
+        };
+        const progress: WorkHostGateProgress[] = [];
+        const job = yield* runner.start(scope, owner, input, (snapshot) => progress.push(snapshot));
         const stagedFile = yield* Deferred.await(started);
-        expect(stagedFile.length).toBeGreaterThan(0);
-        yield* Fiber.interrupt(fiber);
+        expect(runner.current(WORK_ID)).toMatchObject({ status: "running" });
+        const duplicate = yield* runner.start(scope, owner, input).pipe(Effect.flip);
+        expect(duplicate).toMatchObject({ reason: "invalidResultState" });
+
+        expect(yield* runner.cancel(WORK_ID)).toBe(true);
+        expect(yield* job.awaitResult.pipe(Effect.exit)).toMatchObject({ _tag: "Failure" });
+        expect(runner.current(WORK_ID)).toBeUndefined();
+        expect(progress.at(-1)?.status).toBe("cancelled");
 
         expect(yield* fs.exists(stagedFile)).toBe(false);
         expect(yield* fs.exists(path.dirname(stagedFile))).toBe(false);

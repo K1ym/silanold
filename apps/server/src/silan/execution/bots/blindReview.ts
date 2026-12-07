@@ -3,8 +3,6 @@ import {
   SilanBlindReviewId,
   SilanMutateBotGroupResult,
   type SilanBlindReview,
-  type SilanBlindReviewOwnerDecision,
-  type SilanBlindReviewOwnerDecisionOption,
   type SilanBlindReviewRound1Entry,
   type SilanBlindReviewRound2Entry,
   type SilanBlindReviewSubject,
@@ -24,11 +22,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 
 import type { SilanOwner } from "../../foundation/SilanStore.ts";
 import type { SilanModelBinding } from "../../model/SilanModelDriver.ts";
-import type { BotPromptDisclosureSlice, SilanBotPrompts } from "./botPrompts.ts";
+import type { SilanBotPrompts } from "./botPrompts.ts";
 import type { SilanBotShared } from "./botRunners.ts";
 import {
   decodeGroup,
@@ -41,7 +38,25 @@ import {
   type SilanBotDeps,
 } from "./botShared.ts";
 
-export const BLIND_REVIEW_SEAT_TIMEOUT_MS = 60_000;
+import {
+  BLIND_REVIEW_SEAT_TIMEOUT_MS,
+  buildRound1SeatPrompt,
+  buildRound2CritiquePrompt,
+  clampText,
+  extractJsonObjectText,
+  formatSubjectBlock,
+  joinSections,
+  normalizeOwnerDecision,
+  runReviewModelTurn,
+  sanitizeBlindReviewDisclosure,
+} from "./workBlindReview.ts";
+
+export {
+  BLIND_REVIEW_SEAT_TIMEOUT_MS,
+  buildRound1SeatPrompt,
+  buildRound2CritiquePrompt,
+  sanitizeBlindReviewDisclosure,
+};
 const MAX_BLIND_REVIEW_HISTORY = 16;
 const mutateGroupReceiptCodec = Schema.fromJsonString(SilanMutateBotGroupResult);
 
@@ -71,167 +86,6 @@ const isSeatTerminal = (status: SilanBlindReviewRound1Entry["status"]): boolean 
   status === "submitted" || status === "abstained";
 const isReviewTerminal = (status: SilanBlindReview["status"]): boolean =>
   status === "concluded" || status === "cancelled";
-const clampText = (value: string, max: number): string => value.trim().slice(0, max);
-
-const isAllowedBlindReviewMemory = (entry: {
-  readonly origin?: string | undefined;
-  readonly sensitivity?: string | undefined;
-  readonly kind?: string | undefined;
-}): boolean =>
-  entry.origin !== "thirdPartyClaim" &&
-  entry.sensitivity !== "sensitive" &&
-  entry.sensitivity !== "commemorative" &&
-  entry.kind !== "commemorative" &&
-  entry.kind !== "witness";
-
-export function sanitizeBlindReviewDisclosure(
-  disclosure: BotPromptDisclosureSlice | undefined,
-): BotPromptDisclosureSlice | undefined {
-  if (!disclosure) return undefined;
-  return {
-    pinnedRules: disclosure.pinnedRules.filter(isAllowedBlindReviewMemory),
-    spaceMemories: disclosure.spaceMemories.filter(isAllowedBlindReviewMemory),
-    botMemories: disclosure.botMemories.filter(isAllowedBlindReviewMemory),
-    grantedMemories: disclosure.grantedMemories.filter(({ entry }) =>
-      isAllowedBlindReviewMemory(entry),
-    ),
-    skillNoteSections: disclosure.skillNoteSections,
-    spaceRulesSections: disclosure.spaceRulesSections,
-  };
-}
-
-function formatDisclosureContext(disclosure: BotPromptDisclosureSlice | undefined): string {
-  const safe = sanitizeBlindReviewDisclosure(disclosure);
-  if (!safe) return "";
-  const sections: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
-    ["Space rules:", safe.pinnedRules.map((rule) => clampText(rule.body, 400))],
-    [
-      "Your specialty notes:",
-      safe.skillNoteSections
-        .slice(0, 6)
-        .map((section) => `${section.heading}: ${clampText(section.markdown, 600)}`),
-    ],
-    [
-      "Your scoped memories:",
-      safe.botMemories.slice(0, 6).map((entry) => clampText(entry.body, 400)),
-    ],
-    [
-      "Shared space context:",
-      safe.spaceMemories.slice(0, 6).map((entry) => clampText(entry.body, 400)),
-    ],
-  ];
-  return sections
-    .flatMap(([heading, items]) =>
-      items.length === 0 ? [] : [heading, ...items.map((i) => `- ${i}`)],
-    )
-    .join("\n");
-}
-
-function formatSubjectBlock(subject: SilanBlindReviewSubject): string {
-  return [
-    `Review subject:\n${subject.summary}`,
-    subject.workId !== undefined ? `Bound Work ID: ${subject.workId}` : null,
-    subject.headCommit !== undefined ? `Head Commit: ${subject.headCommit}` : null,
-  ]
-    .filter((line): line is string => line !== null)
-    .join("\n");
-}
-
-function formatBotIdentityHeader(
-  bot: Pick<SilanBot, "name" | "summary" | "instructions">,
-  roleLine: string,
-): ReadonlyArray<string | null> {
-  return [
-    roleLine,
-    `Specialty: ${bot.summary}`,
-    bot.instructions.trim() ? `Operating instructions:\n${bot.instructions.trim()}` : null,
-  ];
-}
-
-const joinSections = (sections: ReadonlyArray<string | null | undefined>): string =>
-  sections.filter((s): s is string => Boolean(s && s.length > 0)).join("\n\n");
-
-// Round 1 deliberately accepts NO peer entries so cross-seat leakage is structurally impossible.
-export function buildRound1SeatPrompt(input: {
-  readonly bot: Pick<SilanBot, "id" | "name" | "summary" | "instructions">;
-  readonly groupTitle: string;
-  readonly groupGoal: string | null;
-  readonly subject: SilanBlindReviewSubject;
-  readonly disclosure?: BotPromptDisclosureSlice | undefined;
-}): { readonly systemPrompt: string; readonly userPrompt: string } {
-  return {
-    systemPrompt: joinSections([
-      ...formatBotIdentityHeader(
-        input.bot,
-        `You are ${input.bot.name}, participating as an independent read-only reviewer in Group "${input.groupTitle}".`,
-      ),
-      [
-        "Blind Review Round 1 (Sealed Independent Evaluation) rules:",
-        "1. Evaluate the subject independently from first principles. Other seats' views are sealed and hidden from you.",
-        "2. Strictly read-only: do not assume unverified edits or external facts.",
-        "3. Memory boundary: treat any unverified external assertion as a thirdPartyClaim; never promote it as confirmed fact.",
-        "4. Be concrete and concise: list verified strengths, concrete risks/flaws, missing edge cases, and your clear recommendation.",
-      ].join("\n"),
-      formatDisclosureContext(input.disclosure),
-    ]),
-    userPrompt: joinSections([
-      input.groupGoal ? `Group goal: ${input.groupGoal}` : null,
-      formatSubjectBlock(input.subject),
-      "Submit your independent Round 1 review now.",
-    ]),
-  };
-}
-
-export function buildRound2CritiquePrompt(input: {
-  readonly bot: Pick<SilanBot, "id" | "name" | "summary" | "instructions">;
-  readonly groupTitle: string;
-  readonly groupGoal: string | null;
-  readonly subject: SilanBlindReviewSubject;
-  readonly round1Entries: ReadonlyArray<{
-    readonly botId: SilanBotId;
-    readonly botName: string;
-    readonly status: SilanBlindReviewRound1Entry["status"];
-    readonly sealed: boolean;
-    readonly content?: string | undefined;
-    readonly abstainReason?: string | undefined;
-  }>;
-  readonly disclosure?: BotPromptDisclosureSlice | undefined;
-}): { readonly systemPrompt: string; readonly userPrompt: string } {
-  if (input.round1Entries.some((entry) => entry.sealed)) {
-    throw new Error("Round 2 critique prompt cannot be constructed while Round 1 is still sealed");
-  }
-  const unsealedBlock = input.round1Entries
-    .map((entry) => {
-      const tag = entry.botId === input.bot.id ? " (you)" : " (peer thirdPartyClaim)";
-      return entry.status === "abstained"
-        ? `### ${entry.botName}${tag}\n[Abstained${entry.abstainReason ? `: ${entry.abstainReason}` : ""}]`
-        : `### ${entry.botName}${tag}\n${entry.content ?? ""}`;
-    })
-    .join("\n\n");
-  return {
-    systemPrompt: joinSections([
-      ...formatBotIdentityHeader(
-        input.bot,
-        `You are ${input.bot.name}, participating in Round 2 (Cross-Critique) of a 2-round blind review in Group "${input.groupTitle}".`,
-      ),
-      [
-        "Blind Review Round 2 (Cross-Critique) rules:",
-        "1. All Round 1 evaluations have now been atomically unsealed.",
-        "2. Treat peers' Round 1 claims strictly as thirdPartyClaim inputs until verified against the subject.",
-        "3. Focus ONLY on concrete factual errors, missed edge cases, hidden trade-offs, or false consensus.",
-        "4. Do NOT output empty agreement or politeness filler. This is the final review round before moderator synthesis (no Round 3).",
-      ].join("\n"),
-      formatDisclosureContext(input.disclosure),
-    ]),
-    userPrompt: joinSections([
-      input.groupGoal ? `Group goal: ${input.groupGoal}` : null,
-      formatSubjectBlock(input.subject),
-      `Unsealed Round 1 evaluations:\n\n${unsealedBlock}`,
-      "Provide your focused Round 2 cross-critique now.",
-    ]),
-  };
-}
-
 function buildModeratorSynthesisPrompt(input: {
   readonly moderatorName: string;
   readonly moderatorInstructions?: string | undefined;
@@ -293,17 +147,6 @@ function buildModeratorSynthesisPrompt(input: {
   };
 }
 
-function extractJsonObjectText(raw: string): string | null {
-  const trimmed = raw.trim();
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/iu.exec(trimmed);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
-  const firstBrace = candidate.indexOf("{");
-  const lastBrace = candidate.lastIndexOf("}");
-  return firstBrace === -1 || lastBrace <= firstBrace
-    ? null
-    : candidate.slice(firstBrace, lastBrace + 1);
-}
-
 function normalizeStringList(raw: unknown, maxItems: number, maxLen: number): Array<string> {
   if (!Array.isArray(raw)) return [];
   const items: Array<string> = [];
@@ -316,28 +159,6 @@ function normalizeStringList(raw: unknown, maxItems: number, maxLen: number): Ar
     }
   }
   return items;
-}
-
-function normalizeOwnerDecision(raw: unknown): SilanBlindReviewOwnerDecision | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const record = raw as Record<string, unknown>;
-  const summary = typeof record.summary === "string" ? clampText(record.summary, 1_000) : "";
-  if (summary.length === 0 || !Array.isArray(record.options)) return undefined;
-  const options: Array<SilanBlindReviewOwnerDecisionOption> = [];
-  const seenIds = new Set<string>();
-  for (const [index, entry] of record.options.entries()) {
-    if (!entry || typeof entry !== "object") continue;
-    const opt = entry as Record<string, unknown>;
-    const label = typeof opt.label === "string" ? clampText(opt.label, 160) : "";
-    if (label.length === 0) continue;
-    const rawId = typeof opt.id === "string" ? clampText(opt.id, 64) : `option-${index + 1}`;
-    const id = rawId.length > 0 && !seenIds.has(rawId) ? rawId : `option-${index + 1}`;
-    seenIds.add(id);
-    const rationale = typeof opt.rationale === "string" ? clampText(opt.rationale, 600) : "";
-    options.push({ id, label, ...(rationale.length > 0 ? { rationale } : {}) });
-    if (options.length >= 6) break;
-  }
-  return options.length >= 2 ? { summary, options } : undefined;
 }
 
 export function parseModeratorSynthesisResponse(
@@ -613,15 +434,11 @@ export function makeBlindReviewEngine(
       tools: [],
       ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
     };
-    const collected = yield* binding.stream(request).pipe(
-      Stream.runFold(
-        () => "",
-        (acc, event) => (event.type === "textDelta" ? acc + event.text : acc),
-      ),
+    const collected = yield* runReviewModelTurn(binding, request).pipe(
       Effect.timeoutOption(Duration.millis(BLIND_REVIEW_SEAT_TIMEOUT_MS)),
     );
     if (Option.isNone(collected)) return { ok: false as const, reason: "timeout" as const };
-    const text = collected.value.trim();
+    const text = collected.value.text.trim();
     return text.length === 0
       ? { ok: false as const, reason: "emptyResponse" as const }
       : { ok: true as const, text };
