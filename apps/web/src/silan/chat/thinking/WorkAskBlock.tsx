@@ -1,8 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import type { SilanCompanionAvatarInput } from "@t3tools/client-runtime/state/silan";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SilanDelegationAskRule } from "@t3tools/contracts/silan/delegation";
-import type { SilanWork, SilanWorkPendingReason } from "@t3tools/contracts/silan/work";
+import type {
+  SilanWork,
+  SilanWorkExecutorOption,
+  SilanWorkPendingReason,
+} from "@t3tools/contracts/silan/work";
 import { T, useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, FileTextIcon } from "lucide-react";
 import { useState } from "react";
@@ -10,12 +15,22 @@ import { useState } from "react";
 import { InlineButton } from "../../../components/ui/button";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { cn } from "../../../lib/utils";
+import { silanTopicPanelRef, useRightPanelStore } from "../../../rightPanelStore";
+import { serverEnvironment } from "../../../state/server";
 import { formatDayAwareTimestamp } from "../../../timestampFormat";
 import { SilanCompanionAvatar } from "../../silanAvatars";
 import {
   hasWorkCredentialBindings,
   SilanWorkCredentialBindings,
 } from "../credentials/SilanWorkCredentialBindings";
+import { WorkInlineModelSelector } from "../inlineBlocks/WorkInlineModelSelector";
+import {
+  listWorkModels,
+  resolveWorkModelSelection,
+  type ResolvedWorkModelSelection,
+  type WorkDraftModelSelection,
+  type WorkExecutorCatalogEntry,
+} from "../inlineBlocks/workWaveModelOptions.logic";
 import {
   extractWorkFileBasename,
   formatWorkRunnerName,
@@ -88,7 +103,7 @@ function formatSinglePendingReason(
   }
 }
 
-function formatPendingReasons(work: SilanWork, gt: ReturnType<typeof useGT>): string {
+export function formatPendingReasons(work: SilanWork, gt: ReturnType<typeof useGT>): string {
   const reasons = work.approval?.pendingReasons ?? [];
   const scope = work.approval?.scope;
   const parts: string[] = [];
@@ -249,8 +264,11 @@ export function WorkAskBlock({
   companionAvatar,
   actorName,
   pager,
-  onRememberSelection,
   onOpenWorkInPanel,
+  executors: explicitExecutors,
+  modelSelection: controlledSelection,
+  onModelSelectionChange,
+  onApproveWithSelection,
 }: {
   readonly environmentId: EnvironmentId;
   readonly work: SilanWork;
@@ -267,12 +285,65 @@ export function WorkAskBlock({
   readonly onOpenWorkInPanel?:
     | ((work: SilanWork, subtab?: "steps" | "diff" | "terminal") => void)
     | undefined;
+  readonly executors?:
+    | ReadonlyArray<SilanWorkExecutorOption | WorkExecutorCatalogEntry>
+    | undefined;
+  readonly modelSelection?: ResolvedWorkModelSelection | undefined;
+  readonly onModelSelectionChange?: ((patch: WorkDraftModelSelection) => void) | undefined;
+  readonly onApproveWithSelection?: ((selection: ResolvedWorkModelSelection) => void) | undefined;
 }) {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const [inspectOpen, setInspectOpen] = useState(false);
   const [focusScope, setFocusScope] = useState<"none" | "card" | "child">("none");
+  const [localDraft, setLocalDraft] = useState<WorkDraftModelSelection>({});
   const hasCredentialData = hasWorkCredentialBindings(work);
+
+  const executors =
+    explicitExecutors ??
+    listWorkModels(serverConfig?.providers ?? [], serverConfig?.settings.silanDelegation);
+  const effectiveSelection =
+    controlledSelection ??
+    resolveWorkModelSelection({
+      work,
+      executors,
+      draft: localDraft,
+    });
+  const handleModelChange = (patch: WorkDraftModelSelection) => {
+    if (onModelSelectionChange) {
+      onModelSelectionChange(patch);
+    } else {
+      setLocalDraft((prev) => ({ ...prev, ...patch }));
+    }
+  };
+
+  const canRunPrimary = onApproveWithSelection !== undefined || onPrimary !== undefined;
+  const triggerPrimary = () => {
+    if (askKind === "proposal" && onApproveWithSelection) {
+      onApproveWithSelection(effectiveSelection);
+      return;
+    }
+    onPrimary?.();
+  };
+
+  const openInWorkbench = (subtab: "steps" | "diff" | "terminal") => {
+    if (onOpenWorkInPanel) {
+      onOpenWorkInPanel(work, subtab);
+      return;
+    }
+    useRightPanelStore
+      .getState()
+      .openSilanWork(silanTopicPanelRef(environmentId, work.conversationId), {
+        workKey: work.id,
+        workId: work.id,
+        conversationId: work.conversationId,
+        threadId: work.delegation?.threadId,
+        botId: work.botId,
+        title: work.title,
+        subtab,
+      });
+  };
 
   const recordedAt = work.approval?.boundary?.at ?? work.approval?.at ?? work.expiresAt;
   const formattedTime = formatDayAwareTimestamp(recordedAt, timestampFormat);
@@ -293,7 +364,10 @@ export function WorkAskBlock({
   const avatarInput: SilanCompanionAvatarInput = companionAvatar ?? {
     title: actorName ?? work.title,
     summary: work.goal,
-    runnerInstanceId: work.delegation?.instanceId ?? work.approval?.selectedInstanceId,
+    runnerInstanceId:
+      effectiveSelection.instanceId ??
+      work.delegation?.instanceId ??
+      work.approval?.selectedInstanceId,
   };
 
   const filePaths =
@@ -318,13 +392,15 @@ export function WorkAskBlock({
         })
       : gt("Inspect");
 
+  const showModelSelector = askKind === "proposal" && work.executor.kind === "t3Provider";
+
   return (
     <article
       data-silan-ask=""
       data-silan-card="ask"
       tabIndex={0}
       aria-label={`${gt("Needs approval")} · ${work.title}`}
-      className="outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       onFocus={(event) => {
         setFocusScope(event.target === event.currentTarget ? "card" : "child");
       }}
@@ -347,12 +423,12 @@ export function WorkAskBlock({
           shiftKey: event.shiftKey,
           isComposing: event.nativeEvent.isComposing,
           onInteractiveChild,
-          canPrimary: onPrimary !== undefined && !pending,
+          canPrimary: canRunPrimary && !pending,
           canSecondary: onSecondary !== undefined && !pending,
         });
         if (action === "primary") {
           event.preventDefault();
-          onPrimary?.();
+          triggerPrimary();
         } else if (action === "secondary") {
           event.preventDefault();
           event.stopPropagation();
@@ -377,7 +453,7 @@ export function WorkAskBlock({
             <button
               type="button"
               aria-label={gt("Previous pending item")}
-              className="inline-grid size-4.5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring outline-none"
+              className="inline-grid size-4.5 cursor-pointer place-items-center rounded-sm text-muted-foreground outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               onClick={pager.onPrevious}
             >
               <ChevronLeftIcon className="size-3" />
@@ -388,7 +464,7 @@ export function WorkAskBlock({
             <button
               type="button"
               aria-label={gt("Next pending item")}
-              className="inline-grid size-4.5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring outline-none"
+              className="inline-grid size-4.5 cursor-pointer place-items-center rounded-sm text-muted-foreground outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               onClick={pager.onNext}
             >
               <ChevronRightIcon className="size-3" />
@@ -409,8 +485,18 @@ export function WorkAskBlock({
         )}
       >
         <div ref={pager?.bodyRef} className="px-3.5 py-3">
-          <div className="text-sm leading-5.5 font-medium text-foreground wrap-anywhere">
-            {work.title}
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 text-sm leading-5.5 font-medium text-foreground wrap-anywhere">
+              {work.title}
+            </div>
+            {showModelSelector ? (
+              <WorkInlineModelSelector
+                executors={executors}
+                selection={effectiveSelection}
+                disabled={pending}
+                onChange={handleModelChange}
+              />
+            ) : null}
           </div>
           {insetPrimary && (fileCount > 0 || Boolean(work.mcpOperation) || !hasCredentialData) ? (
             <div
@@ -503,26 +589,12 @@ export function WorkAskBlock({
           >
             {inspectLabel}
           </InlineButton>
-          {onOpenWorkInPanel && (work.delegation?.threadId || fileCount > 0) ? (
+          {work.delegation?.threadId || fileCount > 0 || Boolean(onOpenWorkInPanel) ? (
             <InlineButton
               tone="default"
-              onClick={() => onOpenWorkInPanel(work, fileCount > 0 ? "diff" : "steps")}
+              onClick={() => openInWorkbench(fileCount > 0 ? "diff" : "steps")}
             >
-              <T>View diff in panel</T>
-            </InlineButton>
-          ) : null}
-          {!onOpenWorkInPanel && work.delegation?.threadId ? (
-            <InlineButton
-              tone="default"
-              onClick={onRememberSelection}
-              render={
-                <Link
-                  to="/$environmentId/$threadId"
-                  params={{ environmentId, threadId: work.delegation.threadId }}
-                />
-              }
-            >
-              <T>Expand to thread</T>
+              {fileCount > 0 ? <T>View diff in panel</T> : <T>Open in panel</T>}
             </InlineButton>
           ) : null}
           {needsSettingsLink ? (
@@ -531,7 +603,7 @@ export function WorkAskBlock({
             </InlineButton>
           ) : null}
         </span>
-        {onPrimary || onSecondary ? (
+        {canRunPrimary || onSecondary ? (
           <div className="ms-auto inline-flex items-center gap-2">
             {onSecondary ? (
               <button
@@ -543,12 +615,12 @@ export function WorkAskBlock({
                 <span>{secondaryLabel}</span>
               </button>
             ) : null}
-            {onPrimary ? (
+            {canRunPrimary ? (
               <button
                 type="button"
                 data-silan-card-btn="primary"
                 disabled={pending}
-                onClick={onPrimary}
+                onClick={triggerPrimary}
               >
                 <span>{primaryLabel}</span>
                 {focusScope === "card" ? (

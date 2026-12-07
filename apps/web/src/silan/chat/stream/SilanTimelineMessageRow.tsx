@@ -36,6 +36,9 @@ import { formatDayAwareTimestamp } from "../../../timestampFormat";
 import { Button } from "../../../components/ui/button";
 import type { CodingProviderSetupReadyItem } from "../../../components/silan/CodingProviderSetupCard";
 import { SilanMessageAttachments } from "../../../components/silan/SilanComposerPillControls";
+import { SilanContinuationDivider } from "../inlineBlocks/SilanContinuationDivider";
+import { SilanWorkMergeProposalList } from "../inlineBlocks/SilanWorkMergeProposalBlock";
+import { SilanWorkWaveMatrix } from "../inlineBlocks/SilanWorkWaveMatrix";
 import type { SilanCitationEntity, SilanEntityPauseState } from "./SilanEntityChip";
 import { WorkEntries } from "../thinking/WorkApproval";
 import type { SilanOptimisticUserMessage } from "../types";
@@ -58,6 +61,10 @@ export interface SilanTimelineMessageRowProps {
   readonly conversations: ReadonlyArray<Conversation>;
   readonly message: SilanConversationMessage;
   readonly runActorBot?: SilanActorBot | undefined;
+  readonly isContinuationTurn?: boolean | undefined;
+  readonly continuationReturnedCount?: number | undefined;
+  readonly continuationReviewWorks?: ReadonlyArray<SilanWork> | undefined;
+  readonly suppressVerificationBlocks?: boolean | undefined;
   readonly previousMessageCreatedAt?: string | undefined;
   readonly nextMessageCreatedAt?: string | undefined;
   readonly isLatest: boolean;
@@ -127,6 +134,10 @@ export function SilanTimelineMessageRow({
   conversations,
   message,
   runActorBot,
+  isContinuationTurn = false,
+  continuationReturnedCount,
+  continuationReviewWorks,
+  suppressVerificationBlocks = false,
   previousMessageCreatedAt,
   nextMessageCreatedAt,
   isLatest,
@@ -180,16 +191,16 @@ export function SilanTimelineMessageRow({
   onDenied,
 }: SilanTimelineMessageRowProps) {
   const gt = useGT();
+  const continuationTurn = isContinuationTurn || message.origin === "coordinator_continuation";
   const detectedPostSendSecrets =
-    message.content.trim().length > 0 && !isDismissedPostSendSecret
+    !continuationTurn && message.content.trim().length > 0 && !isDismissedPostSendSecret
       ? detectHighConfidenceSecrets(message.content)
       : [];
   const anchorOnReply =
     isFocusMessage &&
-    focusRunId !== undefined &&
-    conversationId !== null &&
-    messageRunId !== undefined;
-  const anchorOnUser = isFocusMessage && !anchorOnReply;
+    (continuationTurn ||
+      (focusRunId !== undefined && conversationId !== null && messageRunId !== undefined));
+  const anchorOnUser = isFocusMessage && !anchorOnReply && !continuationTurn;
   const forkAnchorCaption = (
     <div className="silan-fork-anchor-caption-wrap" aria-hidden={!isArrived}>
       <div>
@@ -201,6 +212,7 @@ export function SilanTimelineMessageRow({
     </div>
   );
   const canShowEditButton = Boolean(
+    !continuationTurn &&
     isLatest &&
     !busy &&
     canEditLastMessage &&
@@ -209,82 +221,81 @@ export function SilanTimelineMessageRow({
     message.lifecycle === "active" &&
     onStartEdit,
   );
-  const userArticle =
-    isEditing && conversationId && conversationRevision !== undefined && onCancelEdit ? (
-      <article className="flex items-start justify-end" aria-label={gt("Edit last message")}>
-        <SilanEditLastMessageForm
-          environmentId={environmentId}
-          conversationId={conversationId}
-          expectedRevision={conversationRevision}
-          message={message}
-          onCancel={onCancelEdit}
-          onSuccess={onCancelEdit}
-          onConflict={onConflict}
-          onDenied={onDenied}
-        />
-      </article>
-    ) : (
-      <article
-        className="group/timeline-row flex items-center justify-end gap-2"
-        aria-label={gt("You")}
-      >
-        {message.content.trim().length > 0 ||
-        canShowEditButton ||
-        (conversationId && canFork && message.lifecycle === "active") ? (
-          <span className="inline-flex items-center gap-0.5 opacity-0 transition-opacity duration-(--silan-dur-press,120ms) ease-out motion-reduce:transition-none group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100">
-            {canShowEditButton ? (
-              <Button
-                type="button"
-                variant="ghost-muted"
-                size="icon-xs"
-                data-testid="silan-edit-last-message-btn"
-                aria-label={gt("Edit message", { $context: "silan user message action" })}
-                onClick={onStartEdit}
-              >
-                <PencilIcon aria-hidden="true" strokeWidth={1.5} className="size-3.5" />
-              </Button>
-            ) : null}
-            {message.content.trim().length > 0 ? (
-              <CopyMessageButton text={message.content} />
-            ) : null}
-            {conversationId && canFork && message.lifecycle === "active" ? (
-              <ForkMessage
-                environmentId={environmentId}
-                explicitEnvironmentId={explicitEnvironmentId}
-                message={message}
-              />
-            ) : null}
-          </span>
-        ) : null}
-        <div className="flex max-w-3/4 flex-col items-end gap-1.5">
-          {message.attachments && message.attachments.length > 0 ? (
-            <SilanMessageAttachments
-              environmentId={environmentId}
-              attachments={message.attachments}
-            />
-          ) : null}
-          {message.content.trim().length > 0 ? (
-            <SilanUserBubble
-              data-silan-cloud-landed={
-                isLatest && lastLandedContent === message.content ? "true" : undefined
-              }
+  const userArticle = continuationTurn ? (
+    <SilanContinuationDivider returnedCount={continuationReturnedCount} />
+  ) : isEditing && conversationId && conversationRevision !== undefined && onCancelEdit ? (
+    <article className="flex items-start justify-end" aria-label={gt("Edit last message")}>
+      <SilanEditLastMessageForm
+        environmentId={environmentId}
+        conversationId={conversationId}
+        expectedRevision={conversationRevision}
+        message={message}
+        onCancel={onCancelEdit}
+        onSuccess={onCancelEdit}
+        onConflict={onConflict}
+        onDenied={onDenied}
+      />
+    </article>
+  ) : (
+    <article
+      className="group/timeline-row flex items-center justify-end gap-2"
+      aria-label={gt("You")}
+    >
+      {message.content.trim().length > 0 ||
+      canShowEditButton ||
+      (conversationId && canFork && message.lifecycle === "active") ? (
+        <span className="inline-flex items-center gap-0.5 opacity-0 transition-opacity duration-(--silan-dur-press,120ms) ease-out motion-reduce:transition-none group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100">
+          {canShowEditButton ? (
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="icon-xs"
+              data-testid="silan-edit-last-message-btn"
+              aria-label={gt("Edit message", { $context: "silan user message action" })}
+              onClick={onStartEdit}
             >
-              <SilanUserMessageText
-                text={message.content}
-                credentials={credentials}
-                spacesById={spacesById}
-              />
-            </SilanUserBubble>
+              <PencilIcon aria-hidden="true" strokeWidth={1.5} className="size-3.5" />
+            </Button>
           ) : null}
-          {detectedPostSendSecrets.length > 0 ? (
-            <SilanPostSendSecretNotice
-              matches={detectedPostSendSecrets}
-              onDismiss={() => onDismissPostSendSecret(message.id)}
+          {message.content.trim().length > 0 ? <CopyMessageButton text={message.content} /> : null}
+          {conversationId && canFork && message.lifecycle === "active" ? (
+            <ForkMessage
+              environmentId={environmentId}
+              explicitEnvironmentId={explicitEnvironmentId}
+              message={message}
             />
           ) : null}
-        </div>
-      </article>
-    );
+        </span>
+      ) : null}
+      <div className="flex max-w-3/4 flex-col items-end gap-1.5">
+        {message.attachments && message.attachments.length > 0 ? (
+          <SilanMessageAttachments
+            environmentId={environmentId}
+            attachments={message.attachments}
+          />
+        ) : null}
+        {message.content.trim().length > 0 ? (
+          <SilanUserBubble
+            data-silan-cloud-landed={
+              isLatest && lastLandedContent === message.content ? "true" : undefined
+            }
+          >
+            <SilanUserMessageText
+              text={message.content}
+              credentials={credentials}
+              spacesById={spacesById}
+            />
+          </SilanUserBubble>
+        ) : null}
+        {detectedPostSendSecrets.length > 0 ? (
+          <SilanPostSendSecretNotice
+            matches={detectedPostSendSecrets}
+            onDismiss={() => onDismissPostSendSecret(message.id)}
+          />
+        ) : null}
+      </div>
+    </article>
+  );
   const actorBotRosterEntry = runActorBot
     ? bots.find((candidate) => candidate.id === runActorBot.botId)
     : undefined;
@@ -340,7 +351,11 @@ export function SilanTimelineMessageRow({
   ) : null;
 
   return (
-    <div data-silan-message-id={message.id} className="flex flex-col gap-6">
+    <div
+      data-silan-message-id={message.id}
+      data-silan-continuation-turn={continuationTurn ? "true" : undefined}
+      className="flex flex-col gap-6"
+    >
       {startsNewDay(previousMessageCreatedAt, message.createdAt) ? (
         <p className="text-center text-xs text-muted-foreground">
           {formatDayAwareTimestamp(message.createdAt, timestampFormat)}
@@ -371,6 +386,22 @@ export function SilanTimelineMessageRow({
       ) : (
         responseNode
       )}
+      {continuationReviewWorks && continuationReviewWorks.length > 0 ? (
+        <div className="flex flex-col gap-4">
+          <SilanWorkWaveMatrix
+            environmentId={environmentId}
+            works={continuationReviewWorks}
+            onSelectWork={(work) => onOpenWorkInPanel(work, "diff")}
+            onRefresh={refreshWorks}
+          />
+          <SilanWorkMergeProposalList
+            environmentId={environmentId}
+            works={continuationReviewWorks}
+            onOpenWorkInPanel={(work) => onOpenWorkInPanel(work, "diff")}
+            onRefresh={refreshWorks}
+          />
+        </div>
+      ) : null}
       {anchoredCredentialRequests?.map((request) => (
         <SilanCredentialRequestCard
           key={request.id}
@@ -395,6 +426,7 @@ export function SilanTimelineMessageRow({
           onToggleExpanded={onToggleWorkExpanded}
           onRetryFailedWork={onRetryFailedWork}
           onOpenWorkInPanel={onOpenWorkInPanel}
+          suppressVerificationBlocks={suppressVerificationBlocks}
         />
       ) : null}
     </div>
