@@ -213,35 +213,43 @@ const LEGACY_WEB_T3_COUPLING_ALLOWLIST = new Set<string>([]);
 const WEB_T3_COUPLING_PATTERN =
   /\b(?:threadEnvironment|useThreadShells|useThreadVisibleTurnItems|useProjects|useDelegatedUnderParent|useVisibleThreadShells)\b/;
 
-it.effect("ratchets direct T3 thread/project state usage in apps/web/src/silan (shrink-only)", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const repoRoot = path.resolve(import.meta.dirname, "../../../../../..");
-    const webSilanDir = path.join(repoRoot, "apps/web/src/silan");
-    const files = (yield* collectTsFiles(webSilanDir)).filter(
-      (filePath) => !filePath.endsWith(".test.ts") && !filePath.endsWith(".test.tsx"),
-    );
-    expect(files.length).toBeGreaterThan(0);
+const WEB_T3_COUPLING_DIRS = ["apps/web/src/silan", "apps/web/src/components/silan"] as const;
 
-    const violations: string[] = [];
-    const matchedAllowlist = new Set<string>();
-    for (const filePath of files) {
-      const rel = toPosix(path.relative(webSilanDir, filePath));
-      const source = yield* fs.readFileString(filePath);
-      if (!WEB_T3_COUPLING_PATTERN.test(source)) continue;
-      if (LEGACY_WEB_T3_COUPLING_ALLOWLIST.has(rel)) {
-        matchedAllowlist.add(rel);
-      } else {
-        violations.push(rel);
+it.effect(
+  "ratchets direct T3 thread/project state usage in apps/web/src/silan and apps/web/src/components/silan (shrink-only)",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repoRoot = path.resolve(import.meta.dirname, "../../../../../..");
+      const webSrcDir = path.join(repoRoot, "apps/web/src");
+      const files: string[] = [];
+      for (const relDir of WEB_T3_COUPLING_DIRS) {
+        const dirFiles = (yield* collectTsFiles(path.join(repoRoot, relDir))).filter(
+          (filePath) => !filePath.endsWith(".test.ts") && !filePath.endsWith(".test.tsx"),
+        );
+        files.push(...dirFiles);
       }
-    }
+      expect(files.length).toBeGreaterThan(0);
 
-    expect(violations).toEqual([]);
-    expect([...matchedAllowlist].toSorted()).toEqual(
-      [...LEGACY_WEB_T3_COUPLING_ALLOWLIST].toSorted(),
-    );
-  }).pipe(Effect.provide(NodeServices.layer)),
+      const violations: string[] = [];
+      const matchedAllowlist = new Set<string>();
+      for (const filePath of files) {
+        const rel = toPosix(path.relative(webSrcDir, filePath));
+        const source = yield* fs.readFileString(filePath);
+        if (!WEB_T3_COUPLING_PATTERN.test(source)) continue;
+        if (LEGACY_WEB_T3_COUPLING_ALLOWLIST.has(rel)) {
+          matchedAllowlist.add(rel);
+        } else {
+          violations.push(rel);
+        }
+      }
+
+      expect(violations).toEqual([]);
+      expect([...matchedAllowlist].toSorted()).toEqual(
+        [...LEGACY_WEB_T3_COUPLING_ALLOWLIST].toSorted(),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 const SILAN_WEB_DEFAULT_LINE_CAP = 1000;

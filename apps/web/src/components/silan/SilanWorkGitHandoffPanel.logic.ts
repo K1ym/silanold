@@ -1,5 +1,5 @@
 import type { SilanCredentialSummary } from "@t3tools/contracts/silan/credentials";
-import type { SilanSpaceId } from "@t3tools/contracts/silan/domain";
+import type { SilanSpaceId, SilanSpaceMountId } from "@t3tools/contracts/silan/domain";
 import type {
   SilanWork,
   SilanWorkGateReceipt,
@@ -45,10 +45,33 @@ export function resolveWorkGateStatus(
   return latest !== undefined ? { kind: "stale", latestReceipt: latest } : { kind: "missing" };
 }
 
+export function isWorkBehindTarget(
+  gitHandoff: Pick<SilanWorkGitHandoff, "baseCommit"> | null | undefined,
+  diffMeta:
+    | {
+        readonly behindTarget?: boolean | undefined;
+        readonly targetHeadCommit?: string | undefined;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!gitHandoff || !diffMeta) return false;
+  if (diffMeta.behindTarget === true) return true;
+  if (
+    typeof diffMeta.targetHeadCommit === "string" &&
+    diffMeta.targetHeadCommit.length > 0 &&
+    diffMeta.targetHeadCommit !== gitHandoff.baseCommit
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export type WorkFastForwardBlockingReason =
   | "alreadyMerged"
   | "collectionFailed"
   | "dirtyWorktree"
+  | "behindTarget"
   | "gateMissing"
   | "gateStale"
   | "gateFailed"
@@ -69,6 +92,7 @@ export function evaluateWorkFastForwardMergeReadiness(input: {
   readonly acknowledgedHighRiskPaths: ReadonlySet<string>;
   readonly hasMergePermission: boolean;
   readonly busy: boolean;
+  readonly behindTarget?: boolean | undefined;
 }): WorkFastForwardReadiness {
   const unconfirmedHighRiskPaths = input.gitHandoff.highRiskPaths.filter(
     (path) => !input.acknowledgedHighRiskPaths.has(path),
@@ -81,6 +105,9 @@ export function evaluateWorkFastForwardMergeReadiness(input: {
   }
   if (input.gitHandoff.dirtyWorktree) {
     return { allowed: false, blockingReason: "dirtyWorktree", unconfirmedHighRiskPaths };
+  }
+  if (input.behindTarget === true) {
+    return { allowed: false, blockingReason: "behindTarget", unconfirmedHighRiskPaths };
   }
   if (input.gateStatus.kind === "missing") {
     return { allowed: false, blockingReason: "gateMissing", unconfirmedHighRiskPaths };
@@ -189,4 +216,82 @@ export function isWorkResultReviewable(work: SilanWork): {
     canAccept: reviewable && !resultChanged,
     canReject: reviewable || boundaryRejectable,
   };
+}
+
+export interface StoredWorkGateConfig {
+  readonly profileId: string;
+  readonly targetPathsRaw: string;
+  readonly evalProfileId: string;
+  readonly evalCaseIdsRaw: string;
+  readonly evalCredentialId: string;
+}
+
+const DEFAULT_GATE_CONFIG: StoredWorkGateConfig = {
+  profileId: "explicit-gate",
+  targetPathsRaw: "",
+  evalProfileId: "smoke",
+  evalCaseIdsRaw: "default",
+  evalCredentialId: "",
+};
+
+function workGateStorageKey(
+  spaceId: SilanSpaceId | null | undefined,
+  mountId: SilanSpaceMountId | null | undefined,
+): string {
+  return `silan:work-validation-config:v1:${spaceId ?? "global"}:${mountId ?? "default"}`;
+}
+
+export function readStoredWorkGateConfig(
+  spaceId: SilanSpaceId | null | undefined,
+  mountId: SilanSpaceMountId | null | undefined,
+  storage: Pick<Storage, "getItem"> | null = typeof window === "undefined"
+    ? null
+    : window.localStorage,
+): StoredWorkGateConfig {
+  if (!storage) return DEFAULT_GATE_CONFIG;
+  try {
+    const raw = storage.getItem(workGateStorageKey(spaceId, mountId));
+    if (!raw) return DEFAULT_GATE_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<StoredWorkGateConfig>;
+    return {
+      profileId:
+        typeof parsed.profileId === "string" && parsed.profileId.trim()
+          ? parsed.profileId.trim()
+          : DEFAULT_GATE_CONFIG.profileId,
+      targetPathsRaw: typeof parsed.targetPathsRaw === "string" ? parsed.targetPathsRaw : "",
+      evalProfileId:
+        typeof parsed.evalProfileId === "string" && parsed.evalProfileId.trim()
+          ? parsed.evalProfileId.trim()
+          : DEFAULT_GATE_CONFIG.evalProfileId,
+      evalCaseIdsRaw:
+        typeof parsed.evalCaseIdsRaw === "string" && parsed.evalCaseIdsRaw.trim()
+          ? parsed.evalCaseIdsRaw
+          : DEFAULT_GATE_CONFIG.evalCaseIdsRaw,
+      evalCredentialId: typeof parsed.evalCredentialId === "string" ? parsed.evalCredentialId : "",
+    };
+  } catch {
+    return DEFAULT_GATE_CONFIG;
+  }
+}
+
+export function writeStoredWorkGateConfig(
+  spaceId: SilanSpaceId | null | undefined,
+  mountId: SilanSpaceMountId | null | undefined,
+  patch: Partial<StoredWorkGateConfig>,
+  storage: Pick<Storage, "getItem" | "setItem"> | null = typeof window === "undefined"
+    ? null
+    : window.localStorage,
+): StoredWorkGateConfig {
+  const next: StoredWorkGateConfig = {
+    ...readStoredWorkGateConfig(spaceId, mountId, storage),
+    ...patch,
+  };
+  if (storage) {
+    try {
+      storage.setItem(workGateStorageKey(spaceId, mountId), JSON.stringify(next));
+    } catch {
+      return next;
+    }
+  }
+  return next;
 }

@@ -5,13 +5,7 @@ import type { SilanCredentialId } from "@t3tools/contracts/silan/credentials";
 import { SILAN_WORK_DIFF_DEFAULT_MAX_BYTES, type SilanWork } from "@t3tools/contracts/silan/work";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import {
-  AlertTriangleIcon,
-  GitBranchIcon,
-  GitCommitHorizontalIcon,
-  RefreshCwIcon,
-  ShieldAlertIcon,
-} from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { cn } from "../../lib/utils";
@@ -28,19 +22,21 @@ import {
 import {
   evaluateWorkFastForwardMergeReadiness,
   extractWorkGitErrorReason,
+  isWorkBehindTarget,
   parseGateTargetPaths,
   resolveWorkGateStatus,
   selectEligibleWorkGateCredentials,
   shortGitSha,
   type WorkFastForwardBlockingReason,
 } from "./SilanWorkGitHandoffPanel.logic";
+import { markWorktreeReleased, useWorktreeReleased } from "./workbench/workbench.logic";
 
 const noPermissionAtom = Atom.make(false);
 const emptyCredentialsAtom = Atom.make(
   AsyncResult.initial<{ readonly credentials: readonly [] }, never>(),
 );
 
-function formatWorkGitFailure(failure: unknown, gt: ReturnType<typeof useGT>): string {
+export function formatWorkGitFailure(failure: unknown, gt: ReturnType<typeof useGT>): string {
   const { reason, detail } = extractWorkGitErrorReason(failure);
   switch (reason) {
     case "accessDenied":
@@ -52,7 +48,7 @@ function formatWorkGitFailure(failure: unknown, gt: ReturnType<typeof useGT>): s
     case "dirtyWorktree":
       return gt("The worktree or target repository has uncommitted changes.");
     case "gateReceiptRequired":
-      return gt("A passing host gate receipt for this exact commit is required before merging.");
+      return gt("A passing gate receipt for this exact commit is required before merging.");
     case "highRiskPathConfirmationRequired":
       return gt("Confirm every protected high-risk path before fast-forward merging.");
     case "headCommitMismatch":
@@ -75,6 +71,8 @@ function formatBlockingHint(
       return gt("Worktree has uncommitted changes.");
     case "collectionFailed":
       return gt("Git handoff collection failed.");
+    case "behindTarget":
+      return gt("Baseline is behind target branch. Rebase before merging.");
     case "gateMissing":
       return gt("Run the host gate on this commit to unlock fast-forward merge.");
     case "gateStale":
@@ -119,6 +117,7 @@ export function SilanWorkGitHandoffPanel({
   const gitHandoff = effectiveWork.delegation?.result?.gitHandoff;
   const gateReceipts = effectiveWork.delegation?.result?.verification?.gateReceipts;
   const mergeReceipt = effectiveWork.delegation?.result?.mergeReceipt;
+  const worktreeReleased = useWorktreeReleased(effectiveWork);
 
   const canReadDiff = useAtomValue(
     typeof silan.readWorkDiff?.permissionAtom === "function"
@@ -140,6 +139,11 @@ export function SilanWorkGitHandoffPanel({
       ? silan.mergeWorkFastForward.permissionAtom(environmentId)
       : noPermissionAtom,
   );
+  const canReleaseWorktree = useAtomValue(
+    typeof silan.releaseWorktree?.permissionAtom === "function"
+      ? silan.releaseWorktree.permissionAtom(environmentId)
+      : noPermissionAtom,
+  );
 
   const credentialsResult = useAtomValue(
     typeof silan.credentialsAtom === "function"
@@ -153,12 +157,29 @@ export function SilanWorkGitHandoffPanel({
       )
     : [];
 
-  const readWorkDiff = useAtomCommand(silan.readWorkDiff, { reportFailure: false });
-  const runWorkGate = useAtomCommand(silan.runWorkGate, { reportFailure: false });
-  const rebaseWork = useAtomCommand(silan.rebaseWork, { reportFailure: false });
-  const mergeWorkFastForward = useAtomCommand(silan.mergeWorkFastForward, {
+  const readWorkDiff = useAtomCommand(silan.readWorkDiff, {
+    label: "readWorkDiff",
     reportFailure: false,
   });
+  const runWorkGate = useAtomCommand(silan.runWorkGate, {
+    label: "runWorkGate",
+    reportFailure: false,
+  });
+  const rebaseWork = useAtomCommand(silan.rebaseWork, {
+    label: "rebaseWork",
+    reportFailure: false,
+  });
+  const mergeWorkFastForward = useAtomCommand(silan.mergeWorkFastForward, {
+    label: "mergeWorkFastForward",
+    reportFailure: false,
+  });
+  const releaseWorktree = useAtomCommand(
+    silan.releaseWorktree ?? ({ label: "releaseWorktree" } as never),
+    {
+      label: "releaseWorktree",
+      reportFailure: false,
+    },
+  );
 
   const [diffOpen, setDiffOpen] = useState(false);
   const [diffState, setDiffState] = useState<DiffPreviewState | null>(null);
@@ -177,13 +198,16 @@ export function SilanWorkGitHandoffPanel({
     readonly paths: ReadonlyArray<string>;
   }>({ headCommit: "", paths: [] });
 
-  const [pendingAction, setPendingAction] = useState<"gate" | "rebase" | "merge" | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    "gate" | "rebase" | "merge" | "release" | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [rebaseConflicts, setRebaseConflicts] = useState<ReadonlyArray<string>>([]);
 
   if (!gitHandoff) return null;
 
+  const behindTarget = isWorkBehindTarget(gitHandoff, diffState);
   const gateStatus = resolveWorkGateStatus(gitHandoff, gateReceipts);
   const acknowledgedHighRiskSet = new Set(
     confirmedHighRiskByHead.headCommit === gitHandoff.headCommit
@@ -200,6 +224,7 @@ export function SilanWorkGitHandoffPanel({
     acknowledgedHighRiskPaths: acknowledgedHighRiskSet,
     hasMergePermission: canMerge,
     busy,
+    behindTarget,
   });
   const blockingHint = formatBlockingHint(mergeReadiness.blockingReason, gt);
 
@@ -240,6 +265,8 @@ export function SilanWorkGitHandoffPanel({
       truncated: options.append && prev ? prev.truncated : false,
       loading: true,
       error: null,
+      behindTarget: prev?.behindTarget,
+      targetHeadCommit: prev?.targetHeadCommit,
     }));
 
     const outcome = await readWorkDiff({
@@ -278,6 +305,8 @@ export function SilanWorkGitHandoffPanel({
       truncated: page.truncated,
       loading: false,
       error: null,
+      behindTarget: page.behindTarget,
+      targetHeadCommit: page.targetHeadCommit,
     }));
   };
 
@@ -324,7 +353,9 @@ export function SilanWorkGitHandoffPanel({
     setGateFormOpen(false);
     setActionNotice(
       outcome.value.receipt.allPassed
-        ? gt("Host gate passed on {sha}.", { sha: shortGitSha(outcome.value.receipt.headCommit) })
+        ? gt("Host gate passed on {sha}.", {
+            sha: shortGitSha(outcome.value.receipt.headCommit),
+          })
         : gt("Host gate failed with exit code {code}.", {
             code: outcome.value.receipt.exitCode,
           }),
@@ -390,89 +421,134 @@ export function SilanWorkGitHandoffPanel({
       setActionError(formatWorkGitFailure(squashAtomCommandFailure(outcome), gt));
       return;
     }
-    setLocalWork(outcome.value.work);
-    onWorkUpdated?.(outcome.value.work);
+    if (outcome.value?.work) {
+      setLocalWork(outcome.value.work);
+      onWorkUpdated?.(outcome.value.work);
+    }
     setActionNotice(
       gt("Fast-forward merged {sha} into {branch}.", {
-        sha: shortGitSha(outcome.value.mergedCommit),
-        branch: outcome.value.targetBranch,
+        sha: shortGitSha(outcome.value?.mergedCommit ?? gitHandoff.headCommit),
+        branch: outcome.value?.targetBranch ?? effectiveWork.baseRef ?? "main",
       }),
     );
+  };
+
+  const handleReleaseWorktree = async () => {
+    if (busy || !canReleaseWorktree || worktreeReleased) return;
+    setPendingAction("release");
+    setActionError(null);
+    const outcome = await releaseWorktree({
+      environmentId,
+      input: { workId: effectiveWork.id },
+    });
+    setPendingAction(null);
+    if (AsyncResult.isFailure(outcome)) {
+      setActionError(formatWorkGitFailure(squashAtomCommandFailure(outcome), gt));
+      return;
+    }
+    markWorktreeReleased(effectiveWork.id);
   };
 
   return (
     <section
       data-silan-git-handoff-panel=""
       className={cn(
-        "flex flex-col gap-3 rounded-xl border border-border/80 bg-silan-mist/45 text-xs",
+        "flex flex-col gap-3 rounded-xl border border-border/75 bg-silan-mist text-xs",
         compact ? "p-3" : "p-3.5",
       )}
     >
-      {/* 1. Git Handoff Metadata Header */}
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        <span
-          data-silan-mono=""
-          className="inline-flex max-w-60 items-center gap-1 rounded-md bg-background px-2 py-0.5 text-xs text-foreground ring-1 ring-inset ring-border/80"
-        >
-          <GitBranchIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-          <span className="truncate">{gitHandoff.branch ?? gt("Detached HEAD")}</span>
+      <div
+        data-silan-mono=""
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums"
+      >
+        <span className="font-medium text-foreground">
+          {gitHandoff.branch ?? gt("Detached HEAD")}
         </span>
-        <span
-          data-silan-mono=""
-          className="inline-flex items-center gap-1 text-2xs text-muted-foreground"
-        >
-          <GitCommitHorizontalIcon aria-hidden="true" className="size-3 shrink-0" />
-          <span>
-            {shortGitSha(gitHandoff.baseCommit)} → {shortGitSha(gitHandoff.headCommit)}
-          </span>
+        <span>·</span>
+        <span>
+          {shortGitSha(gitHandoff.baseCommit)}..{shortGitSha(gitHandoff.headCommit)}
         </span>
-        <span data-silan-mono="" className="inline-flex items-center gap-1.5 text-2xs">
-          <span className="text-muted-foreground">
-            {gt("{count, plural, one {# file} other {# files}}", {
-              count: gitHandoff.diffStat.filesChanged,
-            })}
-          </span>
-          <span className="text-silan-ok-foreground">+{gitHandoff.diffStat.insertions}</span>
-          <span className="text-destructive-foreground">−{gitHandoff.diffStat.deletions}</span>
+        <span>·</span>
+        <span>
+          {gt("{count, plural, one {# file} other {# files}}", {
+            count: gitHandoff.diffStat.filesChanged,
+          })}
         </span>
-        {gitHandoff.aheadCount > 0 ? (
-          <span data-silan-mono="" className="text-2xs text-muted-foreground">
-            {gt("{count, plural, one {# commit ahead} other {# commits ahead}}", {
-              count: gitHandoff.aheadCount,
-            })}
-          </span>
-        ) : null}
+        <span className="text-silan-ok-foreground">+{gitHandoff.diffStat.insertions}</span>
+        <span className="text-destructive-foreground">−{gitHandoff.diffStat.deletions}</span>
         {gitHandoff.dirtyWorktree ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-silan-ochre-surface px-2 py-0.5 text-2xs text-silan-ochre-foreground">
-            <AlertTriangleIcon aria-hidden="true" className="size-3 shrink-0" />
-            <span>{gt("Dirty worktree ({count})", { count: gitHandoff.uncommittedCount })}</span>
-          </span>
+          <>
+            <span>·</span>
+            <span className="text-silan-ochre-foreground">
+              {gt("Dirty worktree ({count})", { count: gitHandoff.uncommittedCount })}
+            </span>
+          </>
         ) : null}
       </div>
 
-      {/* Already Merged Receipt */}
-      {mergeReceipt ? (
-        <div
-          data-silan-git-merge-receipt=""
-          className="flex flex-wrap items-center gap-2 rounded-lg bg-background px-3 py-2 text-xs ring-1 ring-inset ring-border/70"
-        >
-          <PullRequestGlyph.merged
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-silan-ok-foreground"
-          />
-          <span className="font-medium text-foreground">
-            {gt("Merged into {branch}", { branch: mergeReceipt.targetBranch })}
+      {!mergeReceipt && behindTarget ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+          <span className="inline-flex items-center gap-1.5 text-foreground">
+            <i className="inline-block size-1.5 shrink-0 rounded-full bg-silan-ochre" />
+            <span>
+              <T>Baseline is behind the target branch. Rebase before merging.</T>
+            </span>
           </span>
-          <span data-silan-mono="" className="text-2xs text-muted-foreground">
-            {shortGitSha(mergeReceipt.mergedCommit)}
-          </span>
-          <span className="ms-auto text-2xs text-muted-foreground">
-            {formatDayAwareTimestamp(mergeReceipt.mergedAt, "locale")}
-          </span>
+          {canRebase ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void handleRebase()}
+            >
+              <RefreshCwIcon className="size-3" aria-hidden="true" />
+              <span>{pendingAction === "rebase" ? gt("Rebasing…") : gt("Rebase onto target")}</span>
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
-      {/* 2. Changed Entries + Paginated Patch Preview */}
+      {mergeReceipt ? (
+        <div
+          data-silan-git-merge-receipt=""
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <PullRequestGlyph.merged
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-silan-ok-foreground"
+            />
+            <span className="font-medium text-foreground">
+              {gt("Merged into {branch}", { branch: mergeReceipt.targetBranch })}
+            </span>
+            <span data-silan-mono="" className="text-2xs text-muted-foreground">
+              {shortGitSha(mergeReceipt.mergedCommit)}
+            </span>
+            <span className="text-2xs text-muted-foreground">
+              · {formatDayAwareTimestamp(mergeReceipt.mergedAt, "locale")}
+            </span>
+          </div>
+          {effectiveWork.resource.kind === "projectWorktree" ? (
+            worktreeReleased ? (
+              <span className="text-2xs text-muted-foreground">
+                <T>Worktree released</T>
+              </span>
+            ) : canReleaseWorktree ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void handleReleaseWorktree()}
+              >
+                {pendingAction === "release" ? <T>Releasing…</T> : <T>Release worktree</T>}
+              </Button>
+            ) : null
+          ) : null}
+        </div>
+      ) : null}
+
       <SilanWorkGitDiffPreviewSection
         changedEntries={gitHandoff.changedEntries}
         highRiskSet={highRiskSet}
@@ -484,7 +560,6 @@ export function SilanWorkGitHandoffPanel({
         onLoadDiffPage={(options) => void loadDiffPage(options)}
       />
 
-      {/* 3. Host Gate Status & Runner */}
       <SilanWorkGitGateSection
         gateStatus={gateStatus}
         lastGateDurationMs={lastGateDurationMs}
@@ -508,14 +583,10 @@ export function SilanWorkGitHandoffPanel({
         onSubmitGate={(event) => void handleRunGate(event)}
       />
 
-      {/* 4. High-Risk Path Review Lock */}
       {!mergeReceipt && gitHandoff.highRiskPaths.length > 0 ? (
-        <div
-          data-silan-git-high-risk=""
-          className="space-y-2 rounded-lg bg-silan-ochre-surface/75 px-3 py-2.5 ring-1 ring-inset ring-silan-ochre/35"
-        >
-          <div className="flex items-center gap-1.5 font-medium text-silan-ochre-foreground">
-            <ShieldAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        <div data-silan-git-high-risk="" className="space-y-2 border-t border-border/60 pt-2.5">
+          <div className="flex items-center gap-1.5 font-medium text-foreground">
+            <i className="inline-block size-1.5 shrink-0 rounded-full bg-silan-ochre" />
             <span>
               <T>Protected high-risk paths require manual review before merging</T>
             </span>
@@ -545,7 +616,6 @@ export function SilanWorkGitHandoffPanel({
         </div>
       ) : null}
 
-      {/* Feedback messages */}
       {actionError ? (
         <div role="alert" className="space-y-1 text-xs text-destructive-foreground">
           <p>{actionError}</p>
@@ -562,16 +632,15 @@ export function SilanWorkGitHandoffPanel({
       ) : null}
       {actionNotice ? <p className="text-xs text-muted-foreground">{actionNotice}</p> : null}
 
-      {/* 5. Action Footer */}
       {!mergeReceipt ? (
-        <div className="space-y-1.5 pt-0.5">
+        <div className="space-y-1.5 border-t border-border/60 pt-2.5">
           {blockingHint ? (
             <p data-silan-git-merge-hint="" className="text-2xs text-muted-foreground">
               {blockingHint}
             </p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
-            {canRebase ? (
+            {canRebase && !behindTarget ? (
               <Button
                 type="button"
                 size="xs"
@@ -609,19 +678,15 @@ export function SilanWorkGitHandoffPanel({
                   <T>Accept without merge</T>
                 </Button>
               ) : null}
-              <Button
+              <button
                 type="button"
-                size="xs"
-                variant="default"
+                data-silan-ink-btn="sm"
                 data-silan-merge-ff-btn=""
                 disabled={!mergeReadiness.allowed}
                 onClick={() => void handleMergeFastForward()}
               >
-                <PullRequestGlyph.merged className="size-3" aria-hidden="true" />
-                <span>
-                  {pendingAction === "merge" ? gt("Merging…") : gt("Accept & fast-forward merge")}
-                </span>
-              </Button>
+                {pendingAction === "merge" ? gt("Merging…") : gt("Accept & fast-forward merge")}
+              </button>
             </div>
           </div>
         </div>

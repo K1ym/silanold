@@ -6,8 +6,6 @@ import type { SilanWorkGitChangedEntry } from "@t3tools/contracts/silan/work";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { T, useGT } from "gt-react";
 import {
-  AlertTriangleIcon,
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FileCode2Icon,
@@ -34,6 +32,8 @@ export interface DiffPreviewState {
   readonly truncated: boolean;
   readonly loading: boolean;
   readonly error: string | null;
+  readonly behindTarget?: boolean | undefined;
+  readonly targetHeadCommit?: string | undefined;
 }
 
 const ENTRY_STATUS_LABEL: Readonly<Record<SilanWorkGitChangedEntry["status"], string>> = {
@@ -84,9 +84,9 @@ export function SilanWorkGitDiffPreviewSection({
                 disabled={!canReadDiff}
                 onClick={() => onLoadDiffPage({ pathPrefix: entry.path })}
                 className={cn(
-                  "inline-flex max-w-64 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default",
+                  "inline-flex max-w-64 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default",
                   isSelected
-                    ? "bg-background font-medium text-foreground ring-1 ring-inset ring-primary/50"
+                    ? "bg-background font-medium text-foreground"
                     : "bg-background/80 text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -116,13 +116,13 @@ export function SilanWorkGitDiffPreviewSection({
             );
           })}
           {changedEntries.length > maxShown ? (
-            <span className="text-2xs text-muted-foreground">
+            <span className="text-2xs text-muted-foreground tabular-nums">
               +{changedEntries.length - maxShown}
             </span>
           ) : null}
         </div>
         {canReadDiff ? (
-          <InlineButton tone="default" onClick={onToggleDiff}>
+          <InlineButton tone="muted" onClick={onToggleDiff}>
             <FileCode2Icon aria-hidden="true" className="size-3" />
             <span>{diffOpen ? gt("Hide patch") : gt("Preview patch")}</span>
           </InlineButton>
@@ -130,11 +130,8 @@ export function SilanWorkGitDiffPreviewSection({
       </div>
 
       {diffOpen && diffState ? (
-        <div
-          data-silan-git-diff-preview=""
-          className="overflow-hidden rounded-lg border border-border/80 bg-background"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-silan-mist/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
+        <div data-silan-git-diff-preview="" className="overflow-hidden rounded-lg bg-background">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
             <div className="flex min-w-0 items-center gap-2">
               <span data-silan-mono="" className="truncate text-foreground">
                 {diffState.pathPrefix ?? gt("All changed files")}
@@ -178,10 +175,10 @@ export function SilanWorkGitDiffPreviewSection({
                     <div
                       key={`${lineNumber}:${line.length}:${line.slice(0, 12)}`}
                       className={cn(
-                        "whitespace-pre-wrap wrap-anywhere px-1",
+                        "px-1 whitespace-pre-wrap wrap-anywhere",
                         kind === "add" && "bg-silan-ok/10 text-silan-ok-foreground",
                         kind === "del" && "bg-destructive/10 text-destructive-foreground",
-                        kind === "hunk" && "text-primary",
+                        kind === "hunk" && "text-muted-foreground",
                         kind === "header" && "font-medium text-foreground",
                         kind === "context" && "text-muted-foreground",
                       )}
@@ -195,7 +192,7 @@ export function SilanWorkGitDiffPreviewSection({
           )}
 
           {diffState.nextCursor !== null ? (
-            <div className="flex items-center justify-end border-t border-border/70 px-2.5 py-1.5">
+            <div className="flex items-center justify-end border-t border-border/60 px-2.5 py-1.5">
               <Button
                 type="button"
                 size="xs"
@@ -271,34 +268,31 @@ export function SilanWorkGitGateSection({
         : null;
 
   return (
-    <div
-      data-silan-git-gate-box=""
-      className="space-y-2 rounded-lg bg-background px-3 py-2.5 ring-1 ring-inset ring-border/75"
-    >
+    <div data-silan-git-gate-box="" className="space-y-2 border-t border-border/60 pt-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
           {gateStatus.kind === "passed" ? (
             <span
               data-silan-gate-status="passed"
-              className="inline-flex items-center gap-1 rounded-full bg-silan-ok/15 px-2 py-0.5 text-2xs font-medium text-silan-ok-foreground"
+              className="inline-flex items-center gap-1.5 font-medium text-foreground"
             >
-              <CheckIcon aria-hidden="true" className="size-3" />
+              <i className="inline-block size-1.5 shrink-0 rounded-full bg-silan-ok" />
               <span>{gt("Gate passed")}</span>
             </span>
           ) : gateStatus.kind === "failed" ? (
             <span
               data-silan-gate-status="failed"
-              className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2 py-0.5 text-2xs font-medium text-destructive-foreground"
+              className="inline-flex items-center gap-1.5 font-medium text-destructive-foreground"
             >
-              <AlertTriangleIcon aria-hidden="true" className="size-3" />
+              <i className="inline-block size-1.5 shrink-0 rounded-full bg-silan-danger" />
               <span>{gt("Gate failed (exit {code})", { code: gateStatus.receipt.exitCode })}</span>
             </span>
           ) : gateStatus.kind === "stale" ? (
             <span
               data-silan-gate-status="stale"
-              className="inline-flex items-center gap-1 rounded-full bg-silan-ochre-surface px-2 py-0.5 text-2xs font-medium text-silan-ochre-foreground"
+              className="inline-flex items-center gap-1.5 font-medium text-silan-ochre-foreground"
             >
-              <AlertTriangleIcon aria-hidden="true" className="size-3" />
+              <i className="inline-block size-1.5 shrink-0 rounded-full bg-silan-ochre" />
               <span>
                 {gt("Gate receipt stale ({sha})", {
                   sha: shortGitSha(gateStatus.latestReceipt.headCommit),
@@ -308,15 +302,16 @@ export function SilanWorkGitGateSection({
           ) : (
             <span
               data-silan-gate-status="missing"
-              className="inline-flex items-center gap-1 rounded-full bg-silan-mist px-2 py-0.5 text-2xs text-muted-foreground"
+              className="inline-flex items-center gap-1.5 text-muted-foreground"
             >
+              <i className="inline-block size-1.5 shrink-0 rounded-full bg-muted-foreground/45" />
               <span>{gt("No host gate receipt yet")}</span>
             </span>
           )}
 
           {activeReceipt ? (
             <span data-silan-mono="" className="text-2xs text-muted-foreground">
-              {activeReceipt.kind} · {shortGitSha(activeReceipt.headCommit)}
+              · {activeReceipt.kind} · {shortGitSha(activeReceipt.headCommit)}
               {lastGateDurationMs !== null ? ` · ${formatDuration(lastGateDurationMs)}` : ""}
             </span>
           ) : null}
@@ -351,7 +346,7 @@ export function SilanWorkGitGateSection({
       {gateLogExpanded && activeReceipt ? (
         <pre
           data-silan-mono=""
-          className="max-h-44 overflow-auto rounded-md bg-silan-mist px-2.5 py-2 text-2xs leading-4.5 text-muted-foreground whitespace-pre-wrap wrap-anywhere"
+          className="max-h-44 overflow-auto rounded-md bg-background px-2.5 py-2 text-2xs leading-4.5 text-muted-foreground whitespace-pre-wrap wrap-anywhere"
         >
           {activeReceipt.summary}
         </pre>
@@ -361,12 +356,12 @@ export function SilanWorkGitGateSection({
         <form
           data-silan-git-gate-form=""
           onSubmit={onSubmitGate}
-          className="space-y-2.5 border-t border-border/70 pt-2.5"
+          className="space-y-2.5 border-t border-border/60 pt-2.5"
         >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-2xs text-muted-foreground">
-                <T>Gate script path (inside mounted repo)</T>
+                <T>Gate script path (inside mounted repository)</T>
               </label>
               <Input
                 size="sm"
@@ -379,7 +374,7 @@ export function SilanWorkGitGateSection({
             </div>
             <div>
               <label className="mb-1 block text-2xs text-muted-foreground">
-                <T>Gate kind</T>
+                <T>Gate profile</T>
               </label>
               <Input
                 size="sm"
@@ -392,7 +387,7 @@ export function SilanWorkGitGateSection({
           </div>
           <div>
             <label className="mb-1 block text-2xs text-muted-foreground">
-              <T>Optional target test paths (space or newline separated)</T>
+              <T>Optional target test paths</T>
             </label>
             <Input
               size="sm"
@@ -414,7 +409,7 @@ export function SilanWorkGitGateSection({
                   return (
                     <label
                       key={cred.id}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-silan-mist px-2 py-1 text-2xs text-foreground"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-background px-2 py-1 text-2xs text-foreground"
                     >
                       <input
                         type="checkbox"
@@ -440,14 +435,13 @@ export function SilanWorkGitGateSection({
             >
               <T>Cancel</T>
             </Button>
-            <Button
+            <button
               type="submit"
-              size="xs"
-              variant="default"
+              data-silan-ink-btn="sm"
               disabled={busy || gateScriptPath.trim().length === 0}
             >
               {runningGate ? <T>Running gate…</T> : <T>Execute gate</T>}
-            </Button>
+            </button>
           </div>
         </form>
       ) : null}

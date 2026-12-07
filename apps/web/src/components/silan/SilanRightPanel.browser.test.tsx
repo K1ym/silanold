@@ -6,6 +6,8 @@ import {
   NonNegativeInt,
   ProjectId,
   ProviderInstanceId,
+  ThreadId,
+  TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import {
   SilanBotGroupId,
@@ -16,15 +18,53 @@ import {
 import {
   SilanConversationId,
   SilanConversationTitle,
+  SilanExperienceId,
   SilanPrincipalId,
   SilanRevision,
+  SilanRunId,
   SilanScopeId,
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
+import { SilanWorkId, type SilanWork } from "@t3tools/contracts/silan/work";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useStore } from "zustand";
+
+const { commandMockState } = vi.hoisted(() => ({
+  commandMockState: {
+    intercept: false,
+    calls: [] as Array<{ readonly label: string; readonly payload: unknown }>,
+    nextOutcome: null as ((label: string, payload: unknown) => unknown) | null,
+  },
+}));
+
+vi.mock(import("../../state/use-atom-command"), async (original) => {
+  const actual = await original();
+  return {
+    useAtomCommand: ((command: { readonly label?: string }, options?: unknown) => {
+      const real = actual.useAtomCommand(command as never, options as never);
+      return async (payload: unknown, call?: unknown) => {
+        if (!commandMockState.intercept) {
+          return real(payload as never, call as never);
+        }
+        const label =
+          typeof options === "string"
+            ? options
+            : ((options as { readonly label?: string } | undefined)?.label ??
+              command?.label ??
+              "unknown");
+        commandMockState.calls.push({ label, payload });
+        const custom = commandMockState.nextOutcome?.(label, payload);
+        if (custom !== undefined) {
+          return custom;
+        }
+        return AsyncResult.success({});
+      };
+    }) as unknown as typeof actual.useAtomCommand,
+  };
+});
 
 import { render } from "../../../test/render";
 import {
@@ -34,20 +74,28 @@ import {
   silanTopicPanelRef,
   useRightPanelStore,
 } from "../../rightPanelStore";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { silan } from "../../state/silan";
 import { createChatCanvasStore, resolveChatCanvasModel } from "../chat/canvasStore";
 import { ChatCanvas } from "../chat/ChatCanvas";
 import { RightPanelTabs } from "../RightPanelTabs";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
+import { SidebarProvider } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
 import { SilanGroupDetailsCard } from "./SilanGroupDetailsCard";
+import { SilanRightPanelHost } from "./SilanRightPanelHost";
 import { SilanTopicsPopover } from "./SilanTopicsPopover";
+import { setSilanWideReviewMode } from "./workbench/workbench.logic";
 
 const ENV_ID = EnvironmentId.make("env-local");
 const SCOPE_ID = SilanScopeId.make("owner");
 const BOT_A = SilanBotId.make("bot-a");
 const GROUP_ID = SilanBotGroupId.make("grp-1");
 
-async function setup() {
+async function setup(options: { readonly interceptCommands?: boolean } = {}) {
+  commandMockState.intercept = options.interceptCommands ?? false;
+  commandMockState.calls.length = 0;
+  commandMockState.nextOutcome = null;
   useRightPanelStore.setState({
     byThreadKey: {},
     silanNotesByEnvironment: {},
@@ -415,5 +463,211 @@ describe("Silan S9 floating details, topics popover, and right-panel tabs", () =
 
     await userEvent.click(page.getByText("Audit auth middleware"));
     await expect.element(page.getByText("Active: silan-work:w-1")).toBeVisible();
+  });
+
+  it("renders the 6-stage workbench without raw thread links, toggles Wide Review and <1200px SidePeek, and routes capsule input to steerWork vs requestWorkRework", async () => {
+    await setup({ interceptCommands: true });
+    const convId = SilanConversationId.make("conv-wb");
+    const topicRef = silanTopicPanelRef(ENV_ID, convId);
+    setSilanWideReviewMode(topicRef, false);
+
+    const headSha = "2222222222222222222222222222222222222222";
+    const baseSha = "1111111111111111111111111111111111111111";
+    const workId = SilanWorkId.make("c".repeat(32));
+
+    const makeWorkbenchWork = (status: "running" | "executed"): SilanWork => ({
+      id: workId,
+      conversationId: convId,
+      environmentId: ENV_ID,
+      principalId: SilanPrincipalId.make("u-1"),
+      ownerScope: SCOPE_ID,
+      title: "Harden auth connection pool",
+      goal: "Prevent idle socket leak during shutdown",
+      categories: ["read", "write"],
+      budget: 2,
+      inputs: [],
+      executor: { kind: "t3Provider" },
+      resource: {
+        kind: "projectWorktree",
+        projectId: ProjectId.make("proj-1"),
+        directory: "/workspace/.t3/worktrees/auth-pool",
+        branch: "silan/auth-pool",
+        baseCommit: baseSha,
+      },
+      expiresAt: IsoDateTime.make("2026-12-08T00:00:00.000Z"),
+      status: "approved",
+      revision: SilanRevision.make(status === "running" ? 2 : 3),
+      delegation:
+        status === "executed"
+          ? {
+              attempt: 1,
+              threadId: ThreadId.make("thread-wb-1"),
+              sourceRunId: SilanRunId.make("run-wb-1"),
+              instanceId: ProviderInstanceId.make("codex"),
+              model: TrimmedNonEmptyString.make("gpt-5.4"),
+              status: "executed",
+              requestedAt: IsoDateTime.make("2026-12-07T10:00:00.000Z"),
+              startedAt: IsoDateTime.make("2026-12-07T10:00:02.000Z"),
+              finishedAt: IsoDateTime.make("2026-12-07T10:02:00.000Z"),
+              result: {
+                status: "executed",
+                finalMessage: "Guarded socket teardown.",
+                files: [
+                  {
+                    path: "apps/server/src/auth/pool.ts",
+                    sizeBytes: NonNegativeInt.make(420),
+                    sha256: "f".repeat(64),
+                  },
+                ],
+                filesTruncated: false,
+                checkpoint: null,
+                experience: {
+                  experienceId: SilanExperienceId.make("e".repeat(32)),
+                  experienceRevision: SilanRevision.make(1),
+                },
+                gitHandoff: {
+                  branch: TrimmedNonEmptyString.make("silan/auth-pool"),
+                  baseCommit: TrimmedNonEmptyString.make(baseSha),
+                  headCommit: TrimmedNonEmptyString.make(headSha),
+                  collectionStatus: "complete",
+                  dirtyWorktree: false,
+                  uncommittedCount: NonNegativeInt.make(0),
+                  aheadCount: NonNegativeInt.make(1),
+                  diffStat: {
+                    filesChanged: NonNegativeInt.make(1),
+                    insertions: NonNegativeInt.make(18),
+                    deletions: NonNegativeInt.make(4),
+                  },
+                  changedEntries: [{ path: "apps/server/src/auth/pool.ts", status: "modified" }],
+                  highRiskPaths: [],
+                },
+              },
+              events: [],
+            }
+          : {
+              attempt: 1,
+              threadId: ThreadId.make("thread-wb-1"),
+              sourceRunId: SilanRunId.make("run-wb-1"),
+              instanceId: ProviderInstanceId.make("codex"),
+              model: TrimmedNonEmptyString.make("gpt-5.4"),
+              status: "running",
+              requestedAt: IsoDateTime.make("2026-12-07T10:00:00.000Z"),
+              startedAt: IsoDateTime.make("2026-12-07T10:00:02.000Z"),
+              events: [],
+            },
+    });
+
+    const runningWork = makeWorkbenchWork("running");
+    const settledWork = makeWorkbenchWork("executed");
+    const worksAtom = Atom.make(AsyncResult.success({ works: [runningWork] }));
+    const trueAtom = Atom.make(true);
+    const falseAtom = Atom.make(false);
+
+    commandMockState.nextOutcome = (label) => {
+      if (label === "steerWork") {
+        return AsyncResult.success({ work: settledWork });
+      }
+      if (label === "requestWorkRework") {
+        return AsyncResult.success({ work: settledWork });
+      }
+      return undefined;
+    };
+
+    using _workSpy = vi.spyOn(silan, "workAtom").mockReturnValue(worksAtom as never);
+    using _steerPerm = vi
+      .spyOn(silan.steerWork, "permissionAtom")
+      .mockReturnValue(trueAtom as never);
+    using _reworkPerm = vi
+      .spyOn(silan.requestWorkRework, "permissionAtom")
+      .mockReturnValue(trueAtom as never);
+    using _diffPerm = vi
+      .spyOn(silan.readWorkDiff, "permissionAtom")
+      .mockReturnValue(falseAtom as never);
+
+    useRightPanelStore.getState().openSilanWork(topicRef, {
+      workKey: workId,
+      workId,
+      conversationId: convId,
+      title: runningWork.title,
+    });
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SidebarProvider>
+          <div data-silan-nested-shell="" className="flex h-[840px] w-full">
+            <main className="min-w-0 flex-1">Conversation</main>
+            <SilanRightPanelHost
+              hostRef={topicRef}
+              environmentId={ENV_ID}
+              project={{
+                id: ProjectId.make("proj-1"),
+                title: "Silan",
+                workspaceRoot: "/workspace/silan",
+              }}
+            />
+          </div>
+        </SidebarProvider>
+      </AppAtomRegistryProvider>,
+      { router: "/silan" },
+    );
+
+    await expect.element(page.getByTestId("silan-work-pipeline-stepper")).toBeVisible();
+    expect(screen.container.querySelector('a[href*="thread-wb-1"]')).toBeNull();
+    await expect
+      .element(page.getByRole("button", { name: /Expand to thread|Open full page/i }))
+      .not.toBeInTheDocument();
+
+    const wideToggle = page.getByTestId("silan-wide-review-toggle");
+    await expect.element(wideToggle).toBeVisible();
+    await userEvent.click(wideToggle);
+    await vi.waitFor(() => {
+      expect(
+        screen.container.querySelector("[data-silan-right-paper][data-wide-review='true']"),
+      ).not.toBeNull();
+    });
+
+    // Steer running work through the floating bottom capsule
+    await userEvent.type(page.getByTestId("silan-work-composer-input"), "Cap idle sockets at 8");
+    await userEvent.click(page.getByTestId("silan-work-composer-send"));
+    await vi.waitFor(() => {
+      const steerCall = commandMockState.calls.find((c) => c.label === "steerWork");
+      expect(steerCall).toMatchObject({
+        label: "steerWork",
+        payload: {
+          environmentId: ENV_ID,
+          input: {
+            workId,
+            text: "Cap idle sockets at 8",
+          },
+        },
+      });
+    });
+
+    // Once settled with gitHandoff, capsule submits requestWorkRework carrying expectedHeadCommit
+    await userEvent.type(
+      page.getByTestId("silan-work-composer-input"),
+      "Add shutdown regression test",
+    );
+    await userEvent.click(page.getByTestId("silan-work-composer-send"));
+    await vi.waitFor(() => {
+      const reworkCall = commandMockState.calls.find((c) => c.label === "requestWorkRework");
+      expect(reworkCall).toMatchObject({
+        label: "requestWorkRework",
+        payload: {
+          environmentId: ENV_ID,
+          input: {
+            workId,
+            expectedHeadCommit: headSha,
+            instructions: "Add shutdown regression test",
+          },
+        },
+      });
+    });
+
+    // Degrades below 1200px to SidePeek rounded drawer
+    await page.viewport(1100, 900);
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-silan-side-peek]")).not.toBeNull();
+    });
   });
 });

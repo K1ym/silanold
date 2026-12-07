@@ -1,13 +1,17 @@
 import { IsoDateTime } from "@t3tools/contracts";
+import { SilanSpaceId, SilanSpaceMountId } from "@t3tools/contracts/silan/domain";
 import type { SilanWorkGateReceipt, SilanWorkGitHandoff } from "@t3tools/contracts/silan/work";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   classifyUnifiedDiffLine,
   evaluateWorkFastForwardMergeReadiness,
+  isWorkBehindTarget,
   parseGateTargetPaths,
+  readStoredWorkGateConfig,
   resolveWorkGateStatus,
   shortGitSha,
+  writeStoredWorkGateConfig,
 } from "./SilanWorkGitHandoffPanel.logic";
 
 const BASE_SHA = "1111111111111111111111111111111111111111";
@@ -116,14 +120,55 @@ describe("SilanWorkGitHandoffPanel.logic", () => {
     });
     expect(staleAfterRebase.allowed).toBe(false);
     expect(staleAfterRebase.blockingReason).toBe("gateStale");
+
+    expect(isWorkBehindTarget(handoff, { behindTarget: false, targetHeadCommit: BASE_SHA })).toBe(
+      false,
+    );
+    expect(isWorkBehindTarget(handoff, { behindTarget: true, targetHeadCommit: OLD_SHA })).toBe(
+      true,
+    );
+    expect(isWorkBehindTarget(handoff, { targetHeadCommit: OLD_SHA })).toBe(true);
+
+    const blockedBehindTarget = evaluateWorkFastForwardMergeReadiness({
+      gitHandoff: handoff,
+      gateStatus: passedGate,
+      acknowledgedHighRiskPaths: new Set(handoff.highRiskPaths),
+      hasMergePermission: true,
+      busy: false,
+      behindTarget: true,
+    });
+    expect(blockedBehindTarget.allowed).toBe(false);
+    expect(blockedBehindTarget.blockingReason).toBe("behindTarget");
   });
 
-  it("parses gate target paths and classifies unified diff lines", () => {
+  it("parses gate target paths, remembers gate config per space/mount, and classifies unified diff lines", () => {
     expect(parseGateTargetPaths("a.test.ts, b.test.ts\n a.test.ts  c.test.ts")).toEqual([
       "a.test.ts",
       "b.test.ts",
       "c.test.ts",
     ]);
+    const spaceId = SilanSpaceId.make("a".repeat(32));
+    const mountId = SilanSpaceMountId.make("b".repeat(32));
+    const memoryStorage = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => memoryStorage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        memoryStorage.set(key, value);
+      },
+    };
+    writeStoredWorkGateConfig(
+      spaceId,
+      mountId,
+      {
+        profileId: "check-changed",
+        targetPathsRaw: "apps/web/src/App.test.ts",
+      },
+      storage,
+    );
+    expect(readStoredWorkGateConfig(spaceId, mountId, storage)).toMatchObject({
+      profileId: "check-changed",
+      targetPathsRaw: "apps/web/src/App.test.ts",
+    });
     expect(classifyUnifiedDiffLine("diff --git a/x b/x")).toBe("header");
     expect(classifyUnifiedDiffLine("@@ -1,2 +1,3 @@")).toBe("hunk");
     expect(classifyUnifiedDiffLine("+added")).toBe("add");
