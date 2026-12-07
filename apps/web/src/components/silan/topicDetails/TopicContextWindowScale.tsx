@@ -1,5 +1,6 @@
 import { T, useGT } from "gt-react";
 
+import { SilanProportionalStrip } from "../viz";
 import {
   formatContextTokenCount,
   type TopicContextWindowBreakdown,
@@ -18,6 +19,57 @@ export function TopicContextWindowScale({
   const limitFormatted = formatContextTokenCount(breakdown.contextWindowLimit);
   const headline = `${usedFormatted} / ${limitFormatted} · ${breakdown.usagePercent.toFixed(1)}%`;
 
+  const remainingPercent = Math.max(
+    0,
+    100 -
+      breakdown.systemWidthPercent -
+      breakdown.anchorWidthPercent -
+      breakdown.historyWidthPercent,
+  );
+
+  const segments = [
+    ...(breakdown.systemWidthPercent > 0
+      ? [
+          {
+            id: "system",
+            label: gt("Settings & memory"),
+            weight: breakdown.systemWidthPercent,
+            tone: "neutral" as const,
+          },
+        ]
+      : []),
+    ...(breakdown.anchorWidthPercent > 0
+      ? [
+          {
+            id: "anchor",
+            label: gt("Active branch notes"),
+            weight: breakdown.anchorWidthPercent,
+            tone: "ok" as const,
+          },
+        ]
+      : []),
+    ...(breakdown.historyWidthPercent > 0
+      ? [
+          {
+            id: "history",
+            label: gt("Messages in this topic"),
+            weight: breakdown.historyWidthPercent,
+            tone: "cobalt" as const,
+          },
+        ]
+      : []),
+    ...(remainingPercent > 0
+      ? [
+          {
+            id: "free",
+            label: gt("Available room"),
+            weight: remainingPercent,
+            tone: "subtle" as const,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div
       data-testid="topic-context-window-scale"
@@ -26,7 +78,7 @@ export function TopicContextWindowScale({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <div className="text-xs text-muted-foreground">
-            <T>Context window composition</T>
+            <T>Context used in this topic</T>
           </div>
           <div
             data-silan-settings-display=""
@@ -51,48 +103,24 @@ export function TopicContextWindowScale({
             data-silan-mono=""
             className="mb-0.5 text-3xs leading-3 text-muted-foreground whitespace-nowrap"
           >
-            {gt("{pct}% compact", { pct: breakdown.compressionThresholdPercent })}
+            {gt("Auto-organize at {pct}%", { pct: breakdown.compressionThresholdPercent })}
           </span>
           <span className="w-px flex-1 border-l border-dashed border-muted-foreground/70" />
         </div>
 
-        <div
-          role="img"
-          aria-label={gt("Four-segment context window usage scale")}
-          className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-silan-rail"
-        >
-          <span
-            style={{
-              width: `${breakdown.systemWidthPercent}%`,
-              minWidth: breakdown.systemAndMemoryTokens > 0 ? "4px" : "0px",
-            }}
-            className="h-full rounded-xs bg-foreground transition-[width] duration-200 ease-drawer"
-          />
-          <span
-            style={{
-              width: `${breakdown.anchorWidthPercent}%`,
-              minWidth: breakdown.ledgerAnchorTokens > 0 ? "4px" : "0px",
-            }}
-            className="h-full rounded-xs bg-silan-ok transition-[width] duration-200 ease-drawer"
-          />
-          {breakdown.historyAndPatchesTokens > 0 ? (
-            <span
-              style={{
-                width: `${breakdown.historyWidthPercent}%`,
-                minWidth: "3px",
-              }}
-              className="h-full rounded-xs bg-muted-foreground transition-[width] duration-200 ease-drawer"
-            />
-          ) : null}
-        </div>
+        <SilanProportionalStrip
+          segments={segments}
+          height="compact"
+          ariaLabel={gt("Topic context usage breakdown")}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-1.5 text-xs">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-muted-foreground whitespace-nowrap">
-            <span className="size-2 shrink-0 rounded-xs bg-foreground" />
+            <span className="size-2 shrink-0 rounded-xs bg-foreground/80" />
             <span>
-              <T>System & resident memory</T>
+              <T>Settings & memory</T>
             </span>
           </span>
           <span data-silan-mono="" className="text-2xs text-foreground tabular-nums">
@@ -104,24 +132,19 @@ export function TopicContextWindowScale({
           <span className="inline-flex items-center gap-1.5 text-muted-foreground whitespace-nowrap">
             <span className="size-2 shrink-0 rounded-xs bg-silan-ok" />
             <span>
-              <T>Engineering ledger anchor</T>
+              <T>Active tasks & branches (kept safe)</T>
             </span>
           </span>
-          <span
-            data-silan-mono=""
-            className="text-2xs text-silan-ok tabular-nums whitespace-nowrap"
-          >
-            {gt("{tokens} (locked)", {
-              tokens: formatContextTokenCount(breakdown.ledgerAnchorTokens),
-            })}
+          <span data-silan-mono="" className="text-2xs text-foreground tabular-nums">
+            {formatContextTokenCount(breakdown.ledgerAnchorTokens)}
           </span>
         </div>
 
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-muted-foreground whitespace-nowrap">
-            <span className="size-2 shrink-0 rounded-xs bg-muted-foreground" />
+            <span className="size-2 shrink-0 rounded-xs bg-silan-action" />
             <span>
-              <T>Recent conversation & patches</T>
+              <T>Messages & file previews</T>
             </span>
           </span>
           <span data-silan-mono="" className="text-2xs text-foreground tabular-nums">
@@ -129,11 +152,11 @@ export function TopicContextWindowScale({
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-1.5">
           <span className="inline-flex items-center gap-1.5 text-muted-foreground whitespace-nowrap">
-            <span className="size-2 shrink-0 rounded-xs border border-border bg-silan-rail" />
+            <span className="size-2 shrink-0 rounded-xs bg-silan-row-on" />
             <span>
-              <T>Remaining available</T>
+              <T>Available room</T>
             </span>
           </span>
           <span data-silan-mono="" className="text-2xs text-muted-foreground tabular-nums">
@@ -141,20 +164,6 @@ export function TopicContextWindowScale({
           </span>
         </div>
       </div>
-
-      <p className="border-t border-border/60 pt-2 text-2xs leading-4 text-muted-foreground">
-        {breakdown.isAboveCompressionThreshold ? (
-          <T>
-            Above the 75% threshold: early conversation history compacts automatically while keeping
-            the engineering ledger anchor intact.
-          </T>
-        ) : (
-          <T>
-            Past 75%, early conversation history compacts automatically while keeping the
-            engineering ledger anchor intact.
-          </T>
-        )}
-      </p>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon, Code2Icon } from "lucide-react";
 
 import { SilanWorkGitHandoffPanel } from "../../components/silan/SilanWorkGitHandoffPanel";
+import { SilanChurnSpark, SilanPinnedCodeLens } from "../../components/silan/viz";
 import { Input } from "../../components/ui/input";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { cn } from "../../lib/utils";
@@ -271,11 +272,9 @@ export function SilanInboxCardItem({
     ? gt("Needs attention", { $context: "silan inbox failed kind" })
     : formatInboxKindLabel(card.category, gt);
 
-  const diffTotal = card.diffStats
-    ? Math.max(1, card.diffStats.insertions + card.diffStats.deletions)
-    : 0;
-  const addPct = card.diffStats ? Math.round((card.diffStats.insertions / diffTotal) * 100) : 0;
-  const delPct = card.diffStats ? Math.max(0, 100 - addPct) : 0;
+  const latestBlindFinding =
+    card.work?.delegation?.result?.verification?.blindReviewReceipts?.at(-1)
+      ?.blockingFindings?.[0] ?? null;
 
   const showRowActions = !card.credentialRequest && !gitHandoffWork && card.actions.length > 0;
   const supportsReturnNote =
@@ -415,21 +414,12 @@ export function SilanInboxCardItem({
           }}
         >
           {card.diffStats ? (
-            <span
-              data-silan-mono=""
-              className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap tabular-nums"
-            >
-              <span className="text-silan-ok-foreground">+{card.diffStats.insertions}</span>
-              <span className="text-silan-danger">−{card.diffStats.deletions}</span>
-              <span data-silan-inb-diff-bar="" aria-hidden="true">
-                {addPct > 0 ? (
-                  <span className="h-full bg-silan-ok" style={{ width: `${addPct}%` }} />
-                ) : null}
-                {delPct > 0 ? (
-                  <span className="h-full bg-silan-danger" style={{ width: `${delPct}%` }} />
-                ) : null}
-              </span>
-            </span>
+            <SilanChurnSpark
+              additions={card.diffStats.insertions}
+              deletions={card.diffStats.deletions}
+              inboxBarAttr
+              className="text-xs whitespace-nowrap"
+            />
           ) : null}
 
           <Tooltip>
@@ -596,6 +586,32 @@ export function SilanInboxCardItem({
                   <div className="text-xs leading-relaxed text-muted-foreground">
                     {card.description}
                   </div>
+                ) : null}
+
+                {latestBlindFinding ? (
+                  <SilanPinnedCodeLens
+                    filePath={
+                      latestBlindFinding.file
+                        ? latestBlindFinding.lineStart > 0
+                          ? `${latestBlindFinding.file}:${latestBlindFinding.lineStart}`
+                          : latestBlindFinding.file
+                        : (previewChangedFiles[0] ?? card.title)
+                    }
+                    lines={
+                      latestBlindFinding.lineStart > 0
+                        ? [
+                            {
+                              newLine: latestBlindFinding.lineStart,
+                              kind: "highlight",
+                              text: latestBlindFinding.claim,
+                            },
+                          ]
+                        : []
+                    }
+                    noteTone="ochre"
+                    noteTitle={latestBlindFinding.claim}
+                    noteBody={latestBlindFinding.evidence}
+                  />
                 ) : null}
 
                 {previewChangedFiles.length > 0 && !gitHandoffWork ? (

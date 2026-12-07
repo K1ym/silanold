@@ -2,10 +2,10 @@ import type { SilanCredentialSummary } from "@t3tools/contracts/silan/credential
 import type { SilanWorkEvalReceipt } from "@t3tools/contracts/silan/work";
 import { T, useGT } from "gt-react";
 
-import { cn } from "../../../lib/utils";
 import { Button, InlineButton } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { shortGitSha } from "../SilanWorkGitHandoffPanel.logic";
+import { SilanDeltaRangePlot } from "../viz";
 import { deriveEvalComparisonView, type WorkEvalStatus } from "./workValidation.logic";
 
 export function WorkEvalComparisonSection({
@@ -232,42 +232,21 @@ export function WorkEvalComparisonSection({
             </div>
           </div>
 
-          <div className="flex flex-col gap-3.5">
-            {evalView.rows.map((row) => (
-              <div key={row.id} className="grid grid-cols-[116px_1fr_132px] items-center gap-3">
-                <span className="truncate text-xs whitespace-nowrap text-foreground">
-                  {row.label}
-                </span>
-                <div className="flex flex-col gap-0.75">
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-silan-row">
-                    <div
-                      style={{ width: `${row.baselinePct}%` }}
-                      className="h-1 rounded-full bg-muted-foreground/35"
-                    />
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-silan-row">
-                    <div
-                      style={{ width: `${row.candidatePct}%` }}
-                      className={cn(
-                        "h-1.5 rounded-full",
-                        row.regression ? "bg-silan-danger" : "bg-foreground",
-                      )}
-                    />
-                  </div>
-                </div>
-                <span
-                  data-silan-mono=""
-                  className={cn(
-                    "text-end text-xs font-medium whitespace-nowrap tabular-nums",
-                    row.regression ? "text-destructive-foreground" : "text-silan-ok-foreground",
-                  )}
-                >
-                  <span className="me-2 font-normal text-muted-foreground/75">{row.pairText}</span>
-                  {row.deltaText}
-                </span>
-              </div>
-            ))}
-          </div>
+          <SilanDeltaRangePlot
+            rows={evalView.rows.map((row) => {
+              const parts = row.pairText.split("→").map((p) => p.trim());
+              return {
+                id: row.id,
+                label: row.label,
+                fromRatio: row.baselinePct / 100,
+                toRatio: row.candidatePct / 100,
+                fromLabel: parts[0] ?? `${row.baselinePct}%`,
+                toLabel: parts[1] ?? `${row.candidatePct}%`,
+                deltaLabel: row.deltaText,
+                positive: !row.regression,
+              };
+            })}
+          />
         </>
       ) : !evalRunning ? (
         <p className="text-xs text-muted-foreground">

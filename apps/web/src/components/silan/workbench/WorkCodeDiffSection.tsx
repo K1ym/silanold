@@ -15,8 +15,8 @@ import { PREFERRED_HIGHLIGHTER } from "../../../lib/syntaxHighlighting";
 import { cn } from "../../../lib/utils";
 import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
 import { Button, InlineButton } from "../../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import type { DiffPreviewState } from "../SilanWorkGitHandoffDiffAndGate";
+import { SilanChurnSpark, SilanProportionalStrip } from "../viz";
 import {
   buildFallbackUnifiedDiffRows,
   computeModuleDiffBreakdown,
@@ -153,62 +153,45 @@ export function WorkCodeDiffSection({
     <div data-testid="silan-work-code-diff" className="flex flex-col px-6 py-5">
       <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="m-0 text-sm font-medium tracking-tight whitespace-nowrap text-foreground">
-          <T>Module change distribution</T>
+          <T>Changes across files</T>
         </h2>
         <span
           data-silan-mono=""
-          className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+          className="inline-flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
         >
-          {gt("{count, plural, one {# file} other {# files}}", { count: entries.length })}
+          <span>
+            {gt("{count, plural, one {# file} other {# files}}", { count: entries.length })}
+          </span>
           {gitHandoff ? (
-            <>
-              {" · "}
-              <span className="text-silan-ok-foreground">
-                +{gitHandoff.diffStat.insertions}
-              </span>{" "}
-              <span className="text-destructive-foreground">−{gitHandoff.diffStat.deletions}</span>
-            </>
+            <SilanChurnSpark
+              additions={gitHandoff.diffStat.insertions}
+              deletions={gitHandoff.diffStat.deletions}
+            />
           ) : null}
         </span>
       </div>
 
       {modules.length > 0 ? (
         <>
-          <div
-            aria-label={gt("Module diff breakdown")}
-            className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full"
-          >
-            {modules.map((mod) => {
-              const toneClass =
-                MODULE_TONE_CLASSES[mod.toneIndex % MODULE_TONE_CLASSES.length] ??
-                "bg-muted-foreground/30";
-              const label = `${mod.moduleKey} ${mod.percentage}%`;
-              return (
-                <Tooltip key={mod.moduleKey}>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label={label}
-                        onClick={() =>
-                          setModuleFilter((cur) => (cur === mod.moduleKey ? null : mod.moduleKey))
-                        }
-                        style={{ width: `${mod.percentage}%` }}
-                        className={cn(
-                          "h-1 cursor-pointer rounded-full border-0 p-0 transition-opacity duration-120",
-                          toneClass,
-                          moduleFilter && moduleFilter !== mod.moduleKey
-                            ? "opacity-25"
-                            : "opacity-100",
-                        )}
-                      />
-                    }
-                  />
-                  <TooltipPopup side="top">{label}</TooltipPopup>
-                </Tooltip>
-              );
-            })}
-          </div>
+          <SilanProportionalStrip
+            height="default"
+            selectedId={moduleFilter}
+            onSelect={(id) => setModuleFilter((cur) => (cur === id ? null : id))}
+            ariaLabel={gt("Changed lines by folder")}
+            segments={modules.map((mod, idx) => ({
+              id: mod.moduleKey,
+              label: mod.moduleKey,
+              shortLabel: mod.moduleKey,
+              weight: Math.max(1, mod.percentage),
+              meta: `${mod.percentage}%`,
+              tone:
+                moduleFilter === mod.moduleKey
+                  ? ("cobalt" as const)
+                  : idx % 2 === 0
+                    ? ("neutral" as const)
+                    : ("subtle" as const),
+            }))}
+          />
 
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-3">
@@ -265,9 +248,6 @@ export function WorkCodeDiffSection({
           const stat = statsByPath.get(entry.path);
           const add = stat?.additions ?? (entry.status === "added" ? 1 : 0);
           const del = stat?.deletions ?? (entry.status === "deleted" ? 1 : 0);
-          const total = Math.max(1, add + del);
-          const addPct = Math.round((add / total) * 100);
-          const delPct = 100 - addPct;
 
           return (
             <button
@@ -309,23 +289,13 @@ export function WorkCodeDiffSection({
                 className="inline-flex shrink-0 items-center gap-2 text-2xs whitespace-nowrap tabular-nums"
               >
                 {stat ? (
-                  <>
-                    <span className="text-silan-ok-foreground">+{stat.additions}</span>
-                    <span className="text-destructive-foreground">−{stat.deletions}</span>
-                  </>
+                  <SilanChurnSpark additions={stat.additions} deletions={stat.deletions} />
                 ) : (
-                  <span className="text-muted-foreground">{entry.status}</span>
+                  <>
+                    <span className="text-muted-foreground">{entry.status}</span>
+                    <SilanChurnSpark additions={add} deletions={del} showNumbers={false} />
+                  </>
                 )}
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-1 w-9 overflow-hidden rounded-full bg-silan-row"
-                >
-                  <span style={{ width: `${addPct}%` }} className="bg-silan-ok" />
-                  <span
-                    style={{ width: `${delPct}%` }}
-                    className={del > 0 ? "bg-silan-danger" : "bg-transparent"}
-                  />
-                </span>
               </span>
             </button>
           );

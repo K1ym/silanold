@@ -6,6 +6,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
+import { buildMetroBranchPath } from "../../components/silan/viz";
 import { Button, InlineButton } from "../../components/ui/button";
 import { silan } from "../../state/silan";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -435,29 +436,20 @@ export function SilanSpaceGitTopology({
                 ) : lane.kind === "readyToMerge" ? (
                   <>
                     <path
-                      d={`M${lane.baseX} ${topology.trunkY} C${lane.baseX + 14} ${topology.trunkY}, ${lane.nodeX - 18} ${lane.y}, ${lane.nodeX} ${lane.y}`}
+                      d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
                       stroke="var(--color-silan-ok)"
                       strokeWidth="1.25"
                       fill="none"
                     />
                     {lane.returnX !== null ? (
-                      <>
-                        <path
-                          d={`M${lane.nodeX} ${lane.y + 4} C${lane.nodeX + 6} ${(lane.y + topology.trunkY) / 2}, ${lane.returnX - 10} ${topology.trunkY}, ${lane.returnX} ${topology.trunkY}`}
-                          stroke="var(--color-silan-ok)"
-                          strokeWidth="1.25"
-                          strokeDasharray="3 2.5"
-                          fill="none"
-                        />
-                        <circle
-                          cx={lane.returnX}
-                          cy={topology.trunkY}
-                          r="2.8"
-                          fill="var(--color-silan-mist)"
-                          stroke="var(--color-silan-ok)"
-                          strokeWidth="1.25"
-                        />
-                      </>
+                      <circle
+                        cx={lane.returnX}
+                        cy={topology.trunkY}
+                        r="2.8"
+                        fill="var(--color-silan-mist)"
+                        stroke="var(--color-silan-ok)"
+                        strokeWidth="1.25"
+                      />
                     ) : null}
                     <circle cx={lane.nodeX} cy={lane.y} r="3.6" fill="var(--color-silan-ok)" />
                     <text
@@ -481,7 +473,7 @@ export function SilanSpaceGitTopology({
                 ) : lane.kind === "running" ? (
                   <>
                     <path
-                      d={`M${lane.baseX} ${topology.trunkY} C${lane.baseX + 24} ${topology.trunkY}, ${lane.nodeX - 28} ${lane.y}, ${lane.nodeX} ${lane.y}`}
+                      d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
                       stroke="var(--foreground)"
                       strokeWidth="1.25"
                       fill="none"
@@ -517,7 +509,7 @@ export function SilanSpaceGitTopology({
                 ) : (
                   <>
                     <path
-                      d={`M${lane.baseX} ${topology.trunkY} C${lane.baseX + 18} ${topology.trunkY}, ${lane.baseX + 32} ${lane.y}, ${lane.baseX + 60} ${lane.y} L${lane.nodeX} ${lane.y}`}
+                      d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
                       stroke="var(--color-silan-ochre)"
                       strokeWidth="1.25"
                       strokeDasharray="4 3"

@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
+import { SilanPinnedCodeLens, SilanProportionalStrip } from "../viz";
 import {
   buildBlindReviewMatrixRows,
   computeBlindReviewConsensus,
@@ -58,29 +59,91 @@ export function WorkBlindReviewReceiptView({
         </span>
       </div>
 
-      <div
-        aria-label={gt("Blind review consensus breakdown")}
-        className="mt-3 flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full"
-      >
-        {consensus.passedWidthPct > 0 ? (
-          <div
-            style={{ width: `${consensus.passedWidthPct}%` }}
-            className="h-1.5 rounded-full bg-foreground transition-[width] duration-200 ease-(--silan-ease-out)"
-          />
-        ) : null}
-        {consensus.tradeoffWidthPct > 0 ? (
-          <div
-            style={{ width: `${consensus.tradeoffWidthPct}%` }}
-            className="h-1.5 rounded-full bg-muted-foreground/45 transition-[width] duration-200 ease-(--silan-ease-out)"
-          />
-        ) : null}
-        {consensus.defectWidthPct > 0 ? (
-          <div
-            style={{ width: `${consensus.defectWidthPct}%` }}
-            className="h-1.5 rounded-full bg-silan-danger transition-[width] duration-200 ease-(--silan-ease-out)"
-          />
-        ) : null}
-      </div>
+      <SilanProportionalStrip
+        className="mt-3"
+        height="compact"
+        ariaLabel={gt("Cross-review agreement summary")}
+        segments={[
+          ...(consensus.passedWidthPct > 0
+            ? [
+                {
+                  id: "passed",
+                  label: gt("Agreed clean"),
+                  weight: consensus.passedWidthPct,
+                  tone: "neutral" as const,
+                },
+              ]
+            : []),
+          ...(consensus.tradeoffWidthPct > 0
+            ? [
+                {
+                  id: "tradeoff",
+                  label: gt("Needs your choice"),
+                  weight: consensus.tradeoffWidthPct,
+                  tone: "ochre" as const,
+                },
+              ]
+            : []),
+          ...(consensus.defectWidthPct > 0
+            ? [
+                {
+                  id: "defect",
+                  label: gt("Needs update"),
+                  weight: consensus.defectWidthPct,
+                  tone: "danger" as const,
+                },
+              ]
+            : []),
+        ]}
+      />
+
+      {receipt.blockingFindings.length > 0 ? (
+        <div className="mt-3 flex flex-col gap-2.5">
+          {receipt.blockingFindings.slice(0, 2).map((finding) => (
+            <SilanPinnedCodeLens
+              key={finding.id}
+              filePath={
+                finding.file
+                  ? finding.lineStart > 0
+                    ? `${finding.file}:${finding.lineStart}`
+                    : finding.file
+                  : gt("Flagged during cross-review")
+              }
+              lines={
+                finding.lineStart > 0
+                  ? [
+                      {
+                        newLine: finding.lineStart,
+                        kind: "highlight",
+                        text: finding.claim,
+                      },
+                    ]
+                  : []
+              }
+              noteTone="ochre"
+              noteTitle={finding.claim}
+              noteBody={finding.evidence}
+              actionSlot={
+                finding.file ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    onClick={() =>
+                      onJumpToDiff(
+                        finding.file,
+                        finding.lineStart > 0 ? finding.lineStart : undefined,
+                      )
+                    }
+                  >
+                    <T>View code</T>
+                  </Button>
+                ) : undefined
+              }
+            />
+          ))}
+        </div>
+      ) : null}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-muted-foreground tabular-nums">
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -273,8 +336,6 @@ export function WorkBlindReviewReceiptView({
           >
             {receipt.ownerDecisionOptions.slice(0, 2).map((opt, idx) => {
               const selected = receipt.ownerDecision === opt.id;
-              const primaryWeight = idx === 0 ? 84 : 38;
-              const secondaryWeight = idx === 0 ? 46 : 90;
               return (
                 <button
                   key={opt.id}
@@ -284,7 +345,7 @@ export function WorkBlindReviewReceiptView({
                   disabled={!canDecideReview || busy}
                   onClick={() => onChooseOption(opt.id)}
                   className={cn(
-                    "flex cursor-pointer flex-col gap-3 rounded-lg border bg-background p-3.5 text-start transition-[border-color,transform] duration-120 ease-(--silan-ease-out) active:scale-[0.99] disabled:cursor-default",
+                    "flex cursor-pointer flex-col gap-2 rounded-lg border bg-background p-3.5 text-start transition-[border-color,transform] duration-120 ease-(--silan-ease-out) active:scale-[0.99] disabled:cursor-default",
                     selected
                       ? "border-foreground ring-1 ring-inset ring-foreground/60"
                       : "border-border hover:border-muted-foreground/60",
@@ -311,27 +372,8 @@ export function WorkBlindReviewReceiptView({
                       {selected ? <span className="size-[7px] rounded-full bg-foreground" /> : null}
                     </span>
                   </div>
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-baseline justify-between text-2xs text-muted-foreground tabular-nums">
-                      <span>
-                        <T>Convergence fit</T>
-                      </span>
-                      <span data-silan-mono="" className="font-medium text-foreground">
-                        {idx === 0 ? gt("Recommended") : gt("Alternative")}
-                      </span>
-                    </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-silan-row">
-                      <div
-                        style={{ width: `${primaryWeight}%` }}
-                        className="h-1 rounded-full bg-foreground"
-                      />
-                    </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-silan-row">
-                      <div
-                        style={{ width: `${secondaryWeight}%` }}
-                        className="h-1 rounded-full bg-muted-foreground/55"
-                      />
-                    </div>
+                  <div className="text-2xs text-muted-foreground">
+                    {idx === 0 ? gt("Recommended approach") : gt("Alternative approach")}
                   </div>
                 </button>
               );

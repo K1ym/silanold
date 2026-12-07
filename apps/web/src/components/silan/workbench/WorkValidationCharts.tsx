@@ -25,6 +25,7 @@ import {
   writeStoredWorkGateConfig,
   type WorkGateStatus,
 } from "../SilanWorkGitHandoffPanel.logic";
+import { SilanProportionalStrip } from "../viz";
 import { WorkEvalComparisonSection } from "./WorkEvalComparisonSection";
 import {
   deriveGateWaterfallStages,
@@ -291,41 +292,67 @@ export function WorkValidationCharts({
     }
   };
 
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
-    pct: ratio * 100,
-    label: `${Math.round(waterfall.totalSec * ratio)}s`,
+  const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
+
+  const flameSegments = waterfall.rows.map((row, idx) => ({
+    id: row.id,
+    label: renderWaterfallStageName(row.id, gt),
+    shortLabel: renderWaterfallStageName(row.id, gt),
+    weight: Math.max(row.durationSec ?? 1.2, 1.0),
+    meta:
+      row.state === "running"
+        ? "…"
+        : row.durationSec !== null
+          ? row.state === "failed"
+            ? `${row.durationSec.toFixed(1)}s ×`
+            : `${row.durationSec.toFixed(1)}s`
+          : undefined,
+    tone:
+      row.state === "failed"
+        ? ("danger" as const)
+        : row.state === "running"
+          ? ("cobalt" as const)
+          : idx % 2 === 0
+            ? ("subtle" as const)
+            : ("neutral" as const),
   }));
+
+  const defaultStageId =
+    waterfall.rows.find((row) => row.state === "failed")?.id ??
+    waterfall.rows.find((row) => row.state === "running")?.id ??
+    waterfall.rows[waterfall.rows.length - 1]?.id ??
+    null;
+  const activeStageId = selectedStageId ?? defaultStageId;
 
   return (
     <div id="sec-gate-eval" className="flex flex-col">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-2.5">
           <h2 className="m-0 text-sm font-medium tracking-tight whitespace-nowrap text-foreground">
-            <T>Gate & batch evals</T>
+            <T>Automated checks & comparison</T>
           </h2>
           <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
             {gateRunning
-              ? gt("Running · {phase}", { phase: effectiveGateProgress?.phase ?? "preparing" })
+              ? gt("Checking · {phase}", { phase: effectiveGateProgress?.phase ?? "preparing" })
               : gateStatus.kind === "passed"
-                ? gt("6/6 stages passed · {sha}", {
+                ? gt("All 6 checks passed · {sha}", {
                     sha: shortGitSha(gateStatus.receipt.headCommit),
                   })
                 : gateStatus.kind === "failed"
-                  ? gt("{passed} passed / 1 failed · exit {code}", {
+                  ? gt("{passed} passed · 1 failed", {
                       passed: waterfall.passedCount,
-                      code: gateStatus.receipt.exitCode,
                     })
                   : gateStatus.kind === "stale"
-                    ? gt("Stale receipt ({sha})", {
+                    ? gt("Needs re-check ({sha})", {
                         sha: shortGitSha(gateStatus.latestReceipt.headCommit),
                       })
-                    : gt("Awaiting gate run")}
+                    : gt("Not checked yet")}
           </span>
         </div>
 
         <div
           role="tablist"
-          aria-label={gt("Validation charts view")}
+          aria-label={gt("Check results view")}
           className="inline-flex h-7 items-center gap-0.5 rounded-lg bg-silan-row p-0.5"
         >
           {(["both", "gate", "eval"] as const).map((mode) => (
@@ -345,8 +372,8 @@ export function WorkValidationCharts({
               {mode === "both"
                 ? gt("Overview", { $context: "silan validation chart filter" })
                 : mode === "gate"
-                  ? gt("Gate waterfall", { $context: "silan validation chart filter" })
-                  : gt("A/B evals", { $context: "silan validation chart filter" })}
+                  ? gt("Auto checks", { $context: "silan validation chart filter" })
+                  : gt("Compare with main", { $context: "silan validation chart filter" })}
             </button>
           ))}
         </div>
@@ -425,94 +452,14 @@ export function WorkValidationCharts({
             </div>
           ) : null}
 
-          <div className="mb-1.5 grid grid-cols-[108px_1fr_64px] items-center text-2xs text-muted-foreground/80">
-            <span className="whitespace-nowrap">
-              <T>Stage</T>
-            </span>
-            <div className="relative h-4 tabular-nums">
-              {ticks.map((tick, idx) => (
-                <span
-                  key={tick.pct}
-                  style={{ left: `${tick.pct}%` }}
-                  className={cn(
-                    "absolute top-0 whitespace-nowrap",
-                    idx === 0
-                      ? "translate-x-0"
-                      : idx === ticks.length - 1
-                        ? "-translate-x-full"
-                        : "-translate-x-1/2",
-                  )}
-                >
-                  {tick.label}
-                </span>
-              ))}
-            </div>
-            <span className="text-end whitespace-nowrap">
-              <T>Elapsed</T>
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-2.5">
-            {waterfall.rows.map((row) => {
-              const isFail = row.state === "failed";
-              return (
-                <div
-                  key={row.id}
-                  data-waterfall-stage={row.id}
-                  data-fail={isFail ? "true" : "false"}
-                  className="grid grid-cols-[108px_1fr_64px] items-center"
-                >
-                  <span
-                    className={cn(
-                      "pe-2.5 text-xs whitespace-nowrap",
-                      isFail ? "font-medium text-destructive-foreground" : "text-foreground",
-                    )}
-                  >
-                    {renderWaterfallStageName(row.id, gt)}
-                  </span>
-                  <div className="relative flex h-[18px] items-center">
-                    {[0, 25, 50, 75, 100].map((pct) => (
-                      <span
-                        key={pct}
-                        aria-hidden="true"
-                        style={{ left: `${pct}%` }}
-                        className="pointer-events-none absolute -top-1.5 -bottom-1.5 w-0 border-s border-dashed border-border/65"
-                      />
-                    ))}
-                    <div className="h-px w-full bg-border/45" />
-                    {row.widthPct > 0 ? (
-                      <div
-                        style={{ left: `${row.leftPct}%`, width: `${row.widthPct}%` }}
-                        className={cn(
-                          "absolute h-1.5 rounded-full transition-[width,left] duration-200 ease-(--silan-ease-out)",
-                          isFail
-                            ? "bg-silan-danger"
-                            : row.state === "running"
-                              ? "bg-foreground"
-                              : "bg-foreground/72",
-                        )}
-                      />
-                    ) : null}
-                  </div>
-                  <span
-                    data-silan-mono=""
-                    className={cn(
-                      "ps-2 text-end text-xs whitespace-nowrap tabular-nums",
-                      isFail ? "font-medium text-destructive-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {row.state === "running"
-                      ? "…"
-                      : row.durationSec !== null
-                        ? isFail
-                          ? `${row.durationSec.toFixed(1)}s ×`
-                          : `${row.durationSec.toFixed(1)}s`
-                        : "-"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          <SilanProportionalStrip
+            segments={flameSegments}
+            selectedId={activeStageId}
+            onSelect={(id) => setSelectedStageId(id)}
+            height="tall"
+            showLegendTicks
+            ariaLabel={gt("Time share across automated check stages")}
+          />
 
           {gateStatus.kind === "failed" ||
           (effectiveGateProgress && effectiveGateProgress.logTail.trim().length > 0) ? (

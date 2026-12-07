@@ -12,6 +12,7 @@ import { GitCommitHorizontalIcon, LockIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import ChatMarkdown from "../../../components/ChatMarkdown";
+import { SilanDeltaRangePlot } from "../../../components/silan/viz";
 import { Button } from "../../../components/ui/button";
 import { cn, randomUUID } from "../../../lib/utils";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -29,83 +30,83 @@ export { StartBlindReviewDialog };
 
 const BLIND_CARD_COPY = {
   moderatorSilan: { zh: "Silan", en: "Silan" },
-  statusRound1: { zh: "第 1 轮 · 密封独立初评", en: "Round 1 · Sealed independent review" },
-  statusRound2: { zh: "第 2 轮 · 解封交叉质询", en: "Round 2 · Unsealed cross-critique" },
-  statusSynthesizing: { zh: "主持人收口裁决中", en: "Moderator synthesizing verdict" },
-  statusConcluded: { zh: "双轮密封盲评已收口", en: "2-round blind review concluded" },
+  statusRound1: { zh: "第 1 轮 · 各自先看", en: "Round 1 · Sealed independent review" },
+  statusRound2: { zh: "第 2 轮 · 互相核对", en: "Round 2 · Unsealed cross-critique" },
+  statusSynthesizing: { zh: "正在汇总各方意见", en: "Moderator synthesizing verdict" },
+  statusConcluded: { zh: "交叉审阅已完成", en: "2-round blind review concluded" },
   statusCancelled: { zh: "已取消", en: "Cancelled" },
-  cancelReview: { zh: "取消盲评", en: "Cancel" },
-  cancelError: { zh: "取消盲评失败，请重试。", en: "Could not cancel blind review." },
-  decideError: { zh: "提交拍板决定失败，请重试。", en: "Could not record owner decision." },
+  cancelReview: { zh: "取消审阅", en: "Cancel" },
+  cancelError: { zh: "取消审阅失败，请重试。", en: "Could not cancel blind review." },
+  decideError: { zh: "保存决定失败，请重试。", en: "Could not record owner decision." },
   linkedWorkPrefix: { zh: "关联任务", en: "Linked work" },
-  step1Active: { zh: "第 1 轮独立密封提交", en: "Round 1 sealed submit" },
-  step1Done: { zh: "第 1 轮齐交封存", en: "Round 1 sealed" },
-  step2Wait: { zh: "待全员交卷后同步解封", en: "Unseals once all submit" },
-  step2Active: { zh: "第 2 轮同步解封交叉质询", en: "Round 2 cross-critique" },
-  step3Wait: { zh: "收口裁决待生成", en: "Verdict pending" },
-  step3Active: { zh: "收口裁决与共识定案", en: "Synthesis & verdict" },
-  specialistsHeading: { zh: "参评专才席位与审阅记录", en: "Specialist seats & review details" },
-  specialistsHint: { zh: "点击席位展开初评与质询记录", en: "Click a seat to inspect evaluations" },
-  seatPrefix: { zh: "席位", en: "Seat " },
-  r1SubmittedSealed: { zh: "初评已密封落盘", en: "Sealed" },
-  r1SubmittedUnsealed: { zh: "初评已解封", en: "Unsealed" },
-  abstained: { zh: "已弃权", en: "Abstained" },
-  r1Evaluating: { zh: "独立审阅中…", en: "Evaluating…" },
+  step1Active: { zh: "第 1 轮各自独立看", en: "Round 1 sealed submit" },
+  step1Done: { zh: "第 1 轮全部交卷", en: "Round 1 sealed" },
+  step2Wait: { zh: "等大家看完后一起公开", en: "Unseals once all submit" },
+  step2Active: { zh: "第 2 轮互相核对分歧", en: "Round 2 cross-critique" },
+  step3Wait: { zh: "等待汇总结论", en: "Verdict pending" },
+  step3Active: { zh: "汇总结论", en: "Synthesis & verdict" },
+  specialistsHeading: { zh: "参与审阅的成员", en: "Specialist seats & review details" },
+  specialistsHint: { zh: "点击任一成员查看两轮意见", en: "Click a seat to inspect evaluations" },
+  seatPrefix: { zh: "成员 ", en: "Seat " },
+  r1SubmittedSealed: { zh: "已交卷（暂不公开）", en: "Sealed" },
+  r1SubmittedUnsealed: { zh: "已公开", en: "Unsealed" },
+  abstained: { zh: "未发表意见", en: "Abstained" },
+  r1Evaluating: { zh: "正在看…", en: "Evaluating…" },
   r1SealedHint: {
-    zh: "初评已密封锁定，等待全部席位提交后同时解封。",
+    zh: "已交卷，等所有成员看完后一起公开，避免互相跟风。",
     en: "Opinion sealed until all seats submit.",
   },
   r1IsolatingHint: {
-    zh: "正在隔离上下文中独立评审，席位互不可见…",
+    zh: "正在独立查看内容，提交前彼此看不到对方的意见…",
     en: "Reviewing independently in isolation…",
   },
-  r2Label: { zh: "第 2 轮交叉质询", en: "Round 2 cross-critique" },
-  r1Label: { zh: "第 1 轮独立初评", en: "Round 1 evaluation" },
-  r2Submitted: { zh: "已提交质询", en: "Critiqued" },
-  r2Critiquing: { zh: "交叉核验中…", en: "Critiquing…" },
+  r2Label: { zh: "第 2 轮互相核对", en: "Round 2 cross-critique" },
+  r1Label: { zh: "第 1 轮各自判断", en: "Round 1 evaluation" },
+  r2Submitted: { zh: "已核对", en: "Critiqued" },
+  r2Critiquing: { zh: "互相核对中…", en: "Critiquing…" },
   r2PendingHint: {
-    zh: "正在对照全部解封初评核查事实差错与遗漏边界…",
+    zh: "正在对照大家的第 1 轮意见核对事实与遗漏…",
     en: "Cross-checking all unsealed Round 1 evaluations…",
   },
-  expandOpen: { zh: "收起详情", en: "Hide details" },
-  expandClosed: { zh: "审阅详情", en: "Details" },
-  matrixHeading: { zh: "立场收敛对照矩阵", en: "Stance convergence matrix" },
-  colFacet: { zh: "审阅切面", en: "Review facet" },
-  colR1: { zh: "第 1 轮密封初评", en: "Round 1 sealed stance" },
-  colR2: { zh: "第 2 轮交叉质询演进", en: "Round 2 cross-critique" },
-  colVerdict: { zh: "收敛结论", en: "Verdict" },
-  sealedFacetTitle: { zh: "待审方案", en: "Review subject" },
+  expandOpen: { zh: "收起", en: "Hide details" },
+  expandClosed: { zh: "查看意见", en: "Details" },
+  matrixHeading: { zh: "两轮意见对比", en: "Stance convergence matrix" },
+  colFacet: { zh: "关注点", en: "Review facet" },
+  colR1: { zh: "第 1 轮各自判断", en: "Round 1 sealed stance" },
+  colR2: { zh: "第 2 轮核对变化", en: "Round 2 cross-critique" },
+  colVerdict: { zh: "结论", en: "Verdict" },
+  sealedFacetTitle: { zh: "审阅内容", en: "Review subject" },
   sealedR1Hint: {
-    zh: "密封哈希已锁定 · 席位互不可见",
+    zh: "大家交齐前暂不公开",
     en: "Sealed hash locked · hidden across seats",
   },
-  sealedR2Hint: { zh: "待全员交卷后开启交叉质询", en: "Unseals after all seats submit" },
-  sealedVerdict: { zh: "密封中", en: "Sealed" },
-  stanceAligned: { zh: "通过", en: "Aligned" },
-  stanceConcern: { zh: "关注", en: "Concern" },
-  stanceBlocking: { zh: "必改", en: "Must fix" },
-  stanceAbstained: { zh: "弃权", en: "Abstained" },
-  stancePending: { zh: "审阅中", en: "Reviewing" },
-  r2ConsensusNote: { zh: "多席交叉复核一致确认", en: "Confirmed across cross-critique" },
-  r2ResolvedNote: { zh: "第 2 轮补充证据后解除顾虑", en: "Concern resolved in Round 2" },
-  r2CritiquePending: { zh: "交叉核验进行中", en: "Cross-critique in progress" },
-  verdictConsensus: { zh: "共识定案", en: "Consensus" },
-  verdictResolved: { zh: "收敛通过", en: "Resolved" },
-  verdictNeedsDecision: { zh: "留给你定", en: "Needs decision" },
-  verdictDecided: { zh: "已拍板", en: "Decided" },
-  verdictCritiqued: { zh: "已质询", en: "Critiqued" },
-  verdictInProgress: { zh: "核验中", en: "In progress" },
-  verdictSuffix: { zh: "收口裁决与采纳拍板", en: "synthesis & verdict" },
-  consensusHeading: { zh: "共识定案", en: "Consensus" },
-  resolvedHeading: { zh: "已排除伪风险", en: "Resolved false risks" },
+  sealedR2Hint: { zh: "交齐后开始互相核对", en: "Unseals after all seats submit" },
+  sealedVerdict: { zh: "等待交齐", en: "Sealed" },
+  stanceAligned: { zh: "没问题", en: "Aligned" },
+  stanceConcern: { zh: "留意", en: "Concern" },
+  stanceBlocking: { zh: "要改", en: "Must fix" },
+  stanceAbstained: { zh: "跳过", en: "Abstained" },
+  stancePending: { zh: "在看", en: "Reviewing" },
+  r2ConsensusNote: { zh: "互相核对后意见一致", en: "Confirmed across cross-critique" },
+  r2ResolvedNote: { zh: "第 2 轮确认后已无问题", en: "Concern resolved in Round 2" },
+  r2CritiquePending: { zh: "正在互相核对", en: "Cross-critique in progress" },
+  verdictConsensus: { zh: "意见一致", en: "Consensus" },
+  verdictResolved: { zh: "核对通过", en: "Resolved" },
+  verdictNeedsDecision: { zh: "等你决定", en: "Needs decision" },
+  verdictDecided: { zh: "已决定", en: "Decided" },
+  verdictCritiqued: { zh: "已核对", en: "Critiqued" },
+  verdictInProgress: { zh: "核对中", en: "In progress" },
+  verdictSuffix: { zh: "汇总结论", en: "synthesis & verdict" },
+  consensusHeading: { zh: "大家都同意的地方", en: "Consensus" },
+  resolvedHeading: { zh: "核对后无需担心的点", en: "Resolved false risks" },
   ownerDecisionHeading: {
-    zh: "待你拍板的分叉取舍",
+    zh: "需要你定一下的地方",
     en: "Trade-off awaiting your decision",
   },
-  ownerDecidedBadge: { zh: "已拍板", en: "Decided" },
-  chosenBtn: { zh: "已采纳", en: "Chosen" },
-  chooseBtn: { zh: "采纳此方案", en: "Choose this option" },
-  abstainPrefix: { zh: "本席弃权", en: "Abstained" },
+  ownerDecidedBadge: { zh: "已决定", en: "Decided" },
+  chosenBtn: { zh: "已选这项", en: "Chosen" },
+  chooseBtn: { zh: "选这一项", en: "Choose this option" },
+  abstainPrefix: { zh: "未发表意见", en: "Abstained" },
 } as const;
 
 type BlindCardCopyKey = keyof typeof BLIND_CARD_COPY;
@@ -554,6 +555,31 @@ export function GroupBlindReviewCard({
               .join(" · ")}
           </span>
         </div>
+
+        {matrixRows.some((r) => !r.isSealed) ? (
+          <div className="mb-3 rounded-xl bg-silan-mist px-3 py-2.5">
+            <SilanDeltaRangePlot
+              rows={matrixRows
+                .filter((r) => !r.isSealed)
+                .map((r) => {
+                  const r1PassCount = r.r1Stances.filter((c) => c.tone === "moss").length;
+                  const totalSeats = Math.max(1, r.r1Stances.length);
+                  const fromRatio = Math.max(0.18, r1PassCount / totalSeats);
+                  const toRatio =
+                    r.verdictTone === "moss" ? 0.92 : r.verdictTone === "amber" ? 0.64 : 0.32;
+                  return {
+                    id: r.key,
+                    label: r.facet,
+                    fromRatio,
+                    toRatio,
+                    fromLabel: isZh ? "第 1 轮" : "R1",
+                    toLabel: r.verdictLabel,
+                    positive: r.verdictTone !== "brick",
+                  };
+                })}
+            />
+          </div>
+        ) : null}
 
         <div className="w-full overflow-x-auto">
           <table className="w-full min-w-130 border-collapse text-xs">

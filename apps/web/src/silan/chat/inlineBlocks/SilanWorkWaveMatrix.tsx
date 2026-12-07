@@ -5,6 +5,7 @@ import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
+import { SilanSwimlaneTrack } from "../../../components/silan/viz";
 import { InlineButton } from "../../../components/ui/button";
 import { cn, randomUUID } from "../../../lib/utils";
 import { silan } from "../../../state/silan";
@@ -308,8 +309,47 @@ function HealthMatrixTableRow({
         highlighted && "bg-silan-row",
       )}
     >
-      <td className="max-w-52 truncate border-b border-border/45 py-2.5 pr-2.5 font-medium whitespace-nowrap text-foreground">
-        {row.work.title}
+      <td className="max-w-56 border-b border-border/45 py-2 pr-2.5">
+        <div className="truncate font-medium whitespace-nowrap text-foreground">
+          {row.work.title}
+        </div>
+        <div className="mt-0.5 max-w-44">
+          <SilanSwimlaneTrack
+            endRatio={
+              row.lineage.mergedSha
+                ? 0.94
+                : gateCell.kind === "passed"
+                  ? 0.84
+                  : gateCell.kind === "running" || blindCell.kind === "running"
+                    ? 0.62
+                    : 0.48
+            }
+            reworkRatio={(row.work.delegation?.attempt ?? 1) >= 2 ? 0.45 : null}
+            reworkLabel={
+              (row.work.delegation?.attempt ?? 1) >= 2
+                ? `#${String(row.work.delegation?.attempt ?? 2)}`
+                : undefined
+            }
+            statusLabel={
+              row.lineage.mergedSha
+                ? gt("Merged", { $context: "silan swimlane status" })
+                : gateCell.kind === "failed"
+                  ? gt("Needs fix", { $context: "silan swimlane status" })
+                  : gateCell.kind === "passed"
+                    ? gt("Checked", { $context: "silan swimlane status" })
+                    : gt("Active", { $context: "silan swimlane status" })
+            }
+            tone={
+              gateCell.kind === "failed"
+                ? "danger"
+                : blindCell.kind === "needs_decision"
+                  ? "ochre"
+                  : gateCell.kind === "running"
+                    ? "cobalt"
+                    : "ok"
+            }
+          />
+        </div>
       </td>
       <td
         data-silan-mono=""

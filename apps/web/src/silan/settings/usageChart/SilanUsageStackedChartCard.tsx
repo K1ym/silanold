@@ -1,7 +1,8 @@
 import { T, useGT, useLocale } from "gt-react";
 import { InfoIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { SilanProportionalStrip } from "../../../components/silan/viz";
 import { cn } from "../../../lib/utils";
 import {
   INITIAL_SILAN_USAGE_CHART_SELECTION,
@@ -59,8 +60,6 @@ export function SilanUsageStackedChartCard({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const rawPatternId = useId();
-  const hatchPatternId = `silan-cache-hatch-${rawPatternId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const [chartSelection, setChartSelection] = useState(INITIAL_SILAN_USAGE_CHART_SELECTION);
   const [isPointerInside, setIsPointerInside] = useState(false);
@@ -530,28 +529,9 @@ export function SilanUsageStackedChartCard({
             viewBox={`0 0 ${USAGE_SVG_VIEWBOX_WIDTH} ${USAGE_SVG_VIEWBOX_HEIGHT}`}
             fill="none"
             role="img"
-            aria-label={gt("Stacked bar chart of net spend and prefix cache savings")}
+            aria-label={gt("Daily spend and repeated-context savings")}
             className="block h-40 w-full overflow-visible"
           >
-            <defs>
-              <pattern
-                id={hatchPatternId}
-                width="6"
-                height="6"
-                patternTransform="rotate(45 0 0)"
-                patternUnits="userSpaceOnUse"
-              >
-                <line
-                  x1="0"
-                  y1="0"
-                  x2="0"
-                  y2="6"
-                  className="stroke-foreground/12"
-                  strokeWidth="1.5"
-                />
-              </pattern>
-            </defs>
-
             <text
               x="44"
               y={USAGE_SVG_Y_TOP + 4}
@@ -654,24 +634,18 @@ export function SilanUsageStackedChartCard({
                     )}
                   />
                   {bar.savedHeight > 0 ? (
-                    <>
-                      <rect
-                        x={bar.barX}
-                        y={bar.savedY}
-                        width={bar.barWidth}
-                        height={bar.savedHeight}
-                        rx="3"
-                        className="fill-silan-rail-on"
-                      />
-                      <rect
-                        x={bar.barX}
-                        y={bar.savedY}
-                        width={bar.barWidth}
-                        height={bar.savedHeight}
-                        rx="3"
-                        fill={`url(#${hatchPatternId})`}
-                      />
-                    </>
+                    <rect
+                      x={bar.barX}
+                      y={bar.savedY}
+                      width={bar.barWidth}
+                      height={bar.savedHeight}
+                      rx="3"
+                      fill={
+                        isSelected && hasExplicitHoverOrLock
+                          ? "color-mix(in srgb, var(--silan-action) 24%, transparent)"
+                          : "color-mix(in srgb, var(--silan-action) 13%, transparent)"
+                      }
+                    />
                   ) : null}
                   {bar.netHeight > 0 ? (
                     <rect
@@ -711,22 +685,21 @@ export function SilanUsageStackedChartCard({
 
         {chartModel.roleSegments.length > 0 ? (
           <div className="mt-3.5 border-t border-border/60 pt-3">
-            <div
-              role="img"
-              aria-label={gt("Role allocation proportion bar")}
-              className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-silan-rail"
-            >
-              {chartModel.roleSegments.map((segment) => (
-                <span
-                  key={segment.id}
-                  style={{ width: `${Math.max(1.5, segment.widthPercent)}%` }}
-                  className={cn(
-                    "h-full rounded-xs transition-[width] duration-200 ease-drawer",
-                    ROLE_SWATCH_CLASSES[segment.id],
-                  )}
-                />
-              ))}
-            </div>
+            <SilanProportionalStrip
+              height="compact"
+              ariaLabel={gt("Usage share by role")}
+              segments={chartModel.roleSegments.map((segment) => ({
+                id: segment.id,
+                label: roleLabelFor(segment.id),
+                weight: Math.max(1.5, segment.widthPercent),
+                tone:
+                  segment.id === "silan"
+                    ? ("neutral" as const)
+                    : segment.id === "companions"
+                      ? ("cobalt" as const)
+                      : ("subtle" as const),
+              }))}
+            />
 
             <div className="mt-2.5 flex items-center gap-3 overflow-x-auto text-xs text-muted-foreground whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {chartModel.roleSegments.map((segment, index) => (

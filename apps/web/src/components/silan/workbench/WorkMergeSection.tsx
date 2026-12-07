@@ -23,6 +23,7 @@ import {
   type WorkFastForwardBlockingReason,
   type WorkFastForwardReadiness,
 } from "../SilanWorkGitHandoffPanel.logic";
+import { SilanLinearCommitRail } from "../viz";
 import { markWorktreeReleased, useWorktreeReleased } from "./workbench.logic";
 
 const noPermissionAtom = Atom.make(false);
@@ -134,6 +135,45 @@ export function WorkMergeSection({
             {gt("Target · {branch}", { branch: targetBranch })}
           </span>
         )}
+      </div>
+
+      <div className="mb-3 rounded-lg bg-silan-mist px-3 py-2">
+        <SilanLinearCommitRail
+          trailingDashed={!mergeReceipt && !mergeReadiness.allowed}
+          ariaLabel={gt("Commit progression into {branch}", { branch: targetBranch })}
+          nodes={[
+            {
+              id: "base",
+              label: `${targetBranch} (${shortGitSha(gitHandoff.baseCommit)})`,
+              status: "base",
+              tone: "neutral",
+            },
+            ...(gitHandoff.aheadCount > 1
+              ? [
+                  {
+                    id: "mid",
+                    label: gt("{count} commits", { count: gitHandoff.aheadCount - 1 }),
+                    status: "commit" as const,
+                    tone: "neutral" as const,
+                  },
+                ]
+              : []),
+            {
+              id: "head",
+              label: shortGitSha(gitHandoff.headCommit),
+              status: "head",
+              tone: mergeReceipt ? "ok" : mergeReadiness.allowed ? "cobalt" : "ochre",
+            },
+            {
+              id: "target",
+              label: mergeReceipt
+                ? gt("Merged into {branch}", { branch: targetBranch })
+                : gt("Merge into {branch}", { branch: targetBranch }),
+              status: "target",
+              tone: mergeReceipt ? "ok" : mergeReadiness.allowed ? "cobalt" : "neutral",
+            },
+          ]}
+        />
       </div>
 
       {mergeReceipt ? (

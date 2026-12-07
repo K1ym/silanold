@@ -24,6 +24,7 @@ export function SilanRemotePathInput({
   value,
   placeholder,
   ariaLabel,
+  autoFocus,
   onChange,
   onSelectPath,
   onPickNativeFolder,
@@ -32,6 +33,7 @@ export function SilanRemotePathInput({
   readonly value: string;
   readonly placeholder: string;
   readonly ariaLabel?: string | undefined;
+  readonly autoFocus?: boolean | undefined;
   readonly onChange: (nextPath: string) => void;
   readonly onSelectPath?: ((selectedPath: string) => void) | undefined;
   readonly onPickNativeFolder?: (() => void) | undefined;
@@ -136,6 +138,7 @@ export function SilanRemotePathInput({
           size="sm"
           value={value}
           aria-label={ariaLabel}
+          autoFocus={autoFocus}
           placeholder={placeholder}
           onFocus={() => {
             if (access.canReadFiles && value.trim().length > 0) {

@@ -11,6 +11,7 @@ export function SilanMicroDiffBar({
   readonly maxTotal?: number | undefined;
   readonly widths?: MicroDiffBarWidths | undefined;
 }) {
+  if (insertions <= 0 && deletions <= 0 && !widths) return null;
   const resolved = widths ?? computeMicroDiffBar36(insertions, deletions, maxTotal);
   if (resolved.addWidthPx === 0 && resolved.delWidthPx === 0) return null;
   return (

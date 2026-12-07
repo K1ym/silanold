@@ -280,11 +280,7 @@ export function SilanCreateSpaceDialog({
                   onClick={() => void handleChooseFolder()}
                 >
                   <FolderOpenIcon className="size-3.5" />
-                  {canUseNativeLocalPicker ? (
-                    <T>Choose local folder</T>
-                  ) : (
-                    <T context="silan create space remote folder">Browse folders</T>
-                  )}
+                  <T>Choose local folder</T>
                 </Button>
               </div>
               {showLocalPathInput ? (
@@ -295,6 +291,7 @@ export function SilanCreateSpaceDialog({
                       value={localPathDraft}
                       placeholder="/Users/you/code/my-repo"
                       ariaLabel={gt("Local workspace path")}
+                      autoFocus
                       onChange={setLocalPathDraft}
                       onSelectPath={(selectedPath) => {
                         stageLocalFolderPath(selectedPath);

@@ -1,44 +1,12 @@
 import { T, useGT } from "gt-react";
 
+import {
+  SilanAreaSpark,
+  SilanProportionalStrip,
+  type SilanProportionalSegmentInput,
+} from "../../components/silan/viz";
 import { cn } from "../../lib/utils";
-import type { SpaceCommandMetrics, SpaceWaveSegmentState } from "./silanSpaceTopology.logic";
-
-function waveSegmentBackground(state: SpaceWaveSegmentState): string {
-  switch (state) {
-    case "merged":
-      return "bg-foreground";
-    case "merged-moss":
-      return "bg-silan-ok";
-    case "running":
-      return "bg-primary";
-    case "rebase":
-      return "bg-silan-ochre";
-    case "idle":
-      return "bg-border/60";
-  }
-}
-
-function throughputBarFill(tone: "silver" | "slate" | "ink"): string {
-  switch (tone) {
-    case "ink":
-      return "var(--foreground)";
-    case "slate":
-      return "var(--muted-foreground)";
-    case "silver":
-      return "color-mix(in srgb, var(--foreground) 18%, transparent)";
-  }
-}
-
-const WAVE_SEGMENT_SLOTS = [
-  "wave-0",
-  "wave-1",
-  "wave-2",
-  "wave-3",
-  "wave-4",
-  "wave-5",
-  "wave-6",
-  "wave-7",
-] as const;
+import type { SpaceCommandMetrics } from "./silanSpaceTopology.logic";
 
 export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceCommandMetrics }) {
   const gt = useGT();
@@ -71,7 +39,7 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
   }
   if (wave.needsRebaseCount > 0) {
     waveFootnoteParts.push(
-      gt("{count} needs rebase", {
+      gt("{count} behind main", {
         count: wave.needsRebaseCount,
         $context: "silan space kpi wave footnote",
       }),
@@ -80,18 +48,79 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
   const waveFootnote =
     waveFootnoteParts.length > 0
       ? waveFootnoteParts.join(" · ")
-      : gt("Ready for next wave", { $context: "silan space kpi wave empty" });
+      : gt("All caught up", { $context: "silan space kpi wave empty" });
+
+  const remainingIdle = Math.max(
+    0,
+    wave.totalCount -
+      wave.completedCount -
+      wave.readyToMergeCount -
+      wave.runningCount -
+      wave.needsRebaseCount,
+  );
+
+  const waveSegments: SilanProportionalSegmentInput[] = [
+    ...(wave.completedCount > 0
+      ? [
+          {
+            id: "merged",
+            label: gt("Merged", { $context: "silan space progress segment" }),
+            weight: wave.completedCount,
+            tone: "neutral" as const,
+          },
+        ]
+      : []),
+    ...(wave.readyToMergeCount > 0
+      ? [
+          {
+            id: "ready",
+            label: gt("Ready to merge", { $context: "silan space progress segment" }),
+            weight: wave.readyToMergeCount,
+            tone: "ok" as const,
+          },
+        ]
+      : []),
+    ...(wave.runningCount > 0
+      ? [
+          {
+            id: "running",
+            label: gt("In progress", { $context: "silan space progress segment" }),
+            weight: wave.runningCount,
+            tone: "cobalt" as const,
+          },
+        ]
+      : []),
+    ...(wave.needsRebaseCount > 0
+      ? [
+          {
+            id: "rebase",
+            label: gt("Needs sync with main", { $context: "silan space progress segment" }),
+            weight: wave.needsRebaseCount,
+            tone: "ochre" as const,
+          },
+        ]
+      : []),
+    ...(remainingIdle > 0 || wave.totalCount === 0
+      ? [
+          {
+            id: "idle",
+            label: gt("Pending", { $context: "silan space progress segment" }),
+            weight: Math.max(1, remainingIdle),
+            tone: "subtle" as const,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <section
       data-silan-space-command-metrics=""
-      aria-label={gt("Space command metrics")}
+      aria-label={gt("Space progress summary")}
       className="grid grid-cols-1 gap-4 border-y border-border/65 py-5 min-[560px]:grid-cols-3 min-[560px]:gap-0"
     >
-      {/* KPI 1: Active wave convergence */}
       <div className="flex min-w-0 flex-col justify-between gap-2.5 min-[560px]:pe-5">
         <div className="truncate text-xs text-muted-foreground">
-          <T context="silan space kpi label">Active wave convergence</T>
+          <T context="silan space kpi label">Current tasks</T>
         </div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1">
           <div
@@ -104,41 +133,26 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
             {waveFootnote}
           </span>
         </div>
-        <div
-          role="img"
-          aria-label={gt("Wave convergence progress: {completed} of {total}", {
+        <SilanProportionalStrip
+          segments={waveSegments}
+          height="compact"
+          ariaLabel={gt("Task progress: {completed} of {total}", {
             completed: wave.completedCount,
             total: wave.totalCount,
           })}
-          className="grid grid-cols-8 gap-1"
-        >
-          {WAVE_SEGMENT_SLOTS.map((slotKey, index) => {
-            const segment = wave.segments[index] ?? "idle";
-            return (
-              <span
-                key={slotKey}
-                data-wave-segment={segment}
-                className={cn(
-                  "h-[5px] rounded-xs transition-colors duration-(--silan-dur-drawer,160ms) ease-(--silan-ease-out) motion-reduce:transition-none",
-                  waveSegmentBackground(segment),
-                )}
-              />
-            );
-          })}
-        </div>
+        />
       </div>
 
-      {/* KPI 2: Execution & verification posture */}
       <div className="flex min-w-0 flex-col justify-between gap-2.5 border-t border-border/65 pt-4 min-[560px]:border-x min-[560px]:border-t-0 min-[560px]:px-5 min-[560px]:pt-0">
         <div className="truncate text-xs text-muted-foreground">
-          <T context="silan space kpi label">Execution & verification posture</T>
+          <T context="silan space kpi label">Running & waiting</T>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <div
             data-silan-display=""
             className="text-2xl leading-7.5 font-medium tracking-tight whitespace-nowrap text-foreground tabular-nums"
           >
-            {gt("{running} active · {pending} pending", {
+            {gt("{running} active · {pending} waiting", {
               running: posture.runningCount,
               pending: posture.pendingConfirmationCount,
               $context: "silan space kpi posture headline",
@@ -155,7 +169,7 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
               )}
             />
             <span>
-              {gt("Running {count}", {
+              {gt("Active {count}", {
                 count: posture.runningCount,
                 $context: "silan space kpi posture slot",
               })}
@@ -170,7 +184,7 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
               )}
             />
             <span>
-              {gt("Pending {count}", {
+              {gt("Waiting {count}", {
                 count: posture.pendingConfirmationCount,
                 $context: "silan space kpi posture slot",
               })}
@@ -185,7 +199,7 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
               )}
             />
             <span>
-              {gt("Needs rebase {count}", {
+              {gt("Behind main {count}", {
                 count: posture.needsRebaseOrIssueCount,
                 $context: "silan space kpi posture slot",
               })}
@@ -194,10 +208,9 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
         </div>
       </div>
 
-      {/* KPI 3: 7-day delivery throughput */}
       <div className="flex min-w-0 flex-col justify-between gap-2.5 border-t border-border/65 pt-4 min-[560px]:border-t-0 min-[560px]:ps-5 min-[560px]:pt-0">
         <div className="truncate text-xs text-muted-foreground">
-          <T context="silan space kpi label">7-day delivery throughput</T>
+          <T context="silan space kpi label">Merged in 7 days</T>
         </div>
         <div className="flex items-end justify-between gap-2.5">
           <div className="min-w-0">
@@ -207,39 +220,24 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
             >
               <span>{throughput.total7d}</span>
               <span className="ms-1 text-xs font-normal text-muted-foreground">
-                <T context="silan space kpi throughput unit">deliveries</T>
+                <T context="silan space kpi throughput unit">times</T>
               </span>
             </div>
             <div className="mt-1.5 truncate text-xs text-silan-ok-foreground tabular-nums">
               {throughput.gateFirstPassPercent !== null
-                ? gt("Gate pass rate {rate}%", { rate: throughput.gateFirstPassPercent })
+                ? gt("Passed on first check {rate}%", { rate: throughput.gateFirstPassPercent })
                 : gt("Last 7 days completed", {
                     $context: "silan space kpi throughput fallback",
                   })}
             </div>
           </div>
 
-          <svg
-            width="72"
-            height="26"
-            viewBox="0 0 72 26"
-            fill="none"
-            role="img"
-            aria-label={gt("7-day delivery micro chart")}
-            className="shrink-0"
-          >
-            {throughput.bars.map((bar) => (
-              <rect
-                key={bar.index}
-                x={bar.x}
-                y={bar.y}
-                width={bar.width}
-                height={bar.height}
-                rx="1.8"
-                fill={throughputBarFill(bar.tone)}
-              />
-            ))}
-          </svg>
+          <SilanAreaSpark
+            values={throughput.dailyCounts}
+            width={92}
+            height={30}
+            ariaLabel={gt("7-day merge trend")}
+          />
         </div>
       </div>
     </section>
