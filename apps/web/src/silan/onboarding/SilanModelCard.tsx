@@ -3,44 +3,26 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   SILAN_FIRST_OUTPUT_TIMEOUT_MAX_SECONDS,
   SILAN_FIRST_OUTPUT_TIMEOUT_MIN_SECONDS,
-  SilanReasoningEffort,
   type EnvironmentId,
   type ServerSettings,
   type SilanModelProtocol,
   type SilanModelSettingsWrite,
+  type SilanReasoningEffort,
 } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
-import {
-  AlertTriangleIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  KeyRoundIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  SlidersHorizontalIcon,
-  StarIcon,
-} from "lucide-react";
+import { useGT, useMessages } from "gt-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 
-import { ModelVendorIcon, SilanPresetIcon } from "../../components/silan/ModelVendorIcon";
-import { Button, InlineButton } from "../../components/ui/button";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../../components/ui/select";
-import { Spinner } from "../../components/ui/spinner";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { ScrubField } from "./ScrubField";
-import { silanIconSmallUrl } from "./SilanBrandMarks";
+import { ModelAdvancedSection, ModelLayer2Toggle } from "./modelCard/ModelAdvancedSection";
 import {
-  SILAN_PROTOCOL_OPTIONS,
+  ModelCardHeader,
+  ModelFirstTimeSetupSection,
+} from "./modelCard/ModelCardHeaderAndFirstTime";
+import { ModelLayer2Section, ModelSummaryList } from "./modelCard/ModelPickerSection";
+import {
   applySilanModelPreset,
   buildSilanModelPickerList,
   canReuseSavedSilanApiKey,
@@ -48,7 +30,6 @@ import {
   formatModelTestSeconds,
   formatSilanModelSummary,
   formatSilanProtocolLabel,
-  inferSilanModelCapabilities,
   pickAutoDefaultSilanModel,
   requiresSilanApiKey,
   resolveSilanModelDraft,
@@ -477,7 +458,6 @@ export function SilanModelCard({
     ? pickerModels.filter((modelId) => modelId.toLowerCase().includes(normalizedPickerQuery))
     : pickerModels;
 
-  // Compact Layer 1 list shows only imported models + active default model.
   const importedLayer1Models = buildSilanModelPickerList({
     fetchedModels: [],
     selectedModels,
@@ -550,85 +530,6 @@ export function SilanModelCard({
     ? `${Math.round(Number(draft.contextWindow) / 1000) || draft.contextWindow}K`
     : "128K";
 
-  const presetChips = (
-    <div
-      role="group"
-      aria-label={gt("Model presets")}
-      className="flex flex-wrap items-center gap-1.5"
-    >
-      {SILAN_MODEL_PRESETS.map((preset) => {
-        const active = draft.preset === preset.id;
-        const label = preset.translatedLabel ? m(preset.label) : preset.label;
-        return (
-          <button
-            key={preset.id}
-            type="button"
-            aria-pressed={active}
-            disabled={!canEdit || saving}
-            onClick={() => handlePresetClick(preset.id)}
-            className={cn(
-              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-(--silan-protagonist-field-bg) px-2.5 text-xs leading-4 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
-              active
-                ? "bg-(--silan-paper) text-primary ring-1 ring-inset ring-primary"
-                : "text-muted-foreground ring-1 ring-inset ring-(--silan-protagonist-chip-border) hover:text-foreground",
-            )}
-          >
-            <SilanPresetIcon presetId={preset.id} className="size-3.5" />
-            <span>{label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-
-  const errorFallbackBox = fetchError ? (
-    <div
-      role="alert"
-      data-silan-fetch-error=""
-      className="flex flex-col gap-2.5 rounded-xl bg-error-surface/85 p-3 ring-1 ring-inset ring-destructive/25"
-    >
-      <div className="flex items-start gap-2 text-xs leading-5 font-medium text-destructive-foreground">
-        <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 break-words">{fetchError}</span>
-      </div>
-      <p className="text-xs leading-4.5 text-muted-foreground">
-        <T>Enter a model ID to verify:</T>
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={`${id}-fallback-model`} className="sr-only">
-          <T>Model</T>
-        </label>
-        <input
-          id={`${id}-fallback-model`}
-          data-silan-mono=""
-          type="text"
-          spellCheck={false}
-          autoComplete="off"
-          disabled={!canEdit || saving || verifyingManual}
-          placeholder={modelPlaceholder}
-          value={manualModelDraft}
-          onChange={(event) => setManualModelDraft(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              void runVerifyAndUseManualModel();
-            }
-          }}
-          className="h-9 min-w-0 flex-1 rounded-lg bg-(--silan-protagonist-field-bg) px-2.5 text-xs text-foreground ring-1 ring-inset ring-primary/50 outline-none placeholder:text-muted-foreground/65 focus:ring-primary disabled:opacity-50"
-        />
-        <Button
-          type="button"
-          size="sm"
-          disabled={!canEdit || saving || verifyingManual || manualModelDraft.trim() === ""}
-          onClick={() => void runVerifyAndUseManualModel()}
-        >
-          {verifyingManual ? <Spinner className="size-3" /> : null}
-          {verifyingManual ? <T>Verifying…</T> : <T>Verify & use</T>}
-        </Button>
-      </div>
-    </div>
-  ) : null;
-
   return (
     <div
       data-silan-model-card={mode}
@@ -637,777 +538,124 @@ export function SilanModelCard({
         className,
       )}
     >
-      {/* Top identity & live connectivity status */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <img src={silanIconSmallUrl} alt="" className="size-8 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm leading-5 font-medium tracking-tight text-foreground">
-              {title ??
-                (isFirstTimeView ? (
-                  <T>Connect Silan's chat model</T>
-                ) : (
-                  <>
-                    <T>Primary chat endpoint</T> ·{" "}
-                    <span data-silan-mono="" className="text-xs">
-                      {hostDisplay}
-                    </span>
-                  </>
-                ))}
-            </div>
-            {subtitle !== undefined ? (
-              <div className="mt-0.5 truncate text-xs leading-4.5 text-muted-foreground">
-                {subtitle}
-              </div>
-            ) : !isFirstTimeView ? (
-              <div className="mt-0.5 truncate text-xs leading-4.5 text-muted-foreground">
-                {saving || autoSaveStatus === "saving" ? gt("Saving…") : gt("Saved automatically")}{" "}
-                ·{" "}
-                {gt(
-                  "{count, plural, one {{count} model ready in composer} other {{count} models ready in composer}}",
-                  { count: effectiveImportedCount },
-                )}{" "}
-                · {gt("Thinking: {level}", { level: efforts[draft.effort] })}
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {/* Status badge & Test connection button (shown once configured or testing) */}
-        {!isFirstTimeView || ping.status !== "idle" ? (
-          <div className="ms-auto flex shrink-0 items-center gap-2.5 text-xs">
-            {ping.status === "testing" ? (
-              <span
-                className="inline-flex items-center gap-1.5 text-muted-foreground"
-                role="status"
-              >
-                <Spinner className="size-3" />
-                <T>Testing…</T>
-              </span>
-            ) : ping.status === "connected" ? (
-              <span
-                className="inline-flex items-center gap-1.5 font-medium text-silan-ok-foreground tabular-nums"
-                role="status"
-              >
-                <span className="size-1.5 rounded-full bg-silan-ok" aria-hidden="true" />
-                {gt("Connected · {t}s", { t: ping.seconds })}
-              </span>
-            ) : ping.status === "failed" ? (
-              <span className="font-medium text-destructive-foreground" role="status">
-                <T>Couldn't connect</T>
-              </span>
-            ) : savedModel !== null ? (
-              <span className="inline-flex items-center gap-1.5 font-medium text-silan-ok-foreground">
-                <span className="size-1.5 rounded-full bg-silan-ok" aria-hidden="true" />
-                <T>Connected</T>
-              </span>
-            ) : null}
-
-            {!isFirstTimeView ? (
-              <button
-                type="button"
-                disabled={!canTest || ping.status === "testing" || saving}
-                onClick={() => void runConnectivityTest()}
-                className="inline-flex h-7 cursor-pointer items-center rounded-lg bg-(--silan-protagonist-field-bg) px-2.5 text-xs font-medium whitespace-nowrap text-foreground ring-1 ring-inset ring-(--silan-protagonist-field-border) transition-colors hover:bg-silan-row focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
-              >
-                <T context="silan model">Test connection</T>
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      <ModelCardHeader
+        title={title}
+        subtitle={subtitle}
+        isFirstTimeView={isFirstTimeView}
+        hostDisplay={hostDisplay}
+        saving={saving}
+        autoSaveStatus={autoSaveStatus}
+        effectiveImportedCount={effectiveImportedCount}
+        effortLabel={efforts[draft.effort]}
+        ping={ping}
+        savedModel={savedModel}
+        canTest={canTest}
+        onRunConnectivityTest={() => void runConnectivityTest()}
+      />
 
       {isFirstTimeView ? (
-        <div className="flex flex-col gap-3">
-          {presetChips}
-
-          {showUrlFieldInFirstTime ? (
-            <div className="min-w-0">
-              <label
-                htmlFor={`${id}-base-url`}
-                className="mb-1 block text-xs leading-4.5 text-muted-foreground"
-              >
-                <T context="silan model">Base URL</T>
-              </label>
-              <input
-                id={`${id}-base-url`}
-                data-silan-mono=""
-                type="url"
-                spellCheck={false}
-                autoComplete="off"
-                disabled={!canEdit || saving}
-                aria-invalid={validationError === "invalidBaseUrl" ? true : undefined}
-                placeholder="https://api.openai.com/v1"
-                value={draft.baseUrl}
-                onChange={(event) => updateDraft({ baseUrl: event.currentTarget.value })}
-                className="h-9 w-full min-w-0 rounded-lg bg-(--silan-protagonist-field-bg) px-2.5 text-xs text-foreground ring-1 ring-inset ring-(--silan-protagonist-field-border) outline-none placeholder:text-muted-foreground/65 focus:ring-primary aria-invalid:ring-destructive disabled:opacity-50"
-              />
-            </div>
-          ) : null}
-
-          <div className="min-w-0">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs leading-4.5 text-muted-foreground">
-              <label htmlFor={`${id}-api-key`}>
-                <T context="silan model">API key</T>
-              </label>
-              {!showUrlFieldInFirstTime && presetUrlDisplay ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>
-                    <T>Default</T>{" "}
-                    <span data-silan-mono="" className="text-foreground/80">
-                      {presetUrlDisplay}
-                    </span>
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <InlineButton
-                    tone="default"
-                    disabled={!canEdit || saving}
-                    onClick={() => setUrlEditorOpen(true)}
-                  >
-                    <T>Change URL ▸</T>
-                  </InlineButton>
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input
-                id={`${id}-api-key`}
-                data-silan-mono=""
-                type="password"
-                autoFocus={autoFocusApiKey}
-                spellCheck={false}
-                autoComplete="off"
-                disabled={!canEdit || saving}
-                aria-invalid={validationError === "missingApiKey" ? true : undefined}
-                placeholder={keyOptional ? gt("Optional for local server") : "sk-..."}
-                value={draft.keyDraft}
-                onChange={(event) =>
-                  updateDraft({ keyDraft: event.currentTarget.value, clearKey: false })
-                }
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void runConnectAndFetch();
-                  }
-                }}
-                className="h-9 min-w-0 flex-1 rounded-lg bg-(--silan-protagonist-field-bg) px-2.5 text-xs text-foreground ring-1 ring-inset ring-(--silan-protagonist-field-border) outline-none placeholder:text-muted-foreground/65 focus:ring-primary aria-invalid:ring-destructive disabled:opacity-50"
-              />
-              <button
-                type="button"
-                disabled={!canTest || fetchingModels || saving}
-                onClick={() => void runConnectAndFetch()}
-                className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-silan-action px-3.5 text-xs font-medium whitespace-nowrap text-silan-action-foreground transition-colors hover:bg-silan-action-hover focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
-              >
-                {fetchingModels ? (
-                  <Spinner className="size-3.5" />
-                ) : (
-                  <KeyRoundIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                )}
-                <span>{fetchingModels ? <T>Connecting…</T> : <T>Connect & fetch models</T>}</span>
-              </button>
-            </div>
-          </div>
-
-          {errorFallbackBox}
-
-          {manualInputOpen && !fetchError ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-(--silan-protagonist-field-bg) p-2.5 ring-1 ring-inset ring-border">
-              <label htmlFor={`${id}-direct-model`} className="sr-only">
-                <T>Model</T>
-              </label>
-              <input
-                id={`${id}-direct-model`}
-                data-silan-mono=""
-                type="text"
-                spellCheck={false}
-                autoComplete="off"
-                disabled={!canEdit || saving || verifyingManual}
-                placeholder={modelPlaceholder}
-                value={manualModelDraft || draft.model}
-                onChange={(event) => {
-                  setManualModelDraft(event.currentTarget.value);
-                  updateDraft({ model: event.currentTarget.value });
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void runVerifyAndUseManualModel();
-                  }
-                }}
-                className="h-8 min-w-0 flex-1 rounded-md bg-background px-2.5 text-xs text-foreground ring-1 ring-inset ring-border outline-none placeholder:text-muted-foreground/65 focus:ring-primary disabled:opacity-50"
-              />
-              <Button
-                type="button"
-                size="xs"
-                disabled={
-                  !canEdit ||
-                  saving ||
-                  verifyingManual ||
-                  (manualModelDraft.trim() || draft.model.trim()) === ""
-                }
-                onClick={() => void runVerifyAndUseManualModel()}
-              >
-                {verifyingManual ? <Spinner className="size-3" /> : null}
-                {verifyingManual ? <T>Verifying…</T> : <T>Verify & use</T>}
-              </Button>
-            </div>
-          ) : null}
-
-          {!manualInputOpen ? (
-            <div className="flex items-center justify-end text-xs leading-4.5">
-              <InlineButton
-                tone="default"
-                disabled={!canEdit || saving}
-                onClick={() => {
-                  setManualInputOpen(true);
-                  setManualModelDraft(draft.model);
-                }}
-              >
-                <T>+ Enter model ID directly</T>
-              </InlineButton>
-            </div>
-          ) : null}
-        </div>
+        <ModelFirstTimeSetupSection
+          id={id}
+          draft={draft}
+          canEdit={canEdit}
+          canTest={canTest}
+          saving={saving}
+          fetchingModels={fetchingModels}
+          verifyingManual={verifyingManual}
+          autoFocusApiKey={autoFocusApiKey}
+          keyOptional={keyOptional}
+          showUrlFieldInFirstTime={showUrlFieldInFirstTime}
+          presetUrlDisplay={presetUrlDisplay}
+          validationError={validationError}
+          fetchError={fetchError}
+          modelPlaceholder={modelPlaceholder}
+          manualInputOpen={manualInputOpen}
+          manualModelDraft={manualModelDraft}
+          onSelectPreset={handlePresetClick}
+          onOpenUrlEditor={() => setUrlEditorOpen(true)}
+          onUpdateDraft={updateDraft}
+          onRunConnectAndFetch={() => void runConnectAndFetch()}
+          onManualModelDraftChange={setManualModelDraft}
+          onOpenManualInput={() => {
+            setManualInputOpen(true);
+            setManualModelDraft(draft.model);
+          }}
+          onVerifyAndUseManualModel={() => void runVerifyAndUseManualModel()}
+        />
       ) : (
         <>
-          {/* Compact Layer 1 imported model list (shown when Layer 2 is collapsed) */}
-          {!showLayer2 && importedLayer1Models.length > 0 ? (
-            <div
-              data-silan-model-summary-list=""
-              className="overflow-hidden rounded-xl bg-(--silan-protagonist-field-bg) ring-1 ring-inset ring-border"
-            >
-              <div className="divide-y divide-border/60">
-                {importedLayer1Models.map((modelId) => {
-                  const isDefault = draft.model.trim() === modelId;
-                  const caps = inferSilanModelCapabilities(modelId);
-                  return (
-                    <div
-                      key={modelId}
-                      className={cn(
-                        "flex min-h-9 items-center gap-2.5 px-3 py-1 text-xs",
-                        isDefault && "bg-accent/45",
-                      )}
-                    >
-                      <ModelVendorIcon modelId={modelId} className="size-3.5" />
-                      <span
-                        data-silan-mono=""
-                        className={cn(
-                          "min-w-0 flex-1 truncate",
-                          isDefault ? "text-foreground" : "text-muted-foreground",
-                        )}
-                      >
-                        {modelId}
-                      </span>
-                      {caps.vision ? (
-                        <span className="shrink-0 rounded-sm bg-silan-mist px-1.5 py-0.5 text-2xs leading-none text-muted-foreground">
-                          <T context="model capability tag">Vision</T>
-                        </span>
-                      ) : null}
-                      {caps.thinking ? (
-                        <span className="shrink-0 rounded-sm bg-silan-mist px-1.5 py-0.5 text-2xs leading-none text-muted-foreground">
-                          <T context="model capability tag">Thinking</T>
-                        </span>
-                      ) : null}
-                      {isDefault ? (
-                        <span className="ms-1 inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
-                          <StarIcon className="size-3 shrink-0" aria-hidden="true" />
-                          <span>
-                            <T>Default model</T>
-                          </span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canEdit || saving}
-                          onClick={() => handleSetDefault(modelId)}
-                          className="ms-1 shrink-0 cursor-pointer text-xs text-muted-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
-                        >
-                          <T>Set as default</T>
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
+          {!showLayer2 ? (
+            <ModelSummaryList
+              importedLayer1Models={importedLayer1Models}
+              defaultModel={draft.model.trim()}
+              canEdit={canEdit}
+              saving={saving}
+              onSetDefault={handleSetDefault}
+            />
+          ) : (
+            <ModelLayer2Section
+              id={id}
+              draft={draft}
+              isSettingsMode={isSettingsMode}
+              canEdit={canEdit}
+              canTest={canTest}
+              saving={saving}
+              fetchingModels={fetchingModels}
+              verifyingManual={verifyingManual}
+              keyConfigured={keyConfigured}
+              keyOptional={keyOptional}
+              validationError={validationError}
+              fetchError={fetchError}
+              modelPlaceholder={modelPlaceholder}
+              pickerQuery={pickerQuery}
+              pickerModels={pickerModels}
+              filteredPickerModels={filteredPickerModels}
+              selectedModels={selectedModels}
+              manualInputOpen={manualInputOpen}
+              manualModelDraft={manualModelDraft}
+              efforts={efforts}
+              showManualSaveButton={Boolean(onSaveSettings && !onAutoSave)}
+              onSelectPreset={handlePresetClick}
+              onUpdateDraft={updateDraft}
+              onTryAutoSave={() => void tryAutoSaveDraft(draft)}
+              onRefreshList={() => void runConnectAndFetch({ expandPickerOnSuccess: true })}
+              onPickerQueryChange={setPickerQuery}
+              onImportAll={handleImportAll}
+              onClearSelection={handleClearSelection}
+              onToggleModel={handleToggleModel}
+              onSetDefault={handleSetDefault}
+              onManualModelDraftChange={setManualModelDraft}
+              onToggleManualInput={() => setManualInputOpen((open) => !open)}
+              onAddManualModel={handleAddManualModel}
+              onVerifyAndUseManualModel={() => void runVerifyAndUseManualModel()}
+              onSaveSettings={onSaveSettings}
+            />
+          )}
 
-          {showLayer2 ? (
-            <div data-silan-model-layer2="" className="flex flex-col gap-3">
-              {presetChips}
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1.15fr_1fr]">
-                <div className="min-w-0">
-                  <label
-                    htmlFor={`${id}-base-url`}
-                    className="mb-1 block text-xs leading-4.5 text-muted-foreground"
-                  >
-                    <T context="silan model">Base URL</T>
-                  </label>
-                  <input
-                    id={`${id}-base-url`}
-                    data-silan-mono=""
-                    type="url"
-                    spellCheck={false}
-                    autoComplete="off"
-                    disabled={!canEdit || saving}
-                    aria-invalid={validationError === "invalidBaseUrl" ? true : undefined}
-                    placeholder="https://api.openai.com/v1"
-                    value={draft.baseUrl}
-                    onChange={(event) => updateDraft({ baseUrl: event.currentTarget.value })}
-                    onBlur={() => void tryAutoSaveDraft(draft)}
-                    className="h-9 w-full min-w-0 rounded-lg bg-(--silan-protagonist-field-bg) px-2.5 text-xs text-foreground ring-1 ring-inset ring-(--silan-protagonist-field-border) outline-none placeholder:text-muted-foreground/65 focus:ring-primary aria-invalid:ring-destructive disabled:opacity-50"
-                  />
-                </div>
-
-                <div className="min-w-0">
-                  <div className="mb-1 flex items-center justify-between gap-2 text-xs leading-4.5 text-muted-foreground">
-                    <label htmlFor={`${id}-api-key`}>
-                      <T context="silan model">API key</T>
-                    </label>
-                    {keyConfigured ? (
-                      <InlineButton
-                        tone="muted"
-                        disabled={!canEdit || saving}
-                        onClick={() =>
-                          updateDraft(
-                            { clearKey: !draft.clearKey, keyDraft: "" },
-                            { immediateSave: true },
-                          )
-                        }
-                      >
-                        {draft.clearKey ? <T>Keep key</T> : <T>Saved · Clear</T>}
-                      </InlineButton>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      id={`${id}-api-key`}
-                      data-silan-mono=""
-                      type="password"
-                      spellCheck={false}
-                      autoComplete="off"
-                      disabled={!canEdit || saving}
-                      aria-invalid={validationError === "missingApiKey" ? true : undefined}
-                      placeholder={
-                        draft.clearKey
-                          ? gt("Will be cleared on save")
-                          : keyConfigured
-                            ? gt("Key is set")
-                            : keyOptional
-                              ? gt("Optional for local server")
-                              : "sk-..."
-                      }
-                      value={draft.keyDraft}
-                      onChange={(event) =>
-                        updateDraft({ keyDraft: event.currentTarget.value, clearKey: false })
-                      }
-                      onBlur={() => {
-                        if (draft.keyDraft.trim()) void tryAutoSaveDraft(draft);
-                      }}
-                      className="h-9 min-w-0 flex-1 rounded-lg bg-(--silan-protagonist-field-bg) px-2.5 text-xs text-foreground ring-1 ring-inset ring-(--silan-protagonist-field-border) outline-none placeholder:text-muted-foreground/65 focus:ring-primary aria-invalid:ring-destructive disabled:opacity-50"
-                    />
-                    <button
-                      type="button"
-                      disabled={!canTest || fetchingModels || saving}
-                      onClick={() => void runConnectAndFetch({ expandPickerOnSuccess: true })}
-                      className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-(--silan-protagonist-field-bg) px-3 text-xs font-medium whitespace-nowrap text-foreground ring-1 ring-inset ring-border transition-colors hover:bg-silan-row focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
-                    >
-                      {fetchingModels ? (
-                        <Spinner className="size-3" />
-                      ) : (
-                        <RefreshCwIcon className="size-3.25 shrink-0" aria-hidden="true" />
-                      )}
-                      <span>{fetchingModels ? <T>Fetching…</T> : <T>Refresh list</T>}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {errorFallbackBox}
-
-              {/* Searchable multi-select model picker */}
-              <div
-                data-silan-model-picker=""
-                className="overflow-hidden rounded-xl bg-(--silan-protagonist-field-bg) ring-1 ring-inset ring-border"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
-                    <SearchIcon className="size-3.25 shrink-0" aria-hidden="true" />
-                    <input
-                      type="text"
-                      value={pickerQuery}
-                      onChange={(event) => setPickerQuery(event.currentTarget.value)}
-                      placeholder={gt("Filter models")}
-                      aria-label={gt("Search fetched models")}
-                      disabled={pickerModels.length === 0}
-                      className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/80 disabled:opacity-60"
-                    />
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2.5 text-xs">
-                    <span
-                      data-silan-mono=""
-                      className="text-2xs text-muted-foreground tabular-nums"
-                    >
-                      {selectedModels.length} / {pickerModels.length}
-                    </span>
-                    <InlineButton
-                      tone="default"
-                      disabled={!canEdit || saving || pickerModels.length === 0}
-                      onClick={handleImportAll}
-                    >
-                      <T>Import all</T>
-                    </InlineButton>
-                    <InlineButton
-                      tone="muted"
-                      disabled={!canEdit || saving || selectedModels.length === 0}
-                      onClick={handleClearSelection}
-                    >
-                      <T>Clear</T>
-                    </InlineButton>
-                  </div>
-                </div>
-
-                {pickerModels.length > 0 ? (
-                  <div className="max-h-48 overflow-y-auto divide-y divide-border/55">
-                    {filteredPickerModels.length === 0 ? (
-                      <div className="px-3 py-4 text-center text-xs text-muted-foreground">
-                        <T>No models match this filter.</T>
-                      </div>
-                    ) : (
-                      filteredPickerModels.map((modelId) => {
-                        const checked = selectedModels.includes(modelId);
-                        const isDefault = draft.model.trim() === modelId;
-                        const caps = inferSilanModelCapabilities(modelId);
-                        return (
-                          <div
-                            key={modelId}
-                            data-checked={checked ? "true" : undefined}
-                            className={cn(
-                              "flex min-h-9 items-center gap-2 px-3 py-1 text-xs transition-colors",
-                              checked ? "bg-accent/55" : "hover:bg-silan-row/55",
-                            )}
-                          >
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={checked}
-                              aria-label={modelId}
-                              disabled={!canEdit || saving}
-                              onClick={() => handleToggleModel(modelId)}
-                              className={cn(
-                                "grid size-4 shrink-0 cursor-pointer place-items-center rounded-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
-                                checked
-                                  ? "bg-silan-action text-silan-action-foreground"
-                                  : "ring-1 ring-inset ring-input hover:ring-foreground/40",
-                              )}
-                            >
-                              {checked ? <CheckIcon className="size-3" strokeWidth={2.25} /> : null}
-                            </button>
-                            <ModelVendorIcon modelId={modelId} className="size-3.5" />
-                            <button
-                              type="button"
-                              disabled={!canEdit || saving}
-                              onClick={() => handleToggleModel(modelId)}
-                              className="min-w-0 flex-1 cursor-pointer truncate text-left focus-visible:outline-none disabled:pointer-events-none"
-                            >
-                              <span
-                                data-silan-mono=""
-                                className={cn(
-                                  "truncate text-xs",
-                                  checked ? "text-foreground" : "text-muted-foreground",
-                                )}
-                              >
-                                {modelId}
-                              </span>
-                            </button>
-                            {caps.vision ? (
-                              <span className="shrink-0 rounded-sm bg-silan-mist px-1.5 py-0.5 text-2xs leading-none text-muted-foreground">
-                                <T context="model capability tag">Vision</T>
-                              </span>
-                            ) : null}
-                            {caps.thinking ? (
-                              <span className="shrink-0 rounded-sm bg-silan-mist px-1.5 py-0.5 text-2xs leading-none text-muted-foreground">
-                                <T context="model capability tag">Thinking</T>
-                              </span>
-                            ) : null}
-                            {isDefault ? (
-                              <span className="ms-1 inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-primary">
-                                <StarIcon className="size-3 shrink-0" aria-hidden="true" />
-                                <span>
-                                  <T>Default model</T>
-                                </span>
-                              </span>
-                            ) : checked ? (
-                              <button
-                                type="button"
-                                disabled={!canEdit || saving}
-                                onClick={() => handleSetDefault(modelId)}
-                                className="ms-1 shrink-0 cursor-pointer text-2xs text-muted-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
-                              >
-                                <T>Set as default</T>
-                              </button>
-                            ) : null}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                ) : null}
-
-                {manualInputOpen ? (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border/60 px-3 py-2">
-                    <label htmlFor={`${id}-manual-model`} className="sr-only">
-                      <T>Model</T>
-                    </label>
-                    <input
-                      id={`${id}-manual-model`}
-                      data-silan-mono=""
-                      type="text"
-                      spellCheck={false}
-                      autoComplete="off"
-                      disabled={!canEdit || saving}
-                      aria-invalid={validationError === "missingModel" ? true : undefined}
-                      placeholder={modelPlaceholder}
-                      value={manualModelDraft}
-                      onChange={(event) => setManualModelDraft(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          handleAddManualModel();
-                        }
-                      }}
-                      className="h-7.5 min-w-0 flex-1 rounded-md bg-background px-2.5 text-xs text-foreground ring-1 ring-inset ring-border outline-none placeholder:text-muted-foreground/65 aria-invalid:ring-destructive disabled:opacity-50"
-                    />
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      disabled={!canEdit || saving || manualModelDraft.trim() === ""}
-                      onClick={handleAddManualModel}
-                    >
-                      <T>Add model</T>
-                    </Button>
-                  </div>
-                ) : null}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-silan-mist px-3 py-2 text-xs text-muted-foreground">
-                  <InlineButton
-                    tone="default"
-                    disabled={!canEdit || saving}
-                    onClick={() => setManualInputOpen((open) => !open)}
-                  >
-                    <T>+ Enter model ID</T>
-                  </InlineButton>
-                  {onSaveSettings && !onAutoSave ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={!canEdit || saving}
-                      onClick={onSaveSettings}
-                    >
-                      {saving ? <T>Saving…</T> : <T>Save</T>}
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* Default thinking effort (Settings mode Layer 2 — NO "Auto" level, defaults to Model default) */}
-              {isSettingsMode ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-                  <div className="min-w-0 flex-1 text-sm leading-5 font-medium text-foreground">
-                    <T>Default thinking effort</T>
-                  </div>
-                  <Select
-                    items={efforts}
-                    value={draft.effort}
-                    disabled={!canEdit || saving}
-                    onValueChange={(value) =>
-                      value && updateDraft({ effort: value }, { immediateSave: true })
-                    }
-                  >
-                    <SelectTrigger size="sm" className="w-auto min-w-32">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {(["default", ...SilanReasoningEffort.literals] as const).map((value) => (
-                        <SelectItem key={value} value={value}>
-                          {efforts[value]}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div className="border-t border-(--silan-protagonist-divider) pt-3">
-            <button
-              type="button"
-              aria-expanded={showLayer2}
-              onClick={() => setLayer2Open((open) => !open)}
-              className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-sm leading-5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <span className="font-medium text-foreground">
-                {showLayer2 ? (
-                  isSettingsMode ? (
-                    <T>Hide connection, models & thinking effort</T>
-                  ) : (
-                    <T>Hide connection & model list</T>
-                  )
-                ) : isSettingsMode ? (
-                  <T>Edit connection, models & thinking effort</T>
-                ) : (
-                  <T>Edit connection or import more models</T>
-                )}
-              </span>
-              {showLayer2 ? (
-                <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
-              )}
-            </button>
-          </div>
+          <ModelLayer2Toggle
+            showLayer2={showLayer2}
+            isSettingsMode={isSettingsMode}
+            onToggle={() => setLayer2Open((open) => !open)}
+          />
 
           {resolvedShowAdvanced ? (
-            <div className="border-t border-(--silan-protagonist-divider) pt-3">
-              <button
-                type="button"
-                aria-expanded={layer3Open}
-                onClick={() => setLayer3Open((open) => !open)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-sm leading-5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
-                  <SlidersHorizontalIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    <T>Advanced settings</T>
-                  </span>
-                  <span data-silan-mono="" className="text-2xs text-muted-foreground/85">
-                    {protocolSummaryLabel} · {draft.firstOutputTimeoutSeconds}s ·{" "}
-                    {contextWindowSummary}
-                  </span>
-                </span>
-                {layer3Open ? (
-                  <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                )}
-              </button>
-
-              {layer3Open ? (
-                <div
-                  data-silan-model-layer3=""
-                  className="mt-3 flex flex-col gap-3 rounded-xl bg-(--silan-paper) p-3.5 ring-1 ring-inset ring-border"
-                >
-                  {resolvedShowProtocol ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1 text-sm leading-5 font-medium text-foreground">
-                        <T>Protocol</T>
-                      </div>
-                      <div
-                        role="group"
-                        aria-label={gt("Protocol")}
-                        className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-silan-mist p-0.5 ring-1 ring-inset ring-border"
-                      >
-                        {SILAN_PROTOCOL_OPTIONS.map((option) => {
-                          const active = draft.protocol === option.value;
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              data-silan-mono=""
-                              aria-pressed={active}
-                              disabled={!canEdit || saving}
-                              onClick={() => handleProtocolClick(option.value)}
-                              className={cn(
-                                "h-6.5 cursor-pointer rounded-md px-2.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
-                                active
-                                  ? "bg-(--silan-paper) font-medium text-foreground ring-1 ring-inset ring-border"
-                                  : "text-muted-foreground hover:text-foreground",
-                              )}
-                            >
-                              {option.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                    <div className="min-w-0 flex-1">
-                      <label
-                        htmlFor={`${id}-timeout`}
-                        className="block text-sm leading-5 font-medium text-foreground"
-                      >
-                        <T>Response timeout</T>
-                      </label>
-                      <p className="text-xs leading-4.5 text-muted-foreground">
-                        {gt("Up to ~{minutes} min per turn before timing out.", {
-                          minutes: budgetMinutes,
-                        })}
-                      </p>
-                    </div>
-                    <ScrubField
-                      id={`${id}-timeout`}
-                      value={draft.firstOutputTimeoutSeconds}
-                      min={SILAN_FIRST_OUTPUT_TIMEOUT_MIN_SECONDS}
-                      max={SILAN_FIRST_OUTPUT_TIMEOUT_MAX_SECONDS}
-                      step={10}
-                      unitLabel={gt("s", { $context: "seconds unit suffix" })}
-                      ariaLabel={gt("Response timeout (seconds)")}
-                      disabled={!canEdit || saving}
-                      onChange={(seconds) =>
-                        updateDraft({ firstOutputTimeoutSeconds: seconds }, { immediateSave: true })
-                      }
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                    <div className="min-w-0 flex-1">
-                      <label
-                        htmlFor={`${id}-context-window`}
-                        className="block text-sm leading-5 font-medium text-foreground"
-                      >
-                        <T>Context window</T>
-                      </label>
-                      <p className="text-xs leading-4.5 text-muted-foreground">
-                        <T>In tokens; blank uses model default.</T>
-                      </p>
-                    </div>
-                    <input
-                      id={`${id}-context-window`}
-                      data-silan-mono=""
-                      type="number"
-                      min={4}
-                      disabled={!canEdit || saving}
-                      placeholder="128000"
-                      aria-label={gt("Context window (tokens)")}
-                      value={draft.contextWindow}
-                      onChange={(event) =>
-                        updateDraft({ contextWindow: event.currentTarget.value })
-                      }
-                      onBlur={() => void tryAutoSaveDraft(draft)}
-                      className="h-7.5 w-28 rounded-lg bg-(--silan-protagonist-field-bg) px-2.5 text-xs text-foreground tabular-nums ring-1 ring-inset ring-(--silan-protagonist-field-border) outline-none focus:ring-primary disabled:opacity-50"
-                    />
-                  </div>
-
-                  {savedModel !== null && onResetToFallback ? (
-                    <div className="flex justify-end border-t border-border pt-2.5">
-                      <button
-                        type="button"
-                        disabled={!canEdit || saving}
-                        onClick={onResetToFallback}
-                        className="cursor-pointer text-xs font-medium text-destructive-foreground transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
-                      >
-                        <T>Reset to fallback</T>
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+            <ModelAdvancedSection
+              id={id}
+              draft={draft}
+              savedModel={savedModel}
+              layer3Open={layer3Open}
+              resolvedShowProtocol={resolvedShowProtocol}
+              protocolSummaryLabel={protocolSummaryLabel}
+              contextWindowSummary={contextWindowSummary}
+              budgetMinutes={budgetMinutes}
+              canEdit={canEdit}
+              saving={saving}
+              onToggleLayer3={() => setLayer3Open((open) => !open)}
+              onSelectProtocol={handleProtocolClick}
+              onUpdateDraft={updateDraft}
+              onTryAutoSave={() => void tryAutoSaveDraft(draft)}
+              onResetToFallback={onResetToFallback}
+            />
           ) : null}
         </>
       )}

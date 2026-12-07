@@ -250,16 +250,10 @@ const SILAN_WEB_RATCHET_DIRS = ["apps/web/src/silan", "apps/web/src/components/s
 
 // Shrink-only caps for pre-existing Silan frontend files over 1,000 lines (D-14).
 const SILAN_WEB_LINE_RATCHET: Readonly<Record<string, number>> = {
-  "apps/web/src/components/silan/CodingProviderSetupCard.tsx": 1241,
-  "apps/web/src/components/silan/SilanComposerPillControls.tsx": 1003,
   "apps/web/src/components/silan/SilanGroupDetailsCard.tsx": 1184,
-  "apps/web/src/components/silan/SilanTopicDetailsCard.tsx": 1225,
   "apps/web/src/silan/her/SilanHerPage.tsx": 3087,
   "apps/web/src/silan/notes/silanNotes.logic.ts": 1034,
-  "apps/web/src/silan/onboarding/SilanModelCard.tsx": 1433,
-  "apps/web/src/silan/settings/SilanCredentialsSettingsPanel.tsx": 1359,
   "apps/web/src/silan/settings/silanUsage.logic.ts": 1080,
-  "apps/web/src/silan/shell/SilanNow.tsx": 1312,
 };
 
 const isTestSourceFile = (filePath: string): boolean => /\.(?:test|spec)\.tsx?$/.test(filePath);
