@@ -8,6 +8,7 @@ import type {
   SilanConversation,
   SilanConversationId,
   SilanSpaceId,
+  SilanSpaceMountId,
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
@@ -45,23 +46,118 @@ export interface ResolvedSpaceMount {
   readonly workspaceRoot: string;
 }
 
+function SpaceMountStripItem({
+  environmentId,
+  item,
+  index,
+  total,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly item: ResolvedSpaceMount;
+  readonly index: number;
+  readonly total: number;
+}) {
+  const gt = useGT();
+  const gitStatus = useEnvironmentQuery(
+    item.workspaceRoot && !item.mount.missing
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: item.workspaceRoot, includeRemote: false },
+        })
+      : null,
+  );
+  const branchName = gitStatus.data?.isRepo ? gitStatus.data.refName : null;
+  const roleLabel = item.mount.isDefault
+    ? gt("Primary mount", { $context: "silan space mount strip role" })
+    : total > 1 && index === 1
+      ? gt("Spec mount", { $context: "silan space mount strip role" })
+      : gt("Auxiliary mount", { $context: "silan space mount strip role" });
+
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className="font-medium text-foreground">{item.title}</span>
+      <span className="text-muted-foreground">
+        ({roleLabel}
+        {branchName ? (
+          <>
+            {" · "}
+            <span data-silan-mono="" className="text-xs">
+              {branchName}
+            </span>
+          </>
+        ) : null}
+        )
+      </span>
+    </span>
+  );
+}
+
+export function SilanSpaceMountStrip({
+  environmentId,
+  resolvedMounts,
+  onOpenMountDialog,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly resolvedMounts: ReadonlyArray<ResolvedSpaceMount>;
+  readonly onOpenMountDialog: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <div
+      data-silan-space-mount-strip=""
+      aria-label={gt("Mounted workspaces in this space")}
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted-foreground"
+    >
+      {resolvedMounts.map((item, index) => (
+        <span key={item.mount.id} className="inline-flex items-center gap-2">
+          {index > 0 ? (
+            <span aria-hidden="true" className="text-muted-foreground/70 select-none">
+              ·
+            </span>
+          ) : null}
+          <SpaceMountStripItem
+            environmentId={environmentId}
+            item={item}
+            index={index}
+            total={resolvedMounts.length}
+          />
+        </span>
+      ))}
+      {resolvedMounts.length > 0 ? (
+        <span aria-hidden="true" className="text-muted-foreground/70 select-none">
+          ·
+        </span>
+      ) : null}
+      <InlineButton tone="muted" onClick={onOpenMountDialog}>
+        <T>Add mount</T>
+      </InlineButton>
+    </div>
+  );
+}
+
 function SpaceMountItemRow({
   environmentId,
   projectId,
   title,
   workspaceRoot,
+  isDefault,
+  canMakeDefault,
   missing,
   siblingSpaces,
   onNavigateSpace,
+  onSetDefault,
   onUnmount,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly title: string;
   readonly workspaceRoot: string;
+  readonly isDefault: boolean;
+  readonly canMakeDefault: boolean;
   readonly missing: boolean;
   readonly siblingSpaces: ReadonlyArray<SilanMountShareTarget>;
   readonly onNavigateSpace: (spaceId: string) => void;
+  readonly onSetDefault?: (() => void) | undefined;
   readonly onUnmount: () => void;
 }) {
   const gt = useGT();
@@ -79,6 +175,7 @@ function SpaceMountItemRow({
   return (
     <div
       data-silan-space-mount-row={projectId}
+      data-silan-space-mount-primary={isDefault ? "true" : "false"}
       className="flex items-center justify-between gap-3 rounded-xl border border-border/75 bg-background px-3.5 py-2.5"
     >
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -90,6 +187,14 @@ function SpaceMountItemRow({
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="truncate text-sm font-medium text-foreground">{title}</span>
+            {isDefault ? (
+              <span
+                data-silan-space-mount-default=""
+                className="shrink-0 text-xs text-muted-foreground"
+              >
+                · <T context="silan space mount row">Primary mount</T>
+              </span>
+            ) : null}
             {branchName ? (
               <span
                 data-silan-mono=""
@@ -134,24 +239,43 @@ function SpaceMountItemRow({
         </div>
       </div>
 
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt("Mount options for {name}", { name: title })}
-            />
-          }
-        >
-          <EllipsisIcon strokeWidth={1.5} />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <MenuItem variant="destructive" onClick={onUnmount}>
-            <T>Unmount from this space</T>
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {!isDefault && canMakeDefault && onSetDefault ? (
+          <InlineButton
+            tone="muted"
+            data-silan-space-set-default-mount={projectId}
+            onClick={onSetDefault}
+          >
+            <T>Set as primary mount</T>
+          </InlineButton>
+        ) : null}
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt("Mount options for {name}", { name: title })}
+              />
+            }
+          >
+            <EllipsisIcon strokeWidth={1.5} />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            {!isDefault && canMakeDefault && onSetDefault ? (
+              <>
+                <MenuItem onClick={onSetDefault}>
+                  <T>Set as primary mount</T>
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            ) : null}
+            <MenuItem variant="destructive" onClick={onUnmount}>
+              <T>Unmount from this space</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </div>
     </div>
   );
 }
@@ -412,6 +536,7 @@ export function SpaceCompanionsAndMountsSection({
   onOpenBot,
   onOpenMountDialog,
   onNavigateSpace,
+  onSetDefaultMount,
   onUnmount,
 }: {
   readonly environmentId: EnvironmentId;
@@ -425,6 +550,7 @@ export function SpaceCompanionsAndMountsSection({
   readonly onOpenBot: (botId: SilanBotId) => void;
   readonly onOpenMountDialog: () => void;
   readonly onNavigateSpace: (targetSpaceId: string) => void;
+  readonly onSetDefaultMount?: ((mountId: SilanSpaceMountId) => void) | undefined;
   readonly onUnmount: (projectId: ProjectId) => void;
 }) {
   const gt = useGT();
@@ -557,9 +683,16 @@ export function SpaceCompanionsAndMountsSection({
                   projectId={item.projectId}
                   title={item.title}
                   workspaceRoot={item.workspaceRoot}
+                  isDefault={
+                    item.mount.isDefault || (resolvedMounts.length === 1 && !item.mount.missing)
+                  }
+                  canMakeDefault={resolvedMounts.length > 1 && !item.mount.missing}
                   missing={item.mount.missing}
                   siblingSpaces={siblingSpaces}
                   onNavigateSpace={onNavigateSpace}
+                  onSetDefault={
+                    onSetDefaultMount ? () => onSetDefaultMount(item.mount.id) : undefined
+                  }
                   onUnmount={() => onUnmount(item.projectId)}
                 />
               );

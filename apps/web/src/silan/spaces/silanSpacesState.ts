@@ -5,6 +5,7 @@ import {
   SilanSpaceId,
   type SilanConversationId,
   type SilanRevision,
+  type SilanSpaceMountId,
   type SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
@@ -516,6 +517,36 @@ export function useSilanSpacesState(environmentId: EnvironmentId | null) {
     mountableProjectsQuery.refresh();
   };
 
+  const setDefaultSpaceMount = async (
+    spaceIdRaw: string,
+    mountId: SilanSpaceMountId,
+  ): Promise<SilanSpaceMutationOutcome> => {
+    if (environmentId === null || !canMutateSpaceMount) return { ok: false };
+    const spaceId = SilanSpaceId.make(spaceIdRaw);
+    const entry = entries.find((item) => item.id === spaceId);
+    const mount = entry?.mounts.find((m) => m.id === mountId);
+    if (!mount || mount.isDefault) return { ok: true };
+
+    const outcome = await mutateSpaceMount({
+      environmentId,
+      input: {
+        commandId: CommandId.make(randomUUID()),
+        change: {
+          action: "updateMount",
+          spaceId,
+          mountId: mount.id,
+          expectedRevision: mount.revision,
+          isDefault: true,
+        },
+      },
+    });
+    if (outcome._tag === "Failure") {
+      return { ok: false, failure: outcome };
+    }
+    spacesQuery.refresh();
+    return { ok: true };
+  };
+
   const setNoteSpace = async (
     note: Pick<SilanNotePage, "id" | "revision">,
     targetSpaceId: SilanSpaceId | null,
@@ -794,6 +825,7 @@ export function useSilanSpacesState(environmentId: EnvironmentId | null) {
     setSpaceMounts,
     createAndAttachLocalMount,
     unmountFromSpace,
+    setDefaultSpaceMount,
     setNoteSpace,
     toggleSpaceBot,
     acceptProposal,

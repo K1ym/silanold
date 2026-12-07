@@ -129,6 +129,8 @@ export function formatWorkFact(fact: SilanNowWorkFact, gt: ReturnType<typeof use
       return gt("{count, plural, one {# file} other {# files}}", { count: fact.count });
     case "runner":
       return fact.name;
+    case "queued":
+      return gt("Queued to start", { $context: "silan now working fact" });
     case "active":
       return gt("In progress", { $context: "silan now working fact" });
   }

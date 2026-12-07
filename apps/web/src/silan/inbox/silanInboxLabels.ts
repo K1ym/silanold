@@ -55,5 +55,7 @@ export function formatInboxActionButtonLabel(
       return gt("Return for changes");
     case "acceptKeep":
       return gt("Accept and keep");
+    case "retryWork":
+      return gt("Retry", { $context: "silan inbox" });
   }
 }

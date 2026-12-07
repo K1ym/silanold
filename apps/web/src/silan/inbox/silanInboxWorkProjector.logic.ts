@@ -1,11 +1,14 @@
 import { isSilanWorkResultConsumed } from "@t3tools/client-runtime/state/silan";
-import type { ThreadId } from "@t3tools/contracts";
+import type { ProviderOptionSelections, ThreadId } from "@t3tools/contracts";
 import type { SilanWork, SilanWorkId, SilanWorkProgress } from "@t3tools/contracts/silan/work";
 
+import { resolveWorkGateStatus } from "../../components/silan/SilanWorkGitHandoffPanel.logic";
 import type {
   SilanInboxCard,
   SilanInboxCardButton,
+  SilanInboxDiffStats,
   SilanInboxSourceLink,
+  SilanInboxVerifyDotState,
 } from "./silanInbox.types";
 import {
   extractDiffSummaryFromText,
@@ -15,6 +18,93 @@ import {
   splitPromptAndDetail,
   type InboxProjectionLookup,
 } from "./silanInboxProjectors.logic";
+
+function resolveEffectiveWorkOptions(work: SilanWork): ProviderOptionSelections | undefined {
+  const candidate =
+    work.delegation?.options ??
+    work.delegation?.confirmedSelection?.options ??
+    work.approval?.selectedOptions ??
+    work.options;
+  return candidate && candidate.length > 0 ? candidate : undefined;
+}
+
+function parseDiffSummaryStats(diffSummary: string | undefined): SilanInboxDiffStats | undefined {
+  if (!diffSummary) return undefined;
+  const addMatch = /\+(\d+)/u.exec(diffSummary);
+  const delMatch = /[−-](\d+)/u.exec(diffSummary);
+  const insertions = addMatch ? Number(addMatch[1]) : 0;
+  const deletions = delMatch ? Number(delMatch[1]) : 0;
+  return insertions > 0 || deletions > 0 ? { insertions, deletions } : undefined;
+}
+
+function computeWorkVerificationDots(
+  work: SilanWork,
+  progress: SilanWorkProgress | undefined,
+): readonly [
+  SilanInboxVerifyDotState,
+  SilanInboxVerifyDotState,
+  SilanInboxVerifyDotState,
+  SilanInboxVerifyDotState,
+] {
+  const execution = work.delegation?.status;
+  const result = work.delegation?.result;
+  const gitHandoff = result?.gitHandoff;
+  const gateStatus = gitHandoff
+    ? resolveWorkGateStatus(gitHandoff, result?.verification?.gateReceipts)
+    : null;
+
+  const cleanDot: SilanInboxVerifyDotState = gitHandoff
+    ? gitHandoff.dirtyWorktree || gitHandoff.collectionStatus === "failed"
+      ? "fail"
+      : "pass"
+    : result?.status === "boundaryViolation"
+      ? "fail"
+      : work.status === "proposed"
+        ? "neutral"
+        : "pass";
+
+  const blindReceipts = result?.verification?.blindReviewReceipts;
+  const blindDot: SilanInboxVerifyDotState =
+    blindReceipts && blindReceipts.length > 0
+      ? blindReceipts.every((r) => r.verdict === "approved")
+        ? "pass"
+        : blindReceipts.some((r) => r.verdict === "changes_requested")
+          ? "fail"
+          : "warn"
+      : result?.status === "boundaryViolation"
+        ? "fail"
+        : result?.status === "verified"
+          ? "pass"
+          : "neutral";
+
+  const gateDot: SilanInboxVerifyDotState =
+    gateStatus?.kind === "passed"
+      ? "pass"
+      : gateStatus?.kind === "failed" ||
+          execution === "failed" ||
+          result?.status === "verificationFailed"
+        ? "fail"
+        : gateStatus?.kind === "stale" || execution === "needsVerification"
+          ? "warn"
+          : progress?.tests && progress.tests.total > 0
+            ? progress.tests.failed === 0
+              ? "pass"
+              : "fail"
+            : result?.status === "verified"
+              ? "pass"
+              : "neutral";
+
+  const baselineDot: SilanInboxVerifyDotState =
+    gateStatus?.kind === "stale"
+      ? "warn"
+      : gitHandoff && !gitHandoff.dirtyWorktree
+        ? "pass"
+        : work.status === "proposed"
+          ? "warn"
+          : "neutral";
+
+  return [cleanDot, blindDot, gateDot, baselineDot];
+}
 
 export function projectWorkCards(
   worksById: ReadonlyMap<SilanWorkId, SilanWork>,
@@ -38,6 +128,8 @@ export function projectWorkCards(
     const execution = work.delegation?.status;
     const result = work.delegation?.result;
     const resultStatus = result?.status === "awaitingVerification" ? "executed" : result?.status;
+    const progress = workProgressById?.get(work.id) ?? work.delegation?.progress;
+    const effectiveOptions = resolveEffectiveWorkOptions(work);
 
     const reviewable =
       result?.mergeReceipt === undefined &&
@@ -64,6 +156,19 @@ export function projectWorkCards(
         ? work.resource.branch
         : null);
     const convTitle = lookup.conversationsById.get(work.conversationId)?.title ?? null;
+    const topicSourceLink: SilanInboxSourceLink = {
+      kind: "conversation",
+      conversationId: work.conversationId,
+      title: convTitle ?? "",
+      relation: "inTopic",
+    };
+    const verificationDots = computeWorkVerificationDots(work, progress);
+    const handoffDiffStats: SilanInboxDiffStats | undefined = result?.gitHandoff
+      ? {
+          insertions: result.gitHandoff.diffStat.insertions,
+          deletions: result.gitHandoff.diffStat.deletions,
+        }
+      : undefined;
 
     if (approval === "proposed") {
       const spaceBadge = lookup.resolveSpaceBadge(
@@ -97,15 +202,12 @@ export function projectWorkCards(
         headerRightMeta: { kind: "timestamp", iso: recordedAt },
         title: parsed.title,
         description: work.approval?.reason ?? work.goal,
+        ...(workBranch ? { branchChip: workBranch } : {}),
+        work,
+        verificationDots,
+        topicConversationId: work.conversationId,
         fileChips: parsed.extractedFiles,
-        sourceLink: convTitle
-          ? {
-              kind: "conversation",
-              conversationId: work.conversationId,
-              title: convTitle,
-              relation: "inTopic",
-            }
-          : null,
+        sourceLink: topicSourceLink,
         actions: [
           {
             id: "revoke",
@@ -131,6 +233,11 @@ export function projectWorkCards(
               conversationId: work.conversationId,
               workId: work.id,
               expectedRevision: work.revision,
+              ...(work.approval?.selectedInstanceId
+                ? { instanceId: work.approval.selectedInstanceId }
+                : {}),
+              ...(work.approval?.selectedModel ? { model: work.approval.selectedModel } : {}),
+              ...(effectiveOptions ? { options: effectiveOptions } : {}),
             },
           },
         ],
@@ -168,15 +275,14 @@ export function projectWorkCards(
         headerRightMeta: { kind: "timestamp", iso: recordedAt },
         title: work.title,
         description: work.approval?.boundary?.summary ?? null,
+        ...(workBranch ? { branchChip: workBranch } : {}),
+        work,
+        ...(handoffDiffStats ? { diffStats: handoffDiffStats } : {}),
+        verificationDots,
+        topicConversationId: work.conversationId,
+        isFailedWork: true,
         fileChips: work.approval?.boundary?.writes ?? [],
-        sourceLink: convTitle
-          ? {
-              kind: "conversation",
-              conversationId: work.conversationId,
-              title: convTitle,
-              relation: "inTopic",
-            }
-          : null,
+        sourceLink: topicSourceLink,
         actions: [
           ...(canReject && work.delegation
             ? ([
@@ -224,10 +330,10 @@ export function projectWorkCards(
         work.delegation?.finishedAt ??
         work.approval?.at ??
         work.expiresAt;
-      const progress = workProgressById?.get(work.id) ?? work.delegation?.progress;
       const { cleanText: cleanFinalMessage, diffSummary } = extractDiffSummaryFromText(
         result?.finalMessage,
       );
+      const diffStats = handoffDiffStats ?? parseDiffSummaryStats(diffSummary);
 
       const pinnedNoteInput = work.inputs.find((item) => item.source.kind === "note");
       const referencedNote = pinnedNoteInput
@@ -252,7 +358,7 @@ export function projectWorkCards(
             }
           : { kind: "timestamp" as const, iso: recordedAt };
 
-      const sourceLink: SilanInboxSourceLink | null =
+      const sourceLink: SilanInboxSourceLink =
         isNoteAcceptance && referencedNote
           ? {
               kind: "note",
@@ -271,14 +377,7 @@ export function projectWorkCards(
                 title: work.title,
                 projectId: workProjectId,
               }
-            : convTitle
-              ? {
-                  kind: "conversation",
-                  conversationId: work.conversationId,
-                  title: convTitle,
-                  relation: "inTopic",
-                }
-              : null;
+            : topicSourceLink;
 
       const actions: SilanInboxCardButton[] = [];
       if (canReject && work.delegation) {
@@ -317,7 +416,7 @@ export function projectWorkCards(
       cards.push({
         key: `work:${work.id}`,
         category: "accept",
-        urgent: false,
+        urgent: resultStatus === "verificationFailed",
         recordedAt,
         recordedAtMs: parseMs(recordedAt),
         actor: bot
@@ -326,7 +425,7 @@ export function projectWorkCards(
               botId: bot.id,
               name: bot.name,
               avatarSeed: bot.avatar.seed,
-              ringState: "idle",
+              ringState: resultStatus === "verificationFailed" ? "needsYou" : "idle",
             }
           : { kind: "silan" },
         space: spaceBadge,
@@ -335,6 +434,10 @@ export function projectWorkCards(
         description: isNoteAcceptance ? null : cleanFinalMessage,
         ...(workBranch ? { branchChip: workBranch } : {}),
         work,
+        ...(diffStats ? { diffStats } : {}),
+        verificationDots,
+        topicConversationId: work.conversationId,
+        ...(resultStatus === "verificationFailed" ? { isFailedWork: true } : {}),
         fileChips: [],
         sourceLink,
         actions,
@@ -372,15 +475,11 @@ export function projectWorkCards(
         headerRightMeta: { kind: "timestamp", iso: recordedAt },
         title: latestClarification?.text?.trim() || work.title,
         description: latestClarification?.text ? work.title : work.goal,
+        work,
+        verificationDots,
+        topicConversationId: work.conversationId,
         fileChips: [],
-        sourceLink: convTitle
-          ? {
-              kind: "conversation",
-              conversationId: work.conversationId,
-              title: convTitle,
-              relation: "inTopic",
-            }
-          : null,
+        sourceLink: topicSourceLink,
         actions: [
           {
             id: "reply",
@@ -389,6 +488,115 @@ export function projectWorkCards(
             mutation: { kind: "openConversation", conversationId: work.conversationId },
           },
         ],
+      });
+      continue;
+    }
+
+    const blockedAutoStart =
+      approval === "approved" &&
+      !expired &&
+      work.delegation === undefined &&
+      work.approval?.autoStart?.status === "blocked";
+
+    if (
+      execution === "failed" ||
+      execution === "needsVerification" ||
+      resultStatus === "verificationFailed" ||
+      blockedAutoStart
+    ) {
+      const spaceBadge = lookup.resolveSpaceBadge(
+        {
+          spaceId:
+            work.spaceId ??
+            (work.resource.kind === "projectWorktree" ? work.resource.spaceId : null),
+          projectId: workProjectId ?? null,
+          conversationId: work.conversationId,
+        },
+        "wait",
+      );
+      const recordedAt =
+        work.delegation?.finishedAt ??
+        work.delegation?.events.at(-1)?.at ??
+        work.delegation?.requestedAt ??
+        work.approval?.at ??
+        work.expiresAt;
+      const failedCriterion = result?.verification?.criteria.find((c) => c.status === "fail");
+      const errorText =
+        failedCriterion?.description ??
+        work.delegation?.events.at(-1)?.text?.trim() ??
+        work.approval?.autoStart?.reason?.trim() ??
+        work.goal;
+
+      const retryInstanceId = work.delegation?.instanceId ?? work.approval?.selectedInstanceId;
+      const retryModel = work.delegation?.model ?? work.approval?.selectedModel;
+      const canRetry =
+        approval === "approved" &&
+        !expired &&
+        (execution === "failed" || blockedAutoStart) &&
+        retryInstanceId !== undefined &&
+        retryModel !== undefined;
+
+      const actions: SilanInboxCardButton[] = [];
+      if (canRetry && retryInstanceId !== undefined && retryModel !== undefined) {
+        actions.push({
+          id: "open-topic",
+          tone: "secondary",
+          labelKind: "replyInTopic",
+          mutation: { kind: "openConversation", conversationId: work.conversationId },
+        });
+        actions.push({
+          id: "retry",
+          tone: "primary",
+          labelKind: "retryWork",
+          shortcutHint: "enter",
+          mutation: {
+            kind: "workRetry",
+            conversationId: work.conversationId,
+            workId: work.id,
+            expectedRevision: work.revision,
+            instanceId: retryInstanceId,
+            model: retryModel,
+            ...(effectiveOptions ? { options: effectiveOptions } : {}),
+          },
+        });
+      } else {
+        actions.push({
+          id: "open-topic",
+          tone: "primary",
+          labelKind: "replyInTopic",
+          shortcutHint: "enter",
+          mutation: { kind: "openConversation", conversationId: work.conversationId },
+        });
+      }
+
+      cards.push({
+        key: `work:${work.id}`,
+        category: "approve",
+        urgent: true,
+        recordedAt,
+        recordedAtMs: parseMs(recordedAt),
+        actor: bot
+          ? {
+              kind: "bot",
+              botId: bot.id,
+              name: bot.name,
+              avatarSeed: bot.avatar.seed,
+              ringState: "needsYou",
+            }
+          : { kind: "silan" },
+        space: spaceBadge,
+        headerRightMeta: { kind: "timestamp", iso: recordedAt },
+        title: work.title,
+        description: errorText,
+        ...(workBranch ? { branchChip: workBranch } : {}),
+        work,
+        ...(handoffDiffStats ? { diffStats: handoffDiffStats } : {}),
+        verificationDots,
+        topicConversationId: work.conversationId,
+        isFailedWork: true,
+        fileChips: progress?.files.slice(0, 4) ?? [],
+        sourceLink: topicSourceLink,
+        actions,
       });
       continue;
     }

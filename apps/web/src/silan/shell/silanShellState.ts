@@ -164,7 +164,7 @@ export function focusSilanComposer(): void {
 }
 
 /** Minute-aligned local Date so day-period transitions update without per-second ticks. */
-function useMinuteNow(): Date {
+export function useMinuteNow(): Date {
   const [now, setNow] = useState(() => new Date());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to local wall-clock minute boundaries while mounted
   useEffect(() => {

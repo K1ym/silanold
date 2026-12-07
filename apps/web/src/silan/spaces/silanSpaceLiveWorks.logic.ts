@@ -40,8 +40,18 @@ export function partitionSpaceLiveWorks(
     const execStatus = work.delegation?.status;
     const result = work.delegation?.result;
     const reviewable = isWorkResultReviewable(work);
+    const queuedAutoStart =
+      work.status === "approved" &&
+      !expiredProposal &&
+      work.delegation === undefined &&
+      work.approval?.autoStart?.status === "queued_to_start";
+    const blockedAutoStart =
+      work.status === "approved" &&
+      !expiredProposal &&
+      work.delegation === undefined &&
+      work.approval?.autoStart?.status === "blocked";
 
-    if (execStatus === "starting" || execStatus === "running") {
+    if (execStatus === "starting" || execStatus === "running" || queuedAutoStart) {
       running.push(work);
       continue;
     }
@@ -49,6 +59,11 @@ export function partitionSpaceLiveWorks(
     if (
       (work.status === "proposed" && !expiredProposal) ||
       execStatus === "clarification" ||
+      execStatus === "failed" ||
+      execStatus === "needsVerification" ||
+      result?.status === "verificationFailed" ||
+      result?.status === "boundaryViolation" ||
+      blockedAutoStart ||
       reviewable.canAccept ||
       reviewable.canReject
     ) {

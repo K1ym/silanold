@@ -24,7 +24,12 @@ import { silan } from "../../state/silan";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { resolveSilanTopicDisplayTitle } from "../spaces/silanSpaces.logic";
 import { useSilanSpacesState } from "../spaces/silanSpacesState";
-import { SilanNowErrCard, SilanNowWaitCard, SilanNowWorkCard } from "./now/SilanNowActiveCards";
+import {
+  SilanNowErrCard,
+  SilanNowWaitCard,
+  SilanNowWorkCard,
+  type SilanNowStartStatus,
+} from "./now/SilanNowActiveCards";
 import {
   SilanNowDoneCard,
   SilanNowIdleCard,
@@ -153,6 +158,7 @@ export function SilanNow({
   const [selectedIndexByKind, setSelectedIndexByKind] = useState<Record<string, number>>({});
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [startReceipts, setStartReceipts] = useState<Record<string, SilanNowStartStatus>>({});
   const [pairingOpen, setPairingOpen] = useState(false);
   const [pairingError, setPairingError] = useState<string | null>(null);
 
@@ -167,6 +173,18 @@ export function SilanNow({
     onAfterNavigate?.();
   };
 
+  const scrollActiveConversationCard = (targetConvId: SilanConversationId): boolean => {
+    if (!onSilanRoute || activeConversationId !== targetConvId) return false;
+    const selector =
+      nowState.kind === "err"
+        ? "[data-silan-card='err'], [data-silan-credential-request-card='pending'], [data-silan-ask]"
+        : "[data-silan-credential-request-card='pending'], [data-silan-ask], [data-silan-card='err']";
+    const anchorCard = document.querySelector<HTMLElement>(selector);
+    if (!anchorCard) return false;
+    anchorCard.scrollIntoView({ behavior: "smooth", block: "center" });
+    return true;
+  };
+
   const navigateToTarget = (target: SilanNowJumpTarget, targetEnvId: EnvironmentId | null) => {
     closeSurfaces();
     setSilanActivePanel(null);
@@ -176,15 +194,7 @@ export function SilanNow({
         resolvedEnvironmentId: targetEnvId,
         conversationId: target.conversationId,
       });
-      if (onSilanRoute && activeConversationId === target.conversationId) {
-        const pendingCard = document.querySelector<HTMLElement>(
-          "[data-silan-credential-request-card='pending'], [data-silan-ask]",
-        );
-        if (pendingCard) {
-          pendingCard.scrollIntoView({ behavior: "smooth", block: "center" });
-          return;
-        }
-      }
+      if (scrollActiveConversationCard(target.conversationId)) return;
       void navigate({
         to: "/silan",
         search: {
@@ -205,6 +215,7 @@ export function SilanNow({
         resolvedEnvironmentId: targetEnvId,
         conversationId: targetConvId,
       });
+      if (scrollActiveConversationCard(targetConvId)) return;
       void navigate({ to: "/silan", search: { ...envSearch, conversationId: targetConvId } });
       return;
     }
@@ -277,7 +288,16 @@ export function SilanNow({
             commandId,
           };
           if (action.action === "approve") {
-            return approveWork({ environmentId, input: baseInput });
+            return approveWork({
+              environmentId,
+              input: {
+                ...baseInput,
+                startImmediately: true,
+                ...(action.instanceId === undefined ? {} : { instanceId: action.instanceId }),
+                ...(action.model === undefined ? {} : { model: action.model }),
+                ...(action.options === undefined ? {} : { options: action.options }),
+              },
+            });
           }
           if (action.action === "revoke") {
             return revokeWork({ environmentId, input: baseInput });
@@ -314,6 +334,12 @@ export function SilanNow({
 
     if (outcome._tag === "Failure") {
       setFailedKey(itemKey);
+    } else if (action.kind === "work" && action.action === "approve") {
+      const nextStatus =
+        outcome.value && "startStatus" in outcome.value ? outcome.value.startStatus : undefined;
+      if (nextStatus !== undefined) {
+        setStartReceipts((previous) => ({ ...previous, [itemKey]: nextStatus }));
+      }
     }
     setPendingKey(null);
   };
@@ -331,10 +357,13 @@ export function SilanNow({
         commandId: CommandId.make(randomUUID()),
         instanceId: retry.instanceId,
         model: retry.model,
+        ...(retry.options === undefined ? {} : { options: retry.options }),
       },
     });
     if (outcome._tag === "Failure") {
       setFailedKey(itemKey);
+    } else {
+      setStartReceipts((previous) => ({ ...previous, [itemKey]: "started" }));
     }
     setPendingKey(null);
   };
@@ -447,6 +476,7 @@ export function SilanNow({
         stackDepth={stackDepth}
         busy={pendingKey === item.key}
         failed={failedKey === item.key}
+        startStatus={startReceipts[item.key] ?? null}
         primaryReady={canRunDecisionAction(item.primaryAction)}
         secondaryReady={canRunDecisionAction(item.secondaryAction)}
         lookLabel={lookLabel}
@@ -483,6 +513,7 @@ export function SilanNow({
       itemCount={itemCount}
       activeIndex={activeIndex}
       stackDepth={stackDepth}
+      startStatus={startReceipts[item.key] ?? null}
       lookLabel={lookLabel}
       onSelectIndex={setActiveIndex}
       onJump={(target) => navigateToTarget(target, environmentId)}

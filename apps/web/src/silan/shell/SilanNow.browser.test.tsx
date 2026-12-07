@@ -33,6 +33,7 @@ const mockState = {
   pathname: "/silan",
   status: "ready" as "ready" | "offline" | "loading",
   waitingCount: 0,
+  approveStartStatus: undefined as "queued_to_start" | "started" | "blocked" | undefined,
   silanDelegation: undefined as Record<string, unknown> | undefined,
   facts: {
     period: "afternoon",
@@ -61,6 +62,7 @@ function setup(overrides: Partial<typeof mockState> = {}) {
     pathname: "/silan",
     status: "ready",
     waitingCount: 0,
+    approveStartStatus: undefined,
     silanDelegation: undefined,
     facts: {
       period: "afternoon",
@@ -149,6 +151,12 @@ vi.mock(import("../../state/silan"), () => {
 vi.mock(import("../../state/use-atom-command"), () => ({
   useAtomCommand: ((command: { readonly label: string }) => async (payload: unknown) => {
     commandCalls.push({ label: command.label, payload });
+    if (command.label === "silan.approveWork" && mockState.approveStartStatus !== undefined) {
+      return {
+        _tag: "Success" as const,
+        value: { startStatus: mockState.approveStartStatus },
+      };
+    }
     return { _tag: "Success" as const, value: undefined };
   }) as unknown as typeof import("../../state/use-atom-command").useAtomCommand,
 }));
@@ -166,6 +174,7 @@ vi.mock(import("./silanShellState"), () => {
     }),
     rememberSilanRouteSelection: () => {},
     useSilanRememberedConversationId: () => undefined,
+    useMinuteNow: () => new Date(2026, 10, 24, 15, 30, 0),
     dismissSilanNowDoneItem: (key: string) => {
       dismissedKeys.push(key);
     },
@@ -321,6 +330,8 @@ describe("SilanNow", () => {
     });
 
     setup({
+      activeConversationId: convId,
+      onSilanRoute: true,
       nowState: {
         kind: "err",
         items: [
@@ -331,13 +342,18 @@ describe("SilanNow", () => {
             taskTitle: "Run database migration",
             avatar: { seed: "eng", title: "Codex" },
             fact: { kind: "detail", text: "Connection refused on port 5432" },
-            jumpTarget: { kind: "conversation", conversationId: convId },
+            jumpTarget: {
+              kind: "thread",
+              threadId: ThreadId.make("th-err-1"),
+              conversationId: convId,
+            },
             retryAction: {
               conversationId: convId,
               workId,
               expectedRevision: SilanRevision.make(3),
               instanceId: ProviderInstanceId.make("codex"),
               model: "gpt-5.4",
+              options: [{ id: "reasoningEffort", value: "high" }],
             },
           },
         ],
@@ -347,22 +363,37 @@ describe("SilanNow", () => {
     await screen.rerender(
       <SidebarProvider>
         <SilanNow />
+        <div data-silan-card="err">Failed migration anchor</div>
       </SidebarProvider>,
     );
+
+    const errCardAnchor = document.querySelector<HTMLElement>("[data-silan-card='err']")!;
+    using scrollSpy = vi.spyOn(errCardAnchor, "scrollIntoView").mockImplementation(() => {});
+    await userEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
 
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     await vi.waitFor(() => {
       expect(commandCalls).toHaveLength(1);
       expect(commandCalls[0]?.label).toBe("silan.startWork");
+      expect(commandCalls[0]?.payload).toMatchObject({
+        input: {
+          workId,
+          instanceId: "codex",
+          model: "gpt-5.4",
+          options: [{ id: "reasoningEffort", value: "high" }],
+        },
+      });
     });
   });
 
-  it("opens floating Now popover from collapsed rail status badge and approves directly", async () => {
+  it("opens floating Now popover from collapsed rail status badge, forwards options, and reflects queued_to_start status", async () => {
     await page.viewport(1280, 800);
     const convId = SilanConversationId.make("conv-pop");
     const workId = SilanWorkId.make("f".repeat(32));
     setup({
       waitingCount: 3,
+      approveStartStatus: "queued_to_start",
       facts: {
         period: "afternoon",
         offline: false,
@@ -389,6 +420,9 @@ describe("SilanNow", () => {
               conversationId: convId,
               workId,
               expectedRevision: SilanRevision.make(1),
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-5.4",
+              options: [{ id: "reasoningEffort", value: "xhigh" }],
             },
             secondaryAction: null,
             jumpTarget: { kind: "conversation", conversationId: convId },
@@ -415,6 +449,16 @@ describe("SilanNow", () => {
     await vi.waitFor(() => {
       expect(commandCalls).toHaveLength(1);
       expect(commandCalls[0]?.label).toBe("silan.approveWork");
+      expect(commandCalls[0]?.payload).toMatchObject({
+        input: {
+          workId,
+          startImmediately: true,
+          instanceId: "codex",
+          model: "gpt-5.4",
+          options: [{ id: "reasoningEffort", value: "xhigh" }],
+        },
+      });
     });
+    await expect.element(nowPopover.getByText("Approved · Queued to start")).toBeVisible();
   });
 });

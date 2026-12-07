@@ -1,6 +1,5 @@
 // @effect-diagnostics globalDate:off -- Now item ordering and local today bounds follow the user's device calendar.
-import type { ThreadId } from "@t3tools/contracts";
-import type { SilanCredentialRequestRecord } from "@t3tools/contracts/silan/credentials";
+import type { ProviderInstanceId, ProviderOptionSelections, ThreadId } from "@t3tools/contracts";
 import type {
   SilanBot,
   SilanBotDecision,
@@ -9,12 +8,13 @@ import type {
   SilanBotId,
   SilanBotThreadAssignment,
 } from "@t3tools/contracts/silan/bots";
+import type { SilanCredentialRequestRecord } from "@t3tools/contracts/silan/credentials";
+import type { SilanDelegationAskRule } from "@t3tools/contracts/silan/delegation";
 import type {
   SilanConversationId,
   SilanMemoryId,
   SilanRevision,
 } from "@t3tools/contracts/silan/domain";
-import type { SilanDelegationAskRule } from "@t3tools/contracts/silan/delegation";
 import type { SilanAgendaItem } from "@t3tools/contracts/silan/temporal";
 import type {
   SilanWork,
@@ -36,36 +36,27 @@ export interface SilanCompanionAvatarInput {
   readonly runnerInstanceId?: string | null | undefined;
 }
 
+const RUNNER_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  codex: "Codex",
+  claude: "Claude",
+  claudeAgent: "Claude",
+  cursor: "Cursor",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+  grok: "Grok",
+  kiro: "Kiro",
+  pi: "Pi",
+  devReplay: "Replay",
+};
+
 export function formatSilanRunnerName(instanceId: string): string {
   const normalized = instanceId.startsWith("acpRegistry_")
     ? instanceId.slice("acpRegistry_".length)
     : instanceId;
-  switch (normalized) {
-    case "codex":
-      return "Codex";
-    case "claude":
-    case "claudeAgent":
-      return "Claude";
-    case "cursor":
-      return "Cursor";
-    case "opencode":
-      return "OpenCode";
-    case "antigravity":
-      return "Antigravity";
-    case "grok":
-      return "Grok";
-    case "kiro":
-      return "Kiro";
-    case "pi":
-      return "Pi";
-    case "devReplay":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- dev runner proper noun
-      return "Replay";
-    default:
-      return normalized.length > 0
-        ? normalized[0]!.toUpperCase() + normalized.slice(1)
-        : instanceId;
-  }
+  return (
+    RUNNER_DISPLAY_NAMES[normalized] ??
+    (normalized.length > 0 ? normalized[0]!.toUpperCase() + normalized.slice(1) : instanceId)
+  );
 }
 
 export type SilanNowJumpTarget =
@@ -89,6 +80,9 @@ export type SilanNowDecisionAction =
       readonly workId: SilanWorkId;
       readonly expectedRevision: SilanRevision;
       readonly attempt?: number;
+      readonly instanceId?: ProviderInstanceId;
+      readonly model?: string;
+      readonly options?: ProviderOptionSelections;
     }
   | {
       readonly kind: "botDecision";
@@ -108,8 +102,9 @@ export interface SilanNowRetryAction {
   readonly conversationId: SilanConversationId;
   readonly workId: SilanWorkId;
   readonly expectedRevision: SilanRevision;
-  readonly instanceId: NonNullable<SilanWork["delegation"]>["instanceId"];
+  readonly instanceId: ProviderInstanceId;
   readonly model: string;
+  readonly options?: ProviderOptionSelections;
 }
 
 export type SilanNowWaitFact =
@@ -173,6 +168,7 @@ export type SilanNowWorkFact =
   | { readonly kind: "tests"; readonly passed: number; readonly total: number }
   | { readonly kind: "files"; readonly count: number }
   | { readonly kind: "runner"; readonly name: string }
+  | { readonly kind: "queued" }
   | { readonly kind: "active" };
 
 export interface SilanNowWorkItem {
@@ -249,20 +245,27 @@ export type SilanNowBotDecisionInput = Pick<
 export type SilanNowThreadAssignmentInput = Pick<
   SilanBotThreadAssignment,
   "threadId" | "botId" | "workId" | "conversationId" | "headline"
-> & {
-  readonly parentThreadId?: SilanBotThreadAssignment["parentThreadId"] | undefined;
-};
+> & { readonly parentThreadId?: SilanBotThreadAssignment["parentThreadId"] | undefined };
 
 function parseMs(iso: string | null | undefined): number {
-  if (!iso) return 0;
-  const parsed = Date.parse(iso);
+  const parsed = iso ? Date.parse(iso) : Number.NaN;
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function localDayBounds(now: Date): { readonly startMs: number; readonly endMs: number } {
-  const startMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const endMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-  return { startMs, endMs };
+function localDayBounds(now: Date) {
+  return {
+    startMs: new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(),
+    endMs: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime(),
+  };
+}
+
+function resolveEffectiveWorkOptions(work: SilanWork): ProviderOptionSelections | undefined {
+  const candidate =
+    work.delegation?.options ??
+    work.delegation?.confirmedSelection?.options ??
+    work.approval?.selectedOptions ??
+    work.options;
+  return candidate && candidate.length > 0 ? candidate : undefined;
 }
 
 function resolveWorkWaitFact(work: SilanWork): SilanNowWaitFact {
@@ -289,9 +292,7 @@ function resolveWorkWaitFact(work: SilanWork): SilanNowWaitFact {
         : { askRule: work.approval.matchedAskRule }),
     };
   }
-  if (work.approval?.reason) {
-    return { kind: "reasonText", text: work.approval.reason };
-  }
+  if (work.approval?.reason) return { kind: "reasonText", text: work.approval.reason };
   return { kind: "category", writes: work.categories.includes("write") };
 }
 
@@ -310,18 +311,15 @@ function resolveWorkProgressFact(
     };
   }
   const latestEventText = work.delegation?.events.at(-1)?.text?.trim();
-  if (latestEventText) {
-    return { kind: "step", text: latestEventText };
-  }
+  if (latestEventText) return { kind: "step", text: latestEventText };
   if (progress?.tests && progress.tests.total > 0) {
     return { kind: "tests", passed: progress.tests.passed, total: progress.tests.total };
   }
-  if (progress?.files.length) {
-    return { kind: "files", count: progress.files.length };
-  }
+  if (progress?.files.length) return { kind: "files", count: progress.files.length };
   if (work.delegation) {
     return { kind: "runner", name: formatSilanRunnerName(work.delegation.instanceId) };
   }
+  if (work.approval?.autoStart?.status === "queued_to_start") return { kind: "queued" };
   return { kind: "active" };
 }
 
@@ -345,41 +343,26 @@ export function resolveSilanNowState(input: {
   readonly delegatedUnderParentKeys?: ReadonlySet<string>;
   readonly dismissedDoneKeys?: ReadonlySet<string>;
 }): SilanNowState {
-  if (input.offline) {
-    return {
-      kind: "off",
-      lastSyncedAt: input.lastSyncedAt ?? null,
-    };
-  }
+  if (input.offline) return { kind: "off", lastSyncedAt: input.lastSyncedAt ?? null };
 
   const nowMs = input.now.getTime();
   const nowIso = input.now.toISOString();
   const { startMs, endMs } = localDayBounds(input.now);
-
-  const botById = new Map<SilanBotId, SilanNowBotInput>();
-  for (const bot of input.bots ?? []) {
-    botById.set(bot.id, bot);
-  }
-  const assignmentByThreadId = new Map<ThreadId, SilanNowThreadAssignmentInput>();
-  for (const assignment of input.threadAssignments ?? []) {
-    assignmentByThreadId.set(assignment.threadId, assignment);
-  }
+  const botById = new Map((input.bots ?? []).map((bot) => [bot.id, bot] as const));
+  const assignmentByThreadId = new Map(
+    (input.threadAssignments ?? []).map((item) => [item.threadId, item] as const),
+  );
   const workById = new Map<SilanWorkId, SilanWork>();
   for (const work of input.works ?? []) {
-    if (!workById.has(work.id)) {
-      workById.set(work.id, work);
-    }
+    if (!workById.has(work.id)) workById.set(work.id, work);
   }
-
   const coveredWorkIds = new Set<SilanWorkId>();
   const coveredThreadIds = new Set<ThreadId>();
-
   const waitItems: SilanNowWaitItem[] = [];
   const errorItems: SilanNowErrorItem[] = [];
   const workItems: SilanNowWorkItem[] = [];
   const doneItems: SilanNowDoneItem[] = [];
 
-  // 0. Pending credential requests (conversation-originated or bridged from a Bot thread).
   for (const request of input.credentialRequests ?? []) {
     if (request.status !== "pending") continue;
     if (request.expiresAt !== null && parseMs(request.expiresAt) <= nowMs) continue;
@@ -400,13 +383,7 @@ export function resolveSilanNowState(input: {
       title: request.label,
       actorName: bot?.name ?? null,
       botId,
-      avatar: bot
-        ? {
-            seed: bot.avatar.seed,
-            title: bot.name,
-            summary: bot.summary,
-          }
-        : null,
+      avatar: bot ? { seed: bot.avatar.seed, title: bot.name, summary: bot.summary } : null,
       fact: { kind: "reasonText", text: request.reason.trim() || request.label },
       primaryAction: null,
       secondaryAction: null,
@@ -423,7 +400,6 @@ export function resolveSilanNowState(input: {
     });
   }
 
-  // 1. Pending Bot governance decisions escalated to the user.
   for (const decision of input.botDecisions ?? []) {
     if (decision.verdict !== "pendingUser") continue;
     const bot = botById.get(decision.botId);
@@ -467,7 +443,6 @@ export function resolveSilanNowState(input: {
     });
   }
 
-  // 2. Proposed Bot recruitment / creation awaiting user approval.
   for (const bot of input.bots ?? []) {
     if (bot.lifecycle !== "proposed" || bot.proposal === null) continue;
     waitItems.push({
@@ -476,11 +451,7 @@ export function resolveSilanNowState(input: {
       title: `${bot.name} · ${bot.summary}`,
       actorName: bot.name,
       botId: bot.id,
-      avatar: {
-        seed: bot.avatar.seed,
-        title: bot.name,
-        summary: bot.summary,
-      },
+      avatar: { seed: bot.avatar.seed, title: bot.name, summary: bot.summary },
       fact: { kind: "reasonText", text: bot.proposal.rationale },
       primaryAction: {
         kind: "botProposal",
@@ -502,11 +473,8 @@ export function resolveSilanNowState(input: {
     });
   }
 
-  // 3. Silan Works across loaded conversations (deduplicated by work.id).
   for (const work of workById.values()) {
-    if (work.delegation?.threadId) {
-      coveredThreadIds.add(work.delegation.threadId);
-    }
+    if (work.delegation?.threadId) coveredThreadIds.add(work.delegation.threadId);
     if (coveredWorkIds.has(work.id)) continue;
 
     const expired = work.status === "proposed" && parseMs(work.expiresAt) <= nowMs;
@@ -544,6 +512,7 @@ export function resolveSilanNowState(input: {
     );
     const canAccept = reviewable && !resultChanged;
     const canReject = reviewable || boundaryRejectable;
+    const effectiveOptions = resolveEffectiveWorkOptions(work);
 
     const conversationJump: SilanNowJumpTarget = {
       kind: "conversation",
@@ -551,130 +520,118 @@ export function resolveSilanNowState(input: {
       ...(work.delegation?.threadId === undefined ? {} : { threadId: work.delegation.threadId }),
     };
 
-    if (approval === "proposed") {
+    const makeWorkAction = (
+      action: "approve" | "revoke" | "accept" | "reject",
+      labelKind: "allow" | "no" | "accept" | "reject",
+      extra: Partial<Extract<SilanNowDecisionAction, { readonly kind: "work" }>> = {},
+    ): SilanNowDecisionAction => ({
+      kind: "work",
+      action,
+      labelKind,
+      conversationId: work.conversationId,
+      workId: work.id,
+      expectedRevision: work.revision,
+      ...extra,
+    });
+
+    const threadOrConvJump: SilanNowJumpTarget = work.delegation?.threadId
+      ? { kind: "thread", threadId: work.delegation.threadId, conversationId: work.conversationId }
+      : conversationJump;
+    const pushWorkWait = (
+      recordedAtMs: number,
+      fact: SilanNowWaitFact,
+      primaryAction: SilanNowDecisionAction | null,
+      secondaryAction: SilanNowDecisionAction | null,
+      jumpTarget: SilanNowJumpTarget = conversationJump,
+      itemAvatar: SilanCompanionAvatarInput | null = avatar,
+    ) => {
       waitItems.push({
         key: `work:${work.id}`,
-        recordedAtMs: parseMs(work.approval?.at ?? work.expiresAt),
+        recordedAtMs,
         title: work.title,
         actorName,
-        avatar: hasCompanion ? avatar : null,
-        fact: resolveWorkWaitFact(work),
-        primaryAction: {
-          kind: "work",
-          action: "approve",
-          labelKind: "allow",
-          conversationId: work.conversationId,
-          workId: work.id,
-          expectedRevision: work.revision,
-        },
-        secondaryAction: {
-          kind: "work",
-          action: "revoke",
-          labelKind: "no",
-          conversationId: work.conversationId,
-          workId: work.id,
-          expectedRevision: work.revision,
-        },
-        jumpTarget: conversationJump,
+        avatar: itemAvatar,
+        fact,
+        primaryAction,
+        secondaryAction,
+        jumpTarget,
       });
+    };
+
+    if (approval === "proposed") {
+      pushWorkWait(
+        parseMs(work.approval?.at ?? work.expiresAt),
+        resolveWorkWaitFact(work),
+        makeWorkAction("approve", "allow", {
+          ...(work.approval?.selectedInstanceId === undefined
+            ? {}
+            : { instanceId: work.approval.selectedInstanceId }),
+          ...(work.approval?.selectedModel === undefined
+            ? {}
+            : { model: work.approval.selectedModel }),
+          ...(effectiveOptions === undefined ? {} : { options: effectiveOptions }),
+        }),
+        makeWorkAction("revoke", "no"),
+        conversationJump,
+        hasCompanion ? avatar : null,
+      );
       continue;
     }
 
     if (resultStatus === "boundaryViolation") {
-      waitItems.push({
-        key: `work:${work.id}`,
-        recordedAtMs: parseMs(work.approval?.boundary?.at ?? work.delegation?.finishedAt),
-        title: work.title,
-        actorName,
-        avatar,
-        fact: {
+      pushWorkWait(
+        parseMs(work.approval?.boundary?.at ?? work.delegation?.finishedAt),
+        {
           kind: "boundary",
           paths: work.approval?.boundary?.writes ?? [],
           ...(work.approval?.boundary?.summary === undefined
             ? {}
             : { summary: work.approval.boundary.summary }),
         },
-        primaryAction: null,
-        secondaryAction:
-          canReject && work.delegation
-            ? {
-                kind: "work",
-                action: "reject",
-                labelKind: "reject",
-                conversationId: work.conversationId,
-                workId: work.id,
-                expectedRevision: work.revision,
-                attempt: work.delegation.attempt,
-              }
-            : null,
-        jumpTarget: conversationJump,
-      });
+        null,
+        canReject && work.delegation
+          ? makeWorkAction("reject", "reject", { attempt: work.delegation.attempt })
+          : null,
+      );
       continue;
     }
 
     if (canAccept || canReject) {
-      waitItems.push({
-        key: `work:${work.id}`,
-        recordedAtMs: parseMs(work.delegation?.finishedAt ?? work.approval?.at),
-        title: work.title,
-        actorName,
-        avatar,
-        fact: { kind: "review", allPassed: resultStatus === "verified" },
-        primaryAction:
-          canAccept && work.delegation
-            ? {
-                kind: "work",
-                action: "accept",
-                labelKind: "accept",
-                conversationId: work.conversationId,
-                workId: work.id,
-                expectedRevision: work.revision,
-                attempt: work.delegation.attempt,
-              }
-            : null,
-        secondaryAction:
-          canReject && work.delegation
-            ? {
-                kind: "work",
-                action: "reject",
-                labelKind: "reject",
-                conversationId: work.conversationId,
-                workId: work.id,
-                expectedRevision: work.revision,
-                attempt: work.delegation.attempt,
-              }
-            : null,
-        jumpTarget: conversationJump,
-      });
+      pushWorkWait(
+        parseMs(work.delegation?.finishedAt ?? work.approval?.at),
+        { kind: "review", allPassed: resultStatus === "verified" },
+        canAccept && work.delegation
+          ? makeWorkAction("accept", "accept", { attempt: work.delegation.attempt })
+          : null,
+        canReject && work.delegation
+          ? makeWorkAction("reject", "reject", { attempt: work.delegation.attempt })
+          : null,
+      );
       continue;
     }
 
     if (execution === "clarification") {
       const latestClarification = work.delegation?.events.at(-1)?.text?.trim();
-      waitItems.push({
-        key: `work:${work.id}`,
-        recordedAtMs: parseMs(work.delegation?.events.at(-1)?.at ?? work.delegation?.requestedAt),
-        title: work.title,
-        actorName,
-        avatar,
-        fact: {
-          kind: "clarification",
-          ...(latestClarification ? { text: latestClarification } : {}),
-        },
-        primaryAction: null,
-        secondaryAction: null,
-        jumpTarget: work.delegation?.threadId
-          ? {
-              kind: "thread",
-              threadId: work.delegation.threadId,
-              conversationId: work.conversationId,
-            }
-          : conversationJump,
-      });
+      pushWorkWait(
+        parseMs(work.delegation?.events.at(-1)?.at ?? work.delegation?.requestedAt),
+        { kind: "clarification", ...(latestClarification ? { text: latestClarification } : {}) },
+        null,
+        null,
+        threadOrConvJump,
+      );
       continue;
     }
 
-    if (execution === "starting" || execution === "running") {
+    const autoStartStatus =
+      approval === "approved" && !expired && work.delegation === undefined
+        ? work.approval?.autoStart?.status
+        : undefined;
+
+    if (
+      execution === "starting" ||
+      execution === "running" ||
+      autoStartStatus === "queued_to_start"
+    ) {
       const progress = input.workProgressById?.get(work.id) ?? work.delegation?.progress;
       workItems.push({
         key: `work:${work.id}`,
@@ -685,7 +642,10 @@ export function resolveSilanNowState(input: {
         botId: bot?.id ?? null,
         taskTitle: work.title,
         avatar,
-        fact: resolveWorkProgressFact(work, progress),
+        fact:
+          autoStartStatus === "queued_to_start"
+            ? { kind: "queued" }
+            : resolveWorkProgressFact(work, progress),
         jumpTarget: conversationJump,
       });
       continue;
@@ -694,12 +654,12 @@ export function resolveSilanNowState(input: {
     if (
       execution === "failed" ||
       execution === "needsVerification" ||
-      resultStatus === "verificationFailed"
+      resultStatus === "verificationFailed" ||
+      autoStartStatus === "blocked"
     ) {
-      const failedCriterion = result?.verification?.criteria.find(
-        (criterion) => criterion.status === "fail",
-      );
-      const latestErrorText = work.delegation?.events.at(-1)?.text?.trim();
+      const failedCriterion = result?.verification?.criteria.find((c) => c.status === "fail");
+      const latestErrorText =
+        work.delegation?.events.at(-1)?.text?.trim() ?? work.approval?.autoStart?.reason?.trim();
       const fact: SilanNowErrorFact =
         execution === "needsVerification"
           ? { kind: "needsVerification" }
@@ -712,65 +672,59 @@ export function resolveSilanNowState(input: {
               ? { kind: "detail", text: latestErrorText }
               : { kind: "executionFailed" };
 
+      const retryInstanceId = work.delegation?.instanceId ?? work.approval?.selectedInstanceId;
+      const retryModel = work.delegation?.model ?? work.approval?.selectedModel;
       const canRetry =
         approval === "approved" &&
         !expired &&
-        execution === "failed" &&
-        work.delegation !== undefined;
+        (execution === "failed" || autoStartStatus === "blocked") &&
+        retryInstanceId !== undefined &&
+        retryModel !== undefined;
       errorItems.push({
         key: `work:${work.id}`,
         recordedAtMs: parseMs(
           work.delegation?.finishedAt ??
             work.delegation?.events.at(-1)?.at ??
-            work.delegation?.requestedAt,
+            work.delegation?.requestedAt ??
+            work.approval?.at,
         ),
         actorName,
         botId: bot?.id ?? null,
         taskTitle: work.title,
         avatar,
         fact,
-        jumpTarget: work.delegation?.threadId
-          ? {
-              kind: "thread",
-              threadId: work.delegation.threadId,
-              conversationId: work.conversationId,
-            }
-          : conversationJump,
+        jumpTarget: threadOrConvJump,
         retryAction:
-          canRetry && work.delegation
+          canRetry && retryInstanceId !== undefined && retryModel !== undefined
             ? {
                 conversationId: work.conversationId,
                 workId: work.id,
                 expectedRevision: work.revision,
-                instanceId: work.delegation.instanceId,
-                model: work.delegation.model,
+                instanceId: retryInstanceId,
+                model: retryModel,
+                ...(effectiveOptions === undefined ? {} : { options: effectiveOptions }),
               }
             : null,
       });
       continue;
     }
 
-    if (
-      (approval === "completed" ||
-        resultStatus === "executed" ||
-        resultStatus === "verified" ||
-        resultStatus === "userAccepted") &&
-      !isSilanWorkResultConsumed(work)
-    ) {
+    const isDoneStatus =
+      approval === "completed" ||
+      resultStatus === "executed" ||
+      resultStatus === "verified" ||
+      resultStatus === "userAccepted";
+    if (isDoneStatus && !isSilanWorkResultConsumed(work)) {
       const finishedAtMs = parseMs(work.delegation?.finishedAt ?? work.approval?.at);
-      const doneKey = `work-done:${work.id}:${work.revision}`;
-      if (
-        finishedAtMs >= startMs &&
-        finishedAtMs < endMs &&
-        !input.dismissedDoneKeys?.has(doneKey)
-      ) {
+      const key = `work-done:${work.id}:${work.revision}`;
+      if (finishedAtMs >= startMs && finishedAtMs < endMs && !input.dismissedDoneKeys?.has(key)) {
         const progress = input.workProgressById?.get(work.id) ?? work.delegation?.progress;
         const criteria = result?.verification?.criteria;
         const filesCount = result?.files.length ?? progress?.files.length ?? 0;
         const fact: SilanNowDoneFact =
           progress?.tests && progress.tests.total > 0 && progress.tests.failed === 0
             ? { kind: "tests", passed: progress.tests.passed, total: progress.tests.total }
-            : criteria && criteria.length > 0
+            : criteria?.length
               ? {
                   kind: "checks",
                   passed: criteria.filter((item) => item.status === "pass").length,
@@ -780,7 +734,7 @@ export function resolveSilanNowState(input: {
                 ? { kind: "files", count: filesCount }
                 : { kind: "completed" };
         doneItems.push({
-          key: doneKey,
+          key,
           finishedAtMs,
           title: work.title,
           fact,
@@ -790,11 +744,10 @@ export function resolveSilanNowState(input: {
     }
   }
 
-  // 4. Standalone T3 threads not already covered by a Bot decision or Silan Work.
   for (const thread of input.threads) {
     if (thread.deletedAt !== null || thread.archivedAt !== null) continue;
-    if (thread.lineage.relationshipToParent === "subagent") continue;
-    if (coveredThreadIds.has(thread.id)) continue;
+    if (thread.lineage.relationshipToParent === "subagent" || coveredThreadIds.has(thread.id))
+      continue;
     if (input.delegatedUnderParentKeys?.has(`${thread.environmentId}:${thread.id}`)) continue;
     if (effectiveSnoozed(thread, { now: nowIso })) continue;
 
@@ -803,6 +756,7 @@ export function resolveSilanNowState(input: {
     const title = (assignment?.headline ?? thread.title ?? "").trim();
     if (!title) continue;
 
+    const actorBase = { actorName: bot?.name ?? null, botId: bot?.id ?? null };
     const avatar: SilanCompanionAvatarInput = {
       seed: bot?.avatar.seed,
       title: bot?.name ?? title,
@@ -814,11 +768,9 @@ export function resolveSilanNowState(input: {
       threadId: thread.id,
       ...(assignment?.conversationId ? { conversationId: assignment.conversationId } : {}),
     };
-
     const settled =
       thread.settledOverride === "settled" ||
       (thread.settledOverride !== "active" && thread.settledAt !== null);
-
     const waitingOnPlan =
       !settled &&
       thread.interactionMode === "plan" &&
@@ -840,8 +792,7 @@ export function resolveSilanNowState(input: {
         key: `thread:${thread.id}`,
         recordedAtMs: parseMs(thread.pendingUserInputAt ?? thread.latestUserMessageAt),
         title,
-        actorName: bot?.name ?? null,
-        botId: bot?.id ?? null,
+        ...actorBase,
         avatar,
         fact: { kind: "threadPending", pendingKind },
         primaryAction: null,
@@ -855,8 +806,7 @@ export function resolveSilanNowState(input: {
       workItems.push({
         key: `thread:${thread.id}`,
         startedAtMs: parseMs(thread.latestRun?.startedAt ?? thread.latestUserMessageAt),
-        actorName: bot?.name ?? null,
-        botId: bot?.id ?? null,
+        ...actorBase,
         taskTitle: title,
         avatar,
         fact: { kind: "active" },
@@ -869,8 +819,7 @@ export function resolveSilanNowState(input: {
       errorItems.push({
         key: `thread:${thread.id}`,
         recordedAtMs: parseMs(thread.latestRun?.completedAt ?? thread.latestUserMessageAt),
-        actorName: bot?.name ?? null,
-        botId: bot?.id ?? null,
+        ...actorBase,
         taskTitle: title,
         avatar,
         fact: { kind: "executionFailed" },
@@ -881,45 +830,28 @@ export function resolveSilanNowState(input: {
     }
 
     if (thread.latestRun?.status === "completed" && !isSilanBotChildThreadConsumed(assignment)) {
-      const completedAtMs = parseMs(thread.latestRun.completedAt);
-      const doneKey = `thread-done:${thread.id}:${thread.latestRun.completedAt ?? ""}`;
-      if (
-        completedAtMs >= startMs &&
-        completedAtMs < endMs &&
-        !input.dismissedDoneKeys?.has(doneKey)
-      ) {
-        doneItems.push({
-          key: doneKey,
-          finishedAtMs: completedAtMs,
-          title,
-          fact: { kind: "completed" },
-          jumpTarget,
-        });
+      const finishedAtMs = parseMs(thread.latestRun.completedAt);
+      const key = `thread-done:${thread.id}:${thread.latestRun.completedAt ?? ""}`;
+      if (finishedAtMs >= startMs && finishedAtMs < endMs && !input.dismissedDoneKeys?.has(key)) {
+        doneItems.push({ key, finishedAtMs, title, fact: { kind: "completed" }, jumpTarget });
       }
     }
   }
 
   if (waitItems.length > 0) {
-    waitItems.sort((left, right) => right.recordedAtMs - left.recordedAtMs);
-    return { kind: "wait", items: waitItems };
+    return { kind: "wait", items: waitItems.toSorted((a, b) => b.recordedAtMs - a.recordedAtMs) };
   }
-
   if (errorItems.length > 0) {
-    errorItems.sort((left, right) => right.recordedAtMs - left.recordedAtMs);
-    return { kind: "err", items: errorItems };
+    return { kind: "err", items: errorItems.toSorted((a, b) => b.recordedAtMs - a.recordedAtMs) };
   }
-
   if (workItems.length > 0) {
-    workItems.sort((left, right) => right.startedAtMs - left.startedAtMs);
-    return { kind: "work", items: workItems };
+    return { kind: "work", items: workItems.toSorted((a, b) => b.startedAtMs - a.startedAtMs) };
   }
 
   const reminderItems: SilanNowReminderItem[] = [];
-  for (const agendaItem of input.agendaItems ?? []) {
-    const { entry, temporal, spaceTitle } = agendaItem;
+  for (const { entry, temporal, spaceTitle } of input.agendaItems ?? []) {
     if (temporal.timeStatus !== "todo" && temporal.timeStatus !== "in_progress") continue;
-    const refIso = temporal.dueAt ?? temporal.endAt ?? temporal.startAt;
-    const refMs = parseMs(refIso);
+    const refMs = parseMs(temporal.dueAt ?? temporal.endAt ?? temporal.startAt);
     const derivedOverdue = temporal.overdue || (refMs > 0 && refMs < nowMs);
     const fired = temporal.reminderState === "fired";
     if (!fired && !(derivedOverdue && temporal.reminderState !== "snoozed")) continue;
@@ -941,30 +873,18 @@ export function resolveSilanNowState(input: {
   }
 
   if (reminderItems.length > 0) {
-    reminderItems.sort((left, right) => {
-      if (left.fired !== right.fired) return left.fired ? -1 : 1;
-      return left.sortMs - right.sortMs;
-    });
+    reminderItems.sort((a, b) => (a.fired !== b.fired ? (a.fired ? -1 : 1) : a.sortMs - b.sortMs));
     return { kind: "reminder", items: reminderItems };
   }
-
   if (doneItems.length > 0) {
-    doneItems.sort((left, right) => right.finishedAtMs - left.finishedAtMs);
+    doneItems.sort((a, b) => b.finishedAtMs - a.finishedAtMs);
     return { kind: "done", item: doneItems[0]! };
   }
-
   return { kind: "idle" };
 }
 
 export function resolveSilanNowFeaturedBotId(nowState: SilanNowState): SilanBotId | null {
-  switch (nowState.kind) {
-    case "wait":
-      return nowState.items[0]?.botId ?? null;
-    case "err":
-      return nowState.items[0]?.botId ?? null;
-    case "work":
-      return nowState.items[0]?.botId ?? null;
-    default:
-      return null;
-  }
+  return nowState.kind === "wait" || nowState.kind === "err" || nowState.kind === "work"
+    ? (nowState.items[0]?.botId ?? null)
+    : null;
 }

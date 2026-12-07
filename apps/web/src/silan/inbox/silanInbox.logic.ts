@@ -304,12 +304,15 @@ export function countSilanRemotePendingItems(input: {
   }).totalUnfilteredCount;
 }
 
-type SilanInboxKeyboardAction =
+export type SilanInboxKeyboardAction =
   | "selectNext"
   | "selectPrev"
   | "clearSelection"
+  | "togglePreview"
   | "primary"
   | "reject"
+  | "snooze"
+  | "undo"
   | null;
 
 export function resolveSilanInboxCardShortcutButtons(card: Pick<SilanInboxCard, "actions">): {
@@ -354,13 +357,24 @@ export function resolveSilanInboxKeyboardAction(input: {
   readonly hasSelectedCard: boolean;
   readonly canPrimary: boolean;
   readonly canReject: boolean;
+  readonly canUndo?: boolean | undefined;
   readonly cardCount: number;
 }): SilanInboxKeyboardAction {
+  if (input.defaultPrevented || input.onTextInput || input.isComposing) {
+    return null;
+  }
+
   if (
-    input.defaultPrevented ||
-    input.onTextInput ||
+    (input.metaKey || input.ctrlKey) &&
+    !input.altKey &&
+    !input.shiftKey &&
+    input.key.toLowerCase() === "z"
+  ) {
+    return input.canUndo ? "undo" : null;
+  }
+
+  if (
     input.onInteractiveChild ||
-    input.isComposing ||
     input.metaKey ||
     input.ctrlKey ||
     input.altKey ||
@@ -385,6 +399,14 @@ export function resolveSilanInboxKeyboardAction(input: {
     return null;
   }
 
+  if (input.key === " ") {
+    return "togglePreview";
+  }
+
+  if (input.key === "1") {
+    return input.canPrimary ? "primary" : null;
+  }
+
   if (input.key === "Enter") {
     return workAskKeyboardAction({
       ...input,
@@ -395,8 +417,12 @@ export function resolveSilanInboxKeyboardAction(input: {
       : null;
   }
 
-  if (lowerKey === "d" || input.key === "Backspace") {
+  if (input.key === "2" || lowerKey === "d" || input.key === "Backspace") {
     return input.canReject ? "reject" : null;
+  }
+
+  if (lowerKey === "h") {
+    return "snooze";
   }
 
   return null;

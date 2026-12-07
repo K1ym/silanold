@@ -671,18 +671,23 @@ export function createSilanOperations<R, E>(
     onSuccess: onMutation,
   });
 
+  const refreshWorkScope = (
+    environmentId: EnvironmentId,
+    conversationId: SilanConversationId,
+    registry: AtomRegistry.AtomRegistry,
+  ) =>
+    Effect.sync(() => {
+      registry.refresh(workFamily(conversationKey(environmentId, conversationId)));
+      registry.refresh(environmentWorksQueryAtom(environmentId));
+    });
+
   const refreshWorkConversation = (
     target: {
       readonly environmentId: EnvironmentId;
       readonly input: { readonly conversationId: SilanConversationId };
     },
     registry: AtomRegistry.AtomRegistry,
-  ) =>
-    Effect.sync(() => {
-      registry.refresh(
-        workFamily(conversationKey(target.environmentId, target.input.conversationId)),
-      );
-    });
+  ) => refreshWorkScope(target.environmentId, target.input.conversationId, registry);
 
   const approveWork = createEnvironmentRpcCommand(runtime, {
     label: "silan-approve-work",
@@ -737,11 +742,7 @@ export function createSilanOperations<R, E>(
     tag: WS_METHODS.silanRebaseWork,
     execute: (input, _registry, id) => requestSilan(id, WS_METHODS.silanRebaseWork, input),
     onSuccess: (target, registry, result) =>
-      Effect.sync(() => {
-        registry.refresh(
-          workFamily(conversationKey(target.environmentId, result.work.conversationId)),
-        );
-      }),
+      refreshWorkScope(target.environmentId, result.work.conversationId, registry),
   });
 
   const mergeWorkFastForward = createEnvironmentRpcCommand(runtime, {
@@ -750,11 +751,7 @@ export function createSilanOperations<R, E>(
     execute: (input, _registry, id) =>
       requestSilan(id, WS_METHODS.silanMergeWorkFastForward, input),
     onSuccess: (target, registry, result) =>
-      Effect.sync(() => {
-        registry.refresh(
-          workFamily(conversationKey(target.environmentId, result.work.conversationId)),
-        );
-      }),
+      refreshWorkScope(target.environmentId, result.work.conversationId, registry),
   });
 
   const runWorkGateRpc = createEnvironmentRpcCommand(runtime, {
@@ -766,11 +763,7 @@ export function createSilanOperations<R, E>(
       id,
     ) => requestSilan(id, WS_METHODS.silanRunWorkGate, input),
     onSuccess: (target, registry, result) =>
-      Effect.sync(() => {
-        registry.refresh(
-          workFamily(conversationKey(target.environmentId, result.work.conversationId)),
-        );
-      }),
+      refreshWorkScope(target.environmentId, result.work.conversationId, registry),
   });
 
   const runWorkGate = {
@@ -1304,6 +1297,34 @@ export function createSilanOperations<R, E>(
     }),
   );
 
+  const environmentWorksQueryAtom = Atom.family((id: EnvironmentId) =>
+    runtime.atom((get) => {
+      const generation = get(generationAtom(id));
+      get(workSequence(id));
+      if (generation === 0 || !get(workCapability(id)) || get(accessAtom(id)) !== "ready") {
+        return Effect.never;
+      }
+      return runPanelQuery(get.registry, id, WS_METHODS.silanListWork, {}).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            const byConversation = new Map<SilanConversationId, SilanWork[]>();
+            for (const work of result.works) {
+              const bucket = byConversation.get(work.conversationId);
+              if (bucket) bucket.push(work);
+              else byConversation.set(work.conversationId, [work]);
+            }
+            for (const [conversationId, works] of byConversation) {
+              const runAtom = runsFor(id)(conversationId);
+              const current = get.registry.get(runAtom);
+              const next = seedSilanWorkProgress(current, works);
+              if (next !== current) get.registry.set(runAtom, next);
+            }
+          }),
+        ),
+      );
+    }),
+  );
+
   // Separate from `stateAtom` readers so state updates cannot unmount `streamAtom`
   // or re-enter `listAtom` while its build settles synchronously.
   const environmentWorksSyncAtom = Atom.family((id: EnvironmentId) =>
@@ -1311,26 +1332,17 @@ export function createSilanOperations<R, E>(
       if (!get(workCapability(id)) || get(accessAtom(id)) !== "ready") return false;
       get.mount(streamAtom(id));
       get.mount(listAtom(id));
+      get.mount(environmentWorksQueryAtom(id));
       return true;
     }),
   );
 
+  const emptyEnvironmentWorks: ReadonlyArray<SilanWork> = [];
   const environmentWorksAtom = Atom.family((id: EnvironmentId) =>
     Atom.make((get): ReadonlyArray<SilanWork> => {
-      if (!get(environmentWorksSyncAtom(id))) return [];
-      const conversations = get(stateAtom(id)).conversations;
-      const works: SilanWork[] = [];
-      let inspected = 0;
-      for (const conversation of conversations) {
-        if (conversation.lifecycle !== "active") continue;
-        inspected += 1;
-        if (inspected > 6) break;
-        const result = get(workFamily(conversationKey(id, conversation.id)));
-        if (AsyncResult.isSuccess(result)) {
-          works.push(...result.value.works);
-        }
-      }
-      return works;
+      if (!get(environmentWorksSyncAtom(id))) return emptyEnvironmentWorks;
+      const result = get(environmentWorksQueryAtom(id));
+      return AsyncResult.isSuccess(result) ? result.value.works : emptyEnvironmentWorks;
     }),
   );
 

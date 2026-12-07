@@ -3,12 +3,16 @@ import { EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts";
 import type { SilanGetBotRosterResult } from "@t3tools/contracts/silan/bots";
 import {
   SilanCredentialId,
+  SilanCredentialRequestId,
+  type SilanCredentialRequestRecord,
   type SilanCredentialSummary,
   type SilanListCredentialsResult,
 } from "@t3tools/contracts/silan/credentials";
 import {
   SilanBotId,
+  SilanConversationId,
   SilanPrincipalId,
+  SilanRunId,
   SilanScopeId,
   SilanSpaceId,
 } from "@t3tools/contracts/silan/domain";
@@ -40,6 +44,7 @@ const state = vi.hoisted(() => ({
   createCredential: vi.fn(),
   rotateCredential: vi.fn(),
   revokeCredential: vi.fn(),
+  answerCredentialRequest: vi.fn(),
 }));
 
 vi.mock(import("../../../state/server"), async (original) => {
@@ -79,6 +84,7 @@ vi.mock(import("../../../state/silan"), async () => {
       createCredential: makeCmd("silan-create-credential"),
       rotateCredential: makeCmd("silan-rotate-credential"),
       revokeCredential: makeCmd("silan-revoke-credential"),
+      answerCredentialRequest: makeCmd("silan-answer-credential-request"),
     } as never,
   };
 });
@@ -93,6 +99,8 @@ vi.mock(import("../../../state/use-atom-command"), async (original) => ({
         return state.rotateCredential;
       case "silan-revoke-credential":
         return state.revokeCredential;
+      case "silan-answer-credential-request":
+        return state.answerCredentialRequest;
       default:
         return vi.fn();
     }
@@ -156,12 +164,19 @@ function setup(credentials: ReadonlyArray<SilanCredentialSummary>) {
   state.createCredential.mockReset();
   state.rotateCredential.mockReset();
   state.revokeCredential.mockReset();
+  state.answerCredentialRequest.mockReset();
   appAtomRegistry.set(state.config, { silanConversations: true });
   appAtomRegistry.set(state.credentials, AsyncResult.success({ credentials }));
   appAtomRegistry.set(state.mcpCatalog, AsyncResult.success({ servers: [] }));
 }
 
-function SpaceCredentialsHarness({ onOpenVault }: { readonly onOpenVault: () => void }) {
+function SpaceCredentialsHarness({
+  onOpenVault,
+  pendingRequests = [],
+}: {
+  readonly onOpenVault: () => void;
+  readonly pendingRequests?: ReadonlyArray<SilanCredentialRequestRecord>;
+}) {
   const [open, setOpen] = useState(false);
   const creds = useSilanSpaceCredentialsState(ENV_ID, SPACE_RELEASE, true);
   return (
@@ -171,8 +186,8 @@ function SpaceCredentialsHarness({ onOpenVault }: { readonly onOpenVault: () => 
           <SilanSpaceCredentialsTopbarButton
             open={open}
             panelId="space-creds-panel"
-            activeTotal={creds.partition.activeTotal}
-            hasAttention={creds.partition.hasAttention}
+            activeTotal={pendingRequests.length || creds.partition.activeTotal}
+            hasAttention={pendingRequests.length > 0 || creds.partition.hasAttention}
             onToggle={() => setOpen((prev) => !prev)}
           />
         ) : null}
@@ -190,6 +205,8 @@ function SpaceCredentialsHarness({ onOpenVault }: { readonly onOpenVault: () => 
           ]}
           botRoster={BOT_ROSTER}
           environmentWorks={[]}
+          pendingRequests={pendingRequests}
+          allCredentials={creds.credentials}
           background={false}
           isLoading={creds.isLoading}
           isError={creds.isError}
@@ -374,6 +391,85 @@ describe("SilanSpaceCredentialsPanel", () => {
       input: {
         credentialId: tempCred.id,
         purge: false,
+      },
+    });
+  });
+
+  it("pins pending space credential requests at the top of the drawer with SVG countdown ring and deep-ink authorize action", async () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW_MS);
+    const savedEvalKey = makeCredential("cred_eval_openai", {
+      spaceId: SPACE_RELEASE,
+      name: "Evaluation Key",
+      serviceKind: "openai",
+      envVarName: "OPENAI_EVAL_KEY",
+      previewHint: "sk-eval-••••9c4a",
+    });
+    setup([savedEvalKey]);
+
+    const pendingReq: SilanCredentialRequestRecord = {
+      id: SilanCredentialRequestId.make("req_eval_1"),
+      environmentId: ENV_ID,
+      ownerScope: SCOPE_ID,
+      conversationId: SilanConversationId.make("conv-eval"),
+      runId: SilanRunId.make("run-eval"),
+      spaceId: SPACE_RELEASE,
+      status: "pending",
+      label: "Evaluation Key",
+      reason: "Regression evaluation runner needs temporary read access",
+      serviceKind: "openai",
+      suggestedName: "Evaluation Key",
+      suggestedEnvVar: "OPENAI_EVAL_KEY",
+      suggestedScope: "space",
+      saveMode: "oneTime",
+      url: null,
+      credentialId: null,
+      autoContinue: true,
+      expiresAt: "2026-12-04T12:14:12.000Z",
+      createdAt: IsoDateTime.make("2026-12-04T11:59:12.000Z"),
+      resolvedAt: null,
+    };
+
+    state.answerCredentialRequest.mockResolvedValue({
+      _tag: "Success" as const,
+      value: { request: { ...pendingReq, status: "saved" }, outcome: "answered" },
+    });
+
+    await using screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <SpaceCredentialsHarness onOpenVault={vi.fn()} pendingRequests={[pendingReq]} />
+      </RegistryContext.Provider>,
+      { router: `/spaces/${SPACE_RELEASE}` },
+    );
+
+    const trigger = screen.container.querySelector<HTMLButtonElement>(
+      "[data-silan-space-credentials-trigger]",
+    )!;
+    expect(screen.container.querySelector("[data-silan-space-credentials-dot]")).not.toBeNull();
+    await userEvent.click(trigger);
+
+    const pinnedCard = document.querySelector<HTMLElement>(
+      `[data-silan-space-pending-request="${pendingReq.id}"]`,
+    )!;
+    expect(pinnedCard).not.toBeNull();
+    expect(pinnedCard.querySelector("[data-silan-credential-countdown-ring]")).not.toBeNull();
+
+    const authorizeBtn = pinnedCard.querySelector<HTMLButtonElement>(
+      '[data-silan-ink-btn="sm"][data-silan-space-authorize-request]',
+    )!;
+    expect(authorizeBtn).not.toBeNull();
+    await userEvent.click(authorizeBtn);
+
+    await vi.waitFor(() => {
+      expect(state.answerCredentialRequest).toHaveBeenCalledTimes(1);
+    });
+    expect(state.answerCredentialRequest.mock.calls[0]?.[0]).toMatchObject({
+      environmentId: ENV_ID,
+      input: {
+        requestId: pendingReq.id,
+        reply: {
+          action: "useExisting",
+          credentialId: savedEvalKey.id,
+        },
       },
     });
   });

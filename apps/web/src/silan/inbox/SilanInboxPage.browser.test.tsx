@@ -18,15 +18,7 @@ import {
   type SilanCredentialRequestRecord,
   type SilanCredentialSummary,
 } from "@t3tools/contracts/silan/credentials";
-import {
-  SilanConversationId,
-  SilanExperienceId,
-  SilanPrincipalId,
-  SilanRevision,
-  SilanRunId,
-  SilanScopeId,
-  SilanSpaceId,
-} from "@t3tools/contracts/silan/domain";
+import { SilanConversationId, SilanRunId, SilanSpaceId } from "@t3tools/contracts/silan/domain";
 import type { SilanMemoryEntry } from "@t3tools/contracts/silan/memory";
 import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
 import { SilanWorkId, type SilanWork } from "@t3tools/contracts/silan/work";
@@ -36,6 +28,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { SidebarProvider } from "../../components/ui/sidebar";
 import { render } from "../../../test/render";
+import {
+  makeFourCategoryInboxScenario,
+  makeHighRiskGitHandoffWork,
+  makeInboxTestDecision,
+  makeInboxTestSpace,
+  makeInboxTestWork,
+  makeStandardInboxBots,
+  TEST_OWNER_SCOPE,
+} from "./silanInboxTestFixtures";
 
 const { ENV_ID, VPS_ID, CONV_ID, SPACE_RELEASE, SPACE_ESP, commandCalls, mockData } = vi.hoisted(
   () => ({
@@ -65,8 +66,6 @@ const { ENV_ID, VPS_ID, CONV_ID, SPACE_RELEASE, SPACE_ESP, commandCalls, mockDat
   }),
 );
 
-const OWNER_SCOPE = SilanScopeId.make("01".repeat(16));
-const PRINCIPAL_ID = SilanPrincipalId.make("02".repeat(16));
 const PROJ_ID = ProjectId.make("proj-1");
 
 function setup(overrides: Partial<typeof mockData> = {}) {
@@ -77,46 +76,8 @@ function setup(overrides: Partial<typeof mockData> = {}) {
     threadAssignments: [],
     works: [],
     spaces: [
-      {
-        id: SPACE_RELEASE,
-        environmentId: ENV_ID,
-        ownerScope: OWNER_SCOPE,
-        authorPrincipalId: PRINCIPAL_ID,
-        revision: SilanRevision.make(1),
-        title: "Silan 1 Release",
-        goal: "",
-        progressSummary: null,
-        blocker: null,
-        nextStep: null,
-        origin: "userStated",
-        status: "active",
-        adopted: true,
-        originConversationId: null,
-        source: null,
-        createdAt: "2026-11-18T00:00:00.000Z",
-        updatedAt: "2026-11-18T00:00:00.000Z",
-        mounts: [],
-      },
-      {
-        id: SPACE_ESP,
-        environmentId: ENV_ID,
-        ownerScope: OWNER_SCOPE,
-        authorPrincipalId: PRINCIPAL_ID,
-        revision: SilanRevision.make(1),
-        title: "ESP32 Display",
-        goal: "",
-        progressSummary: null,
-        blocker: null,
-        nextStep: null,
-        origin: "userStated",
-        status: "active",
-        adopted: true,
-        originConversationId: null,
-        source: null,
-        createdAt: "2026-11-18T00:00:00.000Z",
-        updatedAt: "2026-11-18T00:00:00.000Z",
-        mounts: [],
-      },
+      makeInboxTestSpace(SPACE_RELEASE, "Silan 1 Release", undefined, ENV_ID),
+      makeInboxTestSpace(SPACE_ESP, "ESP32 Display", undefined, ENV_ID),
     ],
     memoryEntries: [],
     pendingCredentialRequests: [],
@@ -149,6 +110,7 @@ vi.mock(import("../shell/silanShellState"), () => ({
     conversationByEnvironment: new Map(),
   }),
   rememberSilanRouteSelection: () => {},
+  useMinuteNow: () => new Date(2026, 10, 25, 14, 30, 0),
 }));
 
 vi.mock(import("../../state/environments"), async (original) => {
@@ -201,13 +163,13 @@ vi.mock(import("../../state/silan"), () => {
           ? mockData.vpsPendingCredsAtom
           : mockData.localPendingCredsAtom) ?? emptyPendingCredsAtom,
       credentialsAtom: () => mockData.credentialsAtom ?? emptyCredentialsAtom,
-      notes: {
-        list: () => ({ tag: "notes" }),
-      },
+      notes: { list: () => ({ tag: "notes" }) },
       approveWork: makeCmd("approveWork"),
       revokeWork: makeCmd("revokeWork"),
       acceptWork: makeCmd("acceptWork"),
       rejectWork: makeCmd("rejectWork"),
+      startWork: makeCmd("startWork"),
+      requestWorkRework: makeCmd("requestWorkRework"),
       readWorkDiff: makeCmd("readWorkDiff"),
       runWorkGate: makeCmd("runWorkGate"),
       rebaseWork: makeCmd("rebaseWork"),
@@ -311,216 +273,29 @@ vi.mock("../../state/use-atom-command", () => ({
 import { SilanInboxPage } from "./SilanInboxPage";
 
 function makeStandardBots(botEngId: SilanBotId, botDraftId: SilanBotId): SilanBotRosterEntry[] {
-  return [
-    {
-      id: botEngId,
-      environmentId: ENV_ID,
-      ownerScope: OWNER_SCOPE,
-      revision: SilanRevision.make(1),
-      name: "Engineer",
-      avatar: { seed: "eng" },
-      summary: "Migration specialist",
-      instructions: "",
-      source: "ownerCreated",
-      tenancy: "permanent",
-      spaceId: null,
-      originText: null,
-      leaveAt: null,
-      lifecycle: "active",
-      holds: [],
-      reportsTo: { kind: "silan" },
-      defaultRunner: {
-        kind: "codingCli",
-        instanceId: ProviderInstanceId.make("codex"),
-        model: "gpt-5.5",
-      },
-      budgetPolicy: { maxConsecutiveFailures: 3 },
-      skillNoteId: null,
-      categoryId: null,
-      pinnedAt: null,
-      sortOrder: 0,
-      proposal: null,
-      createdAt: "2026-11-20T00:00:00.000Z",
-      updatedAt: "2026-11-25T14:00:00.000Z",
-      activity: { state: "needsYou" },
-      memberships: [],
-      spaceMemberships: [],
-    },
-    {
-      id: botDraftId,
-      environmentId: ENV_ID,
-      ownerScope: OWNER_SCOPE,
-      revision: SilanRevision.make(2),
-      name: "Perf Inspector",
-      avatar: { seed: "qa" },
-      summary: "Monitors frame sizes",
-      instructions: "",
-      source: "silanRecruited",
-      tenancy: "permanent",
-      spaceId: null,
-      originText: null,
-      leaveAt: null,
-      lifecycle: "proposed",
-      holds: [],
-      reportsTo: { kind: "silan" },
-      defaultRunner: {
-        kind: "codingCli",
-        instanceId: ProviderInstanceId.make("codex"),
-        model: "gpt-5.5",
-      },
-      budgetPolicy: { maxConsecutiveFailures: 3 },
-      skillNoteId: null,
-      categoryId: null,
-      pinnedAt: null,
-      sortOrder: 1,
-      proposal: {
-        rationale: "Read-only bot to watch WebSocket payload regressions",
-        sourceConversationId: CONV_ID,
-        suggestedMemberships: [],
-        suggestedSpaceMemberships: [
-          { spaceId: SPACE_ESP, role: "reviewer", access: "readOnly", maxHelpers: 0 },
-        ],
-      },
-      createdAt: "2026-11-25T13:45:00.000Z",
-      updatedAt: "2026-11-25T13:45:00.000Z",
-      activity: { state: "idle" },
-      memberships: [],
-      spaceMemberships: [],
-    },
-  ];
+  return makeStandardInboxBots({
+    botEngId,
+    botDraftId,
+    conversationId: CONV_ID,
+    proposalSpaceId: SPACE_ESP,
+  });
 }
 
 function setupFourCategoryInbox() {
-  const botEngId = SilanBotId.make("bot-eng");
-  const botDraftId = SilanBotId.make("bot-draft");
-  const decId = SilanBotDecisionId.make("dec-1");
-  const workId = SilanWorkId.make("55".repeat(16));
-
-  setup({
-    bots: makeStandardBots(botEngId, botDraftId),
-    pendingDecisions: [
-      {
-        id: decId,
-        environmentId: ENV_ID,
-        ownerScope: OWNER_SCOPE,
-        botId: botEngId,
-        projectId: PROJ_ID,
-        threadId: ThreadId.make("th-1"),
-        workId: null,
-        runtimeRequestId: null,
-        kind: "fileChange",
-        prompt: "Delete 2 unused draft migration files?\n[files: 115_seed.ts, 116_tmp.ts]",
-        verdict: "pendingUser",
-        reason: "Matched rule: deleting tracked files.",
-        canUndo: false,
-        createdAt: "2026-11-25T14:06:00.000Z",
-        decidedAt: null,
-      },
-    ],
-    threadAssignments: [
-      {
-        threadId: ThreadId.make("th-1"),
-        botId: botEngId,
-        spaceId: SPACE_RELEASE,
-        projectId: PROJ_ID,
-        roleInTask: "helper",
-        parentThreadId: null,
-        delegationDepth: 1,
-        effectiveAccess: "workspaceWrite",
-        workId: null,
-        groupId: null,
-        conversationId: CONV_ID,
-        headline: "Clean migrations",
-        createdAt: "2026-11-25T14:00:00.000Z",
-        updatedAt: "2026-11-25T14:06:00.000Z",
-      },
-    ],
-    works: [
-      {
-        id: workId,
-        conversationId: CONV_ID,
-        environmentId: ENV_ID,
-        principalId: PRINCIPAL_ID,
-        ownerScope: OWNER_SCOPE,
-        title: "118/119 schema order & 120 rollback verified",
-        goal: "Fix schema migration order",
-        categories: ["write"],
-        budget: 5,
-        botId: botEngId,
-        spaceId: SPACE_RELEASE,
-        inputs: [],
-        executor: { kind: "t3Provider" },
-        resource: {
-          kind: "projectWorktree",
-          projectId: PROJ_ID,
-          spaceId: SPACE_RELEASE,
-          directory: "/tmp/wt",
-          branch: "silan/mig-118",
-          baseCommit: "abc1234",
-        },
-        expiresAt: "2026-11-26T00:00:00.000Z",
-        status: "approved",
-        revision: SilanRevision.make(3),
-        acceptance: [{ description: "Migrations pass" }],
-        delegation: {
-          attempt: 1,
-          threadId: ThreadId.make("th-work-1"),
-          sourceRunId: SilanRunId.make("a9".repeat(16)),
-          instanceId: ProviderInstanceId.make("codex"),
-          model: "gpt-5.5",
-          status: "executed",
-          requestedAt: "2026-11-25T13:00:00.000Z",
-          finishedAt: "2026-11-25T13:30:00.000Z",
-          events: [],
-          progress: {
-            revision: SilanRevision.make(1),
-            steps: [],
-            files: ["118_silan.ts"],
-            tests: { passed: 42, failed: 0, total: 42 },
-          },
-          result: {
-            status: "verified",
-            files: [],
-            filesTruncated: false,
-            finalMessage: "[diff: +84 -19] Read-only review complete.",
-            checkpoint: null,
-            experience: {
-              experienceId: SilanExperienceId.make("e9".repeat(16)),
-              experienceRevision: SilanRevision.make(1),
-            },
-          },
-        },
-      },
-    ],
-    memoryEntries: [{ status: "candidate" }],
-    remoteCredentialRequests: [
-      {
-        id: SilanCredentialRequestId.make("req_vps_pending"),
-        environmentId: VPS_ID,
-        ownerScope: OWNER_SCOPE,
-        conversationId: CONV_ID,
-        runId: SilanRunId.make("a9".repeat(16)),
-        spaceId: null,
-        label: "VPS Deploy Key",
-        reason: "Need deploy key on VPS",
-        serviceKind: "generic",
-        suggestedName: "vps_deploy_key",
-        suggestedEnvVar: "VPS_DEPLOY_KEY",
-        suggestedScope: "global",
-        url: null,
-        saveMode: "vault",
-        status: "pending",
-        credentialId: null,
-        autoContinue: true,
-        origin: { kind: "silan" },
-        createdAt: IsoDateTime.make("2026-11-25T14:00:00.000Z"),
-        resolvedAt: null,
-        expiresAt: IsoDateTime.make("2099-01-01T00:00:00.000Z"),
-      },
-    ],
+  const scenario = makeFourCategoryInboxScenario({
+    projectId: PROJ_ID,
+    conversationId: CONV_ID,
+    releaseSpaceId: SPACE_RELEASE,
+    espSpaceId: SPACE_ESP,
+    vpsEnvironmentId: VPS_ID,
   });
-
-  return { botEngId, botDraftId, decId, workId };
+  setup(scenario.data);
+  return {
+    botEngId: scenario.botEngId,
+    botDraftId: scenario.botDraftId,
+    decId: scenario.decId,
+    workId: scenario.workId,
+  };
 }
 
 async function waitForSelectedCard(container: HTMLElement, selectedIndex: number | null) {
@@ -533,7 +308,7 @@ async function waitForSelectedCard(container: HTMLElement, selectedIndex: number
 }
 
 describe("SilanInboxPage", () => {
-  it("renders 4-category cards, filters by space, and shows cross-machine + Her footer", async () => {
+  it("renders 4-category frameless rows with diff proportion bar, 4 verification dots, space filters, and cross-machine footer", async () => {
     setupFourCategoryInbox();
 
     await using screen = await render(
@@ -544,12 +319,15 @@ describe("SilanInboxPage", () => {
     );
 
     await expect.element(screen.getByText("3 pending items")).toBeVisible();
-    await expect.element(screen.getByText("115_seed.ts")).toBeVisible();
+    await expect.element(screen.getByText(/115_seed\.ts/)).toBeVisible();
     await expect.element(screen.getByText("42/42 passed · +84 −19")).toBeVisible();
     await expect.element(screen.getByText("VPS has 1 pending")).toBeVisible();
     await expect.element(screen.getByText("Silan noted 1 item to review ·")).toBeVisible();
+    expect(screen.container.querySelector("[data-silan-inb-diff-bar]")).not.toBeNull();
+    expect(
+      screen.container.querySelectorAll("[data-silan-inb-vdot]").length,
+    ).toBeGreaterThanOrEqual(12);
 
-    // Filter to ESP32 Display space -> updates URL search and filters list
     await userEvent.click(screen.getByRole("tab", { name: /ESP32 Display/ }));
     await vi.waitFor(() => {
       expect(screen.router?.state.location.searchStr).toContain(`space=${SPACE_ESP}`);
@@ -568,7 +346,6 @@ describe("SilanInboxPage", () => {
 
     await expect.element(screen.getByText("3 pending items")).toBeVisible();
 
-    // Approve urgent deletion request
     const allowDeleteButton = screen.getByRole("button", { name: /Allow delete/ });
     await userEvent.click(allowDeleteButton);
     await vi.waitFor(() => {
@@ -577,15 +354,11 @@ describe("SilanInboxPage", () => {
         label: "decideBotRequest",
         payload: {
           environmentId: ENV_ID,
-          input: {
-            decisionId: decId,
-            decision: "approve",
-          },
+          input: { decisionId: decId, decision: "approve" },
         },
       });
     });
 
-    // Accept Bot proposal once the previous card mutation releases busyCardKey
     const acceptProposalButton = screen.getByRole("button", { name: "Create and enable" });
     await expect.element(acceptProposalButton).toBeEnabled();
     await userEvent.click(acceptProposalButton);
@@ -596,17 +369,12 @@ describe("SilanInboxPage", () => {
         payload: {
           environmentId: ENV_ID,
           input: {
-            change: {
-              action: "acceptProposal",
-              botId: botDraftId,
-              expectedRevision: 2,
-            },
+            change: { action: "acceptProposal", botId: botDraftId, expectedRevision: 2 },
           },
         },
       });
     });
 
-    // Return for changes calls rejectWork; Accept changes calls acceptWork (never claims git merge)
     const rejectWorkButton = screen.getByRole("button", { name: "Return for changes" });
     await expect.element(rejectWorkButton).toBeEnabled();
     const acceptWorkButton = screen.getByRole("button", { name: "Accept changes" });
@@ -657,23 +425,14 @@ describe("SilanInboxPage", () => {
     setup({
       bots: makeStandardBots(botEngId, botDraftId),
       pendingDecisions: [
-        {
+        makeInboxTestDecision({
           id: decId,
-          environmentId: ENV_ID,
-          ownerScope: OWNER_SCOPE,
           botId: botEngId,
           projectId: PROJ_ID,
           threadId: ThreadId.make("th-kbd"),
-          workId: null,
-          runtimeRequestId: null,
-          kind: "fileChange",
           prompt: "Delete 2 unused draft migration files?",
-          verdict: "pendingUser",
           reason: "Matched rule: deleting tracked files.",
-          canUndo: false,
-          createdAt: "2026-11-25T14:06:00.000Z",
-          decidedAt: null,
-        },
+        }),
       ],
     });
 
@@ -686,12 +445,10 @@ describe("SilanInboxPage", () => {
 
     await expect.element(screen.getByText("2 pending items")).toBeVisible();
 
-    // Without selection, Escape and Enter must NOT decide the top urgent card
     await userEvent.keyboard("{Escape}");
     await userEvent.keyboard("{Enter}");
     expect(commandCalls).toHaveLength(0);
 
-    // J selects the first card and highlights it; Escape clears selection without deciding
     await userEvent.keyboard("j");
     await waitForSelectedCard(screen.container, 0);
 
@@ -699,7 +456,6 @@ describe("SilanInboxPage", () => {
     await waitForSelectedCard(screen.container, null);
     expect(commandCalls).toHaveLength(0);
 
-    // Move to second card (proposal) with ArrowDown x2, press D to dismiss the selected card only
     await userEvent.keyboard("{ArrowDown}");
     await waitForSelectedCard(screen.container, 0);
     await userEvent.keyboard("{ArrowDown}");
@@ -712,20 +468,14 @@ describe("SilanInboxPage", () => {
         payload: {
           environmentId: ENV_ID,
           input: {
-            change: {
-              action: "rejectProposal",
-              botId: botDraftId,
-              expectedRevision: 2,
-            },
+            change: { action: "rejectProposal", botId: botDraftId, expectedRevision: 2 },
           },
         },
       });
     });
 
-    // Wait for busyCardKey to release before triggering the next keyboard mutation
     await expect.element(screen.getByRole("button", { name: /Allow delete/ })).toBeEnabled();
 
-    // Move back up to first card with K and press Enter to approve it
     await userEvent.keyboard("k");
     await waitForSelectedCard(screen.container, 0);
     await userEvent.keyboard("{Enter}");
@@ -735,13 +485,132 @@ describe("SilanInboxPage", () => {
         label: "decideBotRequest",
         payload: {
           environmentId: ENV_ID,
+          input: { decisionId: decId, decision: "approve" },
+        },
+      });
+    });
+  });
+
+  it("toggles inline Space preview, submits short return modification note, advances focus on 1/H, and supports 5s Undo (⌘Z)", async () => {
+    const botEngId = SilanBotId.make("bot-eng");
+    const botDraftId = SilanBotId.make("bot-draft");
+    const decId = SilanBotDecisionId.make("dec-triage");
+    const failedWorkId = SilanWorkId.make("88".repeat(16));
+
+    setup({
+      bots: makeStandardBots(botEngId, botDraftId),
+      pendingDecisions: [
+        makeInboxTestDecision({
+          id: decId,
+          botId: botEngId,
+          projectId: PROJ_ID,
+          threadId: ThreadId.make("th-triage"),
+          prompt: "Drop legacy index table?",
+          reason: "Requires confirmation.",
+        }),
+      ],
+      works: [
+        makeInboxTestWork("88".repeat(16), CONV_ID, {
+          title: "Run sqlite vacuum check",
+          spaceId: SPACE_RELEASE,
+          options: [{ id: "reasoningEffort", value: "high" }],
+          delegation: {
+            attempt: 1,
+            threadId: ThreadId.make("th-failed"),
+            sourceRunId: SilanRunId.make("a7".repeat(16)),
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4",
+            status: "failed",
+            requestedAt: "2026-11-25T13:50:00.000Z",
+            finishedAt: "2026-11-25T14:02:00.000Z",
+            events: [
+              {
+                at: IsoDateTime.make("2026-11-25T14:02:00.000Z"),
+                type: "failed",
+                text: "Database locked",
+              },
+            ],
+          },
+        }),
+      ],
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <SilanInboxPage search={{}} />
+      </SidebarProvider>,
+      { router: "/inbox" },
+    );
+
+    await expect.element(screen.getByText("3 pending items")).toBeVisible();
+    expect(
+      screen.container.querySelector(`[data-silan-inbox-topic-link="${CONV_ID}"]`),
+    ).not.toBeNull();
+
+    // Select first row with J, toggle inline preview drawer with Space, enter return note, and press Deny
+    await userEvent.keyboard("j");
+    await waitForSelectedCard(screen.container, 0);
+
+    const firstDrawer = screen.container.querySelector("[data-silan-inb-preview-drawer]")!;
+    expect(firstDrawer.getAttribute("data-open")).toBe("false");
+
+    await userEvent.keyboard(" ");
+    await vi.waitFor(() => {
+      expect(firstDrawer.getAttribute("data-open")).toBe("true");
+    });
+
+    const noteInput = firstDrawer.querySelector<HTMLInputElement>(
+      "[data-silan-inbox-return-note]",
+    )!;
+    expect(noteInput).not.toBeNull();
+    await userEvent.type(noteInput, "Keep 115_seed for staging");
+    await userEvent.click(screen.getByRole("button", { name: /Deny/ }));
+
+    await vi.waitFor(() => {
+      expect(commandCalls).toHaveLength(1);
+      expect(commandCalls[0]).toMatchObject({
+        label: "decideBotRequest",
+        payload: {
+          environmentId: ENV_ID,
           input: {
             decisionId: decId,
-            decision: "approve",
+            decision: "deny",
+            reason: "Keep 115_seed for staging",
           },
         },
       });
     });
+
+    // Focus optimistically advanced to row 1 (failed work); press 1 to retry with options forwarded
+    await waitForSelectedCard(screen.container, 1);
+    await userEvent.keyboard("1");
+    await vi.waitFor(() => {
+      expect(commandCalls).toHaveLength(2);
+      expect(commandCalls[1]).toMatchObject({
+        label: "startWork",
+        payload: {
+          environmentId: ENV_ID,
+          input: {
+            workId: failedWorkId,
+            instanceId: "codex",
+            model: "gpt-5.4",
+            options: [{ id: "reasoningEffort", value: "high" }],
+          },
+        },
+      });
+    });
+
+    // Focus advanced to row 2 (proposal); press H to defer for later and Undo capsule restores it
+    await waitForSelectedCard(screen.container, 2);
+    await userEvent.keyboard("h");
+    await expect.element(screen.getByText("2 pending items")).toBeVisible();
+    const undoBtn = screen.container.querySelector<HTMLButtonElement>(
+      "[data-silan-inbox-undo-btn]",
+    )!;
+    expect(undoBtn).not.toBeNull();
+    await userEvent.click(undoBtn);
+    await expect.element(screen.getByText("3 pending items")).toBeVisible();
+    await waitForSelectedCard(screen.container, 2);
   });
 
   it("ignores inbox shortcuts while focus is in the right paper, the sidebar, or an interactive child button", async () => {
@@ -753,23 +622,14 @@ describe("SilanInboxPage", () => {
       showMockRightPaper: true,
       bots: makeStandardBots(botEngId, botDraftId),
       pendingDecisions: [
-        {
+        makeInboxTestDecision({
           id: decId,
-          environmentId: ENV_ID,
-          ownerScope: OWNER_SCOPE,
           botId: botEngId,
           projectId: PROJ_ID,
           threadId: ThreadId.make("th-scope"),
-          workId: null,
-          runtimeRequestId: null,
-          kind: "fileChange",
           prompt: "Delete 2 unused draft migration files?",
-          verdict: "pendingUser",
           reason: "Matched rule: deleting tracked files.",
-          canUndo: false,
-          createdAt: "2026-11-25T14:06:00.000Z",
-          decidedAt: null,
-        },
+        }),
       ],
     });
 
@@ -787,7 +647,6 @@ describe("SilanInboxPage", () => {
 
     await expect.element(screen.getByText("2 pending items")).toBeVisible();
 
-    // Select the first card, then move focus into the right paper.
     await userEvent.keyboard("j");
     await waitForSelectedCard(screen.container, 0);
 
@@ -798,7 +657,6 @@ describe("SilanInboxPage", () => {
     expect(commandCalls).toHaveLength(0);
     await waitForSelectedCard(screen.container, 0);
 
-    // Move focus into the sidebar.
     const sidebarSurface = screen.getByTestId("mock-sidebar-surface");
     (sidebarSurface.element() as HTMLElement).focus();
     await expect.element(sidebarSurface).toHaveFocus();
@@ -806,7 +664,6 @@ describe("SilanInboxPage", () => {
     expect(commandCalls).toHaveLength(0);
     await waitForSelectedCard(screen.container, 0);
 
-    // Move focus onto an interactive child button inside the selected card.
     const denyButton = screen.getByRole("button", { name: /Deny/ });
     (denyButton.element() as HTMLElement).focus();
     await expect.element(denyButton).toHaveFocus();
@@ -826,7 +683,7 @@ describe("SilanInboxPage", () => {
         {
           id: reqId,
           environmentId: ENV_ID,
-          ownerScope: OWNER_SCOPE,
+          ownerScope: TEST_OWNER_SCOPE,
           conversationId: CONV_ID,
           runId: SilanRunId.make("a8".repeat(16)),
           spaceId: SPACE_RELEASE,
@@ -871,10 +728,7 @@ describe("SilanInboxPage", () => {
         label: "answerCredentialRequest",
         payload: {
           environmentId: ENV_ID,
-          input: {
-            requestId: reqId,
-            reply: { action: "decline" },
-          },
+          input: { requestId: reqId, reply: { action: "decline" } },
         },
       });
     });
@@ -890,93 +744,15 @@ describe("SilanInboxPage", () => {
     setup({
       bots: makeStandardBots(botEngId, botDraftId).slice(0, 1),
       works: [
-        {
-          id: workId,
+        makeHighRiskGitHandoffWork({
+          workHexId: "77".repeat(16),
           conversationId: CONV_ID,
-          environmentId: ENV_ID,
-          principalId: PRINCIPAL_ID,
-          ownerScope: OWNER_SCOPE,
-          title: "Relay auth hardening",
-          goal: "Harden tunnel relay handshake",
-          categories: ["write"],
-          budget: 5,
           botId: botEngId,
           spaceId: SPACE_RELEASE,
-          inputs: [],
-          executor: { kind: "t3Provider" },
-          resource: {
-            kind: "projectWorktree",
-            projectId: PROJ_ID,
-            spaceId: SPACE_RELEASE,
-            directory: "/tmp/wt-relay",
-            branch: "silan/relay-auth",
-            baseCommit,
-          },
-          expiresAt: "2026-11-26T00:00:00.000Z",
-          status: "approved",
-          revision: SilanRevision.make(4),
-          acceptance: [{ description: "Host gate passes" }],
-          delegation: {
-            attempt: 1,
-            threadId: ThreadId.make("th-work-handoff"),
-            sourceRunId: SilanRunId.make("a9".repeat(16)),
-            instanceId: ProviderInstanceId.make("codex"),
-            model: "gpt-5.5",
-            status: "executed",
-            requestedAt: "2026-11-25T13:00:00.000Z",
-            finishedAt: "2026-11-25T13:30:00.000Z",
-            events: [],
-            result: {
-              status: "verified",
-              files: [
-                {
-                  path: "infra/relay/src/index.ts",
-                  sizeBytes: 1024,
-                  sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                },
-              ],
-              filesTruncated: false,
-              finalMessage: "Hardened relay auth.",
-              checkpoint: null,
-              experience: {
-                experienceId: SilanExperienceId.make("e8".repeat(16)),
-                experienceRevision: SilanRevision.make(1),
-              },
-              gitHandoff: {
-                branch: "silan/relay-auth",
-                baseCommit,
-                headCommit,
-                collectionStatus: "complete",
-                dirtyWorktree: false,
-                uncommittedCount: 0,
-                aheadCount: 1,
-                diffStat: { filesChanged: 1, insertions: 24, deletions: 6 },
-                changedEntries: [{ path: "infra/relay/src/index.ts", status: "modified" }],
-                highRiskPaths: ["infra/relay/src/index.ts"],
-              },
-              verification: {
-                status: "verified",
-                criteria: [],
-                at: IsoDateTime.make("2026-11-25T13:29:00.000Z"),
-                experience: {
-                  experienceId: SilanExperienceId.make("e8".repeat(16)),
-                  experienceRevision: SilanRevision.make(1),
-                },
-                gateReceipts: [
-                  {
-                    headCommit,
-                    kind: "hostGate",
-                    targetPaths: ["infra/relay/src/index.test.ts"],
-                    exitCode: 0,
-                    allPassed: true,
-                    summary: "[gate] ALL PASSED",
-                    at: IsoDateTime.make("2026-11-25T13:29:00.000Z"),
-                  },
-                ],
-              },
-            },
-          },
-        },
+          projectId: PROJ_ID,
+          baseCommit,
+          headCommit,
+        }),
       ],
     });
 

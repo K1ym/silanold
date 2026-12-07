@@ -14,7 +14,6 @@ import {
   SilanBotDecisionId,
   SilanBotId,
   type SilanBotDecision,
-  type SilanBotRosterEntry,
   type SilanBotThreadAssignment,
 } from "@t3tools/contracts/silan/bots";
 import {
@@ -25,10 +24,8 @@ import {
   SilanRunId,
   SilanScopeId,
   SilanSpaceId,
-  SilanSpaceMountId,
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
-import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
 import { SilanWorkId, type SilanWork } from "@t3tools/contracts/silan/work";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -40,6 +37,10 @@ import {
   stepSilanInboxSelection,
   validateSilanInboxSearch,
 } from "./silanInbox.logic";
+import {
+  makeInboxTestBot as makeBot,
+  makeInboxTestSpace as makeSpace,
+} from "./silanInboxTestFixtures";
 
 const ENV_ID = EnvironmentId.make("env-local");
 const OWNER_SCOPE = SilanScopeId.make("01".repeat(16));
@@ -52,88 +53,6 @@ const CONV_MIG = SilanConversationId.make("conv-mig-119");
 const CONV_PERF = SilanConversationId.make("conv-perf");
 const NOTE_ESP = SilanWorkObjectId.make("note-esp-driver");
 const NOTE_HW = SilanWorkObjectId.make("note-hw-weekly");
-
-function makeSpace(id: SilanSpaceId, title: string, projectId?: ProjectId): SilanSpaceEntry {
-  return {
-    id,
-    environmentId: ENV_ID,
-    ownerScope: OWNER_SCOPE,
-    authorPrincipalId: PRINCIPAL_ID,
-    revision: SilanRevision.make(1),
-    title,
-    goal: "",
-    progressSummary: null,
-    blocker: null,
-    nextStep: null,
-    origin: "userStated",
-    status: "active",
-    adopted: true,
-    originConversationId: null,
-    source: null,
-    createdAt: "2026-11-20T00:00:00.000Z",
-    updatedAt: "2026-11-20T00:00:00.000Z",
-    mounts: projectId
-      ? [
-          {
-            id: SilanSpaceMountId.make(`mount-${id}`),
-            environmentId: ENV_ID,
-            ownerScope: OWNER_SCOPE,
-            revision: SilanRevision.make(1),
-            spaceId: id,
-            projectId,
-            kind: "gitRepo",
-            label: title,
-            repoTitle: title,
-            workspaceRoot: "/tmp/repo",
-            status: "ready",
-            missing: false,
-            isDefault: true,
-            sortOrder: 0,
-            createdAt: "2026-11-20T00:00:00.000Z",
-            updatedAt: "2026-11-20T00:00:00.000Z",
-          } as never,
-        ]
-      : [],
-  };
-}
-
-function makeBot(
-  overrides: Partial<SilanBotRosterEntry> & { id: SilanBotId; name: string },
-): SilanBotRosterEntry {
-  return {
-    environmentId: ENV_ID,
-    ownerScope: OWNER_SCOPE,
-    revision: SilanRevision.make(1),
-    avatar: { seed: "eng" },
-    summary: "Handles migrations",
-    instructions: "",
-    source: "ownerCreated",
-    tenancy: "permanent",
-    spaceId: null,
-    originText: null,
-    leaveAt: null,
-    lifecycle: "active",
-    holds: [],
-    reportsTo: { kind: "silan" },
-    defaultRunner: {
-      kind: "codingCli",
-      instanceId: ProviderInstanceId.make("codex"),
-      model: "gpt-5.5",
-    },
-    budgetPolicy: { maxConsecutiveFailures: 3 },
-    skillNoteId: null,
-    categoryId: null,
-    pinnedAt: null,
-    sortOrder: 0,
-    proposal: null,
-    createdAt: "2026-11-20T00:00:00.000Z",
-    updatedAt: "2026-11-25T13:45:00.000Z",
-    activity: { state: "idle" },
-    memberships: [],
-    spaceMemberships: [],
-    ...overrides,
-  };
-}
 
 describe("silanInbox.logic", () => {
   it("validates search params and parses space filter tokens", () => {
@@ -545,13 +464,30 @@ describe("silanInbox.logic", () => {
     expect(resolveSilanInboxKeyboardAction({ ...base, key: "ArrowUp" })).toBe("selectPrev");
     expect(resolveSilanInboxKeyboardAction({ ...base, key: "j", cardCount: 0 })).toBeNull();
 
-    // Decisions bind only to the selected card
+    // Decisions & single-key triage bind only to the selected card
+    expect(resolveSilanInboxKeyboardAction({ ...base, key: " " })).toBe("togglePreview");
+    expect(resolveSilanInboxKeyboardAction({ ...base, key: "1" })).toBe("primary");
     expect(resolveSilanInboxKeyboardAction({ ...base, key: "Enter" })).toBe("primary");
+    expect(resolveSilanInboxKeyboardAction({ ...base, key: "2" })).toBe("reject");
     expect(resolveSilanInboxKeyboardAction({ ...base, key: "d" })).toBe("reject");
     expect(resolveSilanInboxKeyboardAction({ ...base, key: "D" })).toBe("reject");
     expect(resolveSilanInboxKeyboardAction({ ...base, key: "Backspace" })).toBe("reject");
+    expect(resolveSilanInboxKeyboardAction({ ...base, key: "h" })).toBe("snooze");
+    expect(resolveSilanInboxKeyboardAction({ ...base, key: "H" })).toBe("snooze");
+    expect(
+      resolveSilanInboxKeyboardAction({ ...base, key: "z", metaKey: true, canUndo: true }),
+    ).toBe("undo");
+    expect(
+      resolveSilanInboxKeyboardAction({ ...base, key: "z", ctrlKey: true, canUndo: false }),
+    ).toBeNull();
     expect(
       resolveSilanInboxKeyboardAction({ ...base, key: "Enter", hasSelectedCard: false }),
+    ).toBeNull();
+    expect(
+      resolveSilanInboxKeyboardAction({ ...base, key: "1", hasSelectedCard: false }),
+    ).toBeNull();
+    expect(
+      resolveSilanInboxKeyboardAction({ ...base, key: " ", hasSelectedCard: false }),
     ).toBeNull();
     expect(
       resolveSilanInboxKeyboardAction({ ...base, key: "d", hasSelectedCard: false }),
@@ -582,6 +518,10 @@ describe("silanInbox.logic", () => {
       resolveSilanInboxKeyboardAction({ ...base, key: "Enter", onInteractiveChild: true }),
     ).toBeNull();
     for (const key of [
+      "1",
+      "2",
+      " ",
+      "h",
       "d",
       "D",
       "Backspace",
@@ -858,17 +798,49 @@ describe("silanInbox.logic", () => {
       },
     ];
 
+    const failedWork: SilanWork = {
+      id: SilanWorkId.make("99".repeat(16)),
+      conversationId: CONV_MIG,
+      environmentId: ENV_ID,
+      principalId: PRINCIPAL_ID,
+      ownerScope: OWNER_SCOPE,
+      spaceId: SPACE_SILAN,
+      title: "Migrate sqlite indices",
+      goal: "Run migration",
+      categories: ["write"],
+      budget: 3,
+      inputs: [],
+      executor: { kind: "t3Provider" },
+      resource: { kind: "sandboxDirectory", directory: "/tmp/fail" },
+      expiresAt: "2026-12-07T00:00:00.000Z",
+      status: "approved",
+      revision: SilanRevision.make(4),
+      options: [{ id: "reasoningEffort", value: "high" }],
+      delegation: {
+        attempt: 1,
+        threadId: ThreadId.make("th-fail-inb"),
+        sourceRunId: SilanRunId.make("a9".repeat(16)),
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+        status: "failed",
+        requestedAt: "2026-12-06T11:30:00.000Z",
+        finishedAt: "2026-12-06T11:40:00.000Z",
+        events: [],
+      },
+    };
+
     const view = projectSilanInboxView({
       now,
       bots: [botEng],
       spaces,
+      works: [failedWork],
       credentialRequests: requests,
       conversations: [{ id: CONV_MIG, title: "发布流水线", spaceId: SPACE_SILAN }],
       spaceFilter: { kind: "space", spaceId: SPACE_SILAN },
     });
 
-    expect(view.stats.urgentApprovalCount).toBe(1);
-    expect(view.visibleCards).toHaveLength(1);
+    expect(view.stats.urgentApprovalCount).toBe(2);
+    expect(view.visibleCards).toHaveLength(2);
     expect(view.visibleCards[0]).toMatchObject({
       key: "credential-request:req_pending_active",
       category: "credential",
@@ -878,5 +850,17 @@ describe("silanInbox.logic", () => {
       space: { spaceId: SPACE_SILAN, title: "Silan 1 公开发布", sealState: "wait" },
     });
     expect(view.visibleCards[0]?.credentialRequest?.id).toBe("req_pending_active");
+    expect(view.visibleCards[1]).toMatchObject({
+      key: `work:${failedWork.id}`,
+      category: "approve",
+      urgent: true,
+      isFailedWork: true,
+      sourceLink: { kind: "conversation", conversationId: CONV_MIG, title: "发布流水线" },
+    });
+    expect(view.visibleCards[1]?.actions[1]?.mutation).toMatchObject({
+      kind: "workRetry",
+      workId: failedWork.id,
+      options: [{ id: "reasoningEffort", value: "high" }],
+    });
   });
 });

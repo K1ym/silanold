@@ -19,6 +19,7 @@ import {
 type WaitNowItem = Extract<SilanNowState, { readonly kind: "wait" }>["items"][number];
 type ErrNowItem = Extract<SilanNowState, { readonly kind: "err" }>["items"][number];
 type WorkNowItem = Extract<SilanNowState, { readonly kind: "work" }>["items"][number];
+export type SilanNowStartStatus = "queued_to_start" | "started" | "blocked";
 
 export function SilanNowWaitCard({
   item,
@@ -27,6 +28,7 @@ export function SilanNowWaitCard({
   stackDepth,
   busy,
   failed,
+  startStatus = null,
   primaryReady,
   secondaryReady,
   lookLabel,
@@ -40,6 +42,7 @@ export function SilanNowWaitCard({
   readonly stackDepth: number;
   readonly busy: boolean;
   readonly failed: boolean;
+  readonly startStatus?: SilanNowStartStatus | null;
   readonly primaryReady: boolean;
   readonly secondaryReady: boolean;
   readonly lookLabel: string;
@@ -49,11 +52,22 @@ export function SilanNowWaitCard({
 }) {
   const gt = useGT();
   const jumpAsPrimary = !primaryReady && !secondaryReady && item.jumpTarget !== null;
+  const startStatusText =
+    startStatus === "queued_to_start"
+      ? gt("Approved · Queued to start", { $context: "silan now start receipt" })
+      : startStatus === "started"
+        ? gt("Approved · Started", { $context: "silan now start receipt" })
+        : startStatus === "blocked"
+          ? gt("Approved · Waiting for an available runner", {
+              $context: "silan now start receipt",
+            })
+          : null;
 
   return (
     <section
       aria-label={gt("Now", { $context: "silan now region" })}
       data-silan-now="wait"
+      data-silan-now-start-status={startStatus ?? undefined}
       data-stack-depth={stackDepth > 0 ? String(stackDepth) : undefined}
       className={cn("relative isolate", stackDepth === 1 && "pb-1.5", stackDepth === 2 && "pb-2.5")}
     >
@@ -92,6 +106,10 @@ export function SilanNowWaitCard({
         {failed ? (
           <div role="alert" className="text-xs leading-4">
             {gt("Could not update this task. Try again.")}
+          </div>
+        ) : startStatusText ? (
+          <div role="status" aria-live="polite" className="text-xs leading-4">
+            {startStatusText}
           </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
@@ -258,6 +276,7 @@ export function SilanNowWorkCard({
   itemCount,
   activeIndex,
   stackDepth,
+  startStatus = null,
   lookLabel,
   onSelectIndex,
   onJump,
@@ -266,11 +285,14 @@ export function SilanNowWorkCard({
   readonly itemCount: number;
   readonly activeIndex: number;
   readonly stackDepth: number;
+  readonly startStatus?: SilanNowStartStatus | null;
   readonly lookLabel: string;
   readonly onSelectIndex: (next: number) => void;
   readonly onJump: (target: SilanNowJumpTarget) => void;
 }) {
   const gt = useGT();
+  const effectiveStartStatus: SilanNowStartStatus =
+    startStatus ?? (item.fact.kind === "queued" ? "queued_to_start" : "started");
   const workingHeadline = item.actorName
     ? gt("Waiting on {actor}: {task}", {
         actor: item.actorName,
@@ -286,6 +308,7 @@ export function SilanNowWorkCard({
     <section
       aria-label={gt("Now", { $context: "silan now region" })}
       data-silan-now="work"
+      data-silan-now-start-status={effectiveStartStatus}
       data-stack-depth={stackDepth > 0 ? String(stackDepth) : undefined}
       className={cn("relative isolate", stackDepth === 1 && "pb-1.5", stackDepth === 2 && "pb-2.5")}
     >
@@ -297,7 +320,11 @@ export function SilanNowWorkCard({
           data-silan-now-sub="cobalt"
           className="flex items-center gap-1.5 text-2xs leading-3.75"
         >
-          <span>{gt("Now · In progress", { $context: "silan now work eyebrow" })}</span>
+          <span>
+            {effectiveStartStatus === "queued_to_start"
+              ? gt("Now · Queued to start", { $context: "silan now work queued eyebrow" })
+              : gt("Now · In progress", { $context: "silan now work eyebrow" })}
+          </span>
           {itemCount > 1 ? (
             <button
               type="button"

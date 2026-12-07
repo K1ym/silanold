@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off -- Unit tests pass explicit local calendar Dates to Now resolution and today-bound helpers.
 import {
+  CommandId,
   EnvironmentId,
   IsoDateTime,
   ProviderInstanceId,
@@ -812,5 +813,73 @@ describe("silanNow", () => {
       agendaItems: [snoozedOverdue, futureItem],
     });
     expect(idleState.kind).toBe("idle");
+  });
+
+  it("forwards work.options and approval.selectedOptions on approve/retry and reflects queued_to_start autoStart", () => {
+    const now = new Date("2026-11-24T15:00:00.000Z");
+    const baseApproval = makeWork().approval!;
+    const proposedWithOptions = makeWork({
+      id: SilanWorkId.make("4".repeat(32)),
+      options: [{ id: "reasoningEffort", value: "high" }],
+      approval: {
+        ...baseApproval,
+        selectedInstanceId: ProviderInstanceId.make("codex"),
+        selectedModel: "gpt-5.4",
+        selectedOptions: [{ id: "reasoningEffort", value: "xhigh" }],
+      },
+    });
+
+    const waitState = resolveSilanNowState({ now, threads: [], works: [proposedWithOptions] });
+    expect(waitState.kind).toBe("wait");
+    if (waitState.kind === "wait") {
+      expect(waitState.items[0]?.primaryAction).toMatchObject({
+        kind: "work",
+        action: "approve",
+        instanceId: "codex",
+        model: "gpt-5.4",
+        options: [{ id: "reasoningEffort", value: "xhigh" }],
+      });
+    }
+
+    const failedWithWorkOptions = makeWork({
+      id: SilanWorkId.make("5".repeat(32)),
+      status: "approved",
+      options: [{ id: "reasoningEffort", value: "high" }],
+      delegation: {
+        attempt: 1,
+        threadId: ThreadId.make("th-fail-opts"),
+        sourceRunId: SilanRunId.make("srun-fail-opts"),
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+        status: "failed",
+        requestedAt: "2026-11-24T14:40:00.000Z",
+        finishedAt: "2026-11-24T14:45:00.000Z",
+        events: [],
+      },
+    });
+    const errState = resolveSilanNowState({ now, threads: [], works: [failedWithWorkOptions] });
+    expect(errState.kind).toBe("err");
+    if (errState.kind === "err") {
+      expect(errState.items[0]?.retryAction).toMatchObject({
+        workId: failedWithWorkOptions.id,
+        instanceId: "codex",
+        model: "gpt-5.4",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      });
+    }
+
+    const queuedWork = makeWork({
+      id: SilanWorkId.make("6".repeat(32)),
+      status: "approved",
+      approval: {
+        ...baseApproval,
+        autoStart: { commandId: CommandId.make("cmd-approve-queued"), status: "queued_to_start" },
+      },
+    });
+    const queuedState = resolveSilanNowState({ now, threads: [], works: [queuedWork] });
+    expect(queuedState.kind).toBe("work");
+    if (queuedState.kind === "work") {
+      expect(queuedState.items[0]?.fact).toEqual({ kind: "queued" });
+    }
   });
 });

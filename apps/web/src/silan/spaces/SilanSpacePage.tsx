@@ -12,7 +12,7 @@ import type {
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import type { SilanListNotesInput, SilanNotePage } from "@t3tools/contracts/silan/notes";
-import type { SilanWork } from "@t3tools/contracts/silan/work";
+import type { SilanWork, SilanWorkId } from "@t3tools/contracts/silan/work";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
@@ -39,6 +39,7 @@ import { cn, randomUUID } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { silan } from "../../state/silan";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { vcsEnvironment } from "../../state/vcs";
 import { navigateToSilanCompanion } from "../shell/silanCompanionNavigation";
 import { openSilanNote } from "../shell/silanNavigation";
 import { silanEnvironmentSearch, silanSettingsSearch } from "../shell/silanSearch";
@@ -52,10 +53,13 @@ import {
   SilanSpaceCredentialsTopbarButton,
   useSilanSpaceCredentialsState,
 } from "./credentials/SilanSpaceCredentialsPanel";
+import { SilanSpaceCommandMetrics } from "./SilanSpaceCommandMetrics";
+import { SilanSpaceGitTopology } from "./SilanSpaceGitTopology";
 import { SilanSpaceHeaderAndProgress } from "./SilanSpaceHeader";
 import { SilanSpaceLiveWorksSection } from "./SilanSpaceLiveWorksSection";
 import { SilanCreateSpaceDialog, SilanSpaceMountDialog } from "./SilanSpaceMountDialog";
 import {
+  SilanSpaceMountStrip,
   SpaceCompanionsAndMountsSection,
   SpaceCredentialsSummaryRow,
   SpaceNotesSection,
@@ -64,6 +68,10 @@ import {
   type ResolvedSpaceMount,
 } from "./SilanSpaceSections";
 import { partitionSpaceLiveWorks, resolveSilanSpaceRingState } from "./silanSpaceLiveWorks.logic";
+import {
+  computeSpaceCommandMetrics,
+  type SpaceTopologyMountInput,
+} from "./silanSpaceTopology.logic";
 import { silanSpaceWorksQueryAtom } from "./silanSpaceWorksQuery";
 import {
   patchSpaceRouteSearch,
@@ -115,6 +123,7 @@ export function SilanSpacePage({
     setSpaceMounts,
     createAndAttachLocalMount,
     unmountFromSpace,
+    setDefaultSpaceMount,
     setNoteSpace,
     toggleSpaceBot,
   } = useSilanSpacesState(environmentId);
@@ -195,9 +204,45 @@ export function SilanSpacePage({
   const setEditMetaOpen = (open: boolean) => updateSpaceSearch({ dialog: open ? "edit" : null });
 
   const [selectedMountId, setSelectedMountId] = useState<SilanSpaceMountId | null>(null);
+  const [selectedTopologyFilterKey, setSelectedTopologyFilterKey] = useState<string | null>(null);
+  const [focusedTopologyWorkId, setFocusedTopologyWorkId] = useState<SilanWorkId | null>(null);
   const credentialsPanelId = useId();
   const [credentialsOpen, setCredentialsOpen] = useState(false);
   const spaceCredentials = useSilanSpaceCredentialsState(environmentId, space?.id ?? null, ready);
+
+  const preMountedById = new Map(mountableProjects.map((p) => [p.projectId, p]));
+  const activeSpaceMounts = (space?.mounts ?? []).filter((m) => !m.missing);
+  const primarySpaceMount =
+    activeSpaceMounts.find((m) => m.isDefault) ?? activeSpaceMounts[0] ?? null;
+  const secondarySpaceMount = activeSpaceMounts.find((m) => m.id !== primarySpaceMount?.id) ?? null;
+  const primaryCwd =
+    primarySpaceMount?.workspaceRoot ??
+    (primarySpaceMount ? preMountedById.get(primarySpaceMount.projectId)?.workspaceRoot : null) ??
+    "";
+  const secondaryCwd =
+    secondarySpaceMount?.workspaceRoot ??
+    (secondarySpaceMount
+      ? preMountedById.get(secondarySpaceMount.projectId)?.workspaceRoot
+      : null) ??
+    "";
+
+  const primaryGitStatus = useEnvironmentQuery(
+    ready && environmentId !== null && primaryCwd
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: primaryCwd, includeRemote: false },
+        })
+      : null,
+  );
+  const secondaryGitStatus = useEnvironmentQuery(
+    ready && environmentId !== null && secondaryCwd
+      ? vcsEnvironment.status({
+          environmentId,
+          input: { cwd: secondaryCwd, includeRemote: false },
+        })
+      : null,
+  );
+
   const openCredentialsVault = () => {
     void navigate({
       to: "/settings/secrets",
@@ -291,6 +336,41 @@ export function SilanSpacePage({
     return [...fromQuery, ...fromEnv.filter((work) => !seen.has(work.id))];
   })();
   const liveWorksPartition = partitionSpaceLiveWorks(spaceWorks, shellNow.getTime());
+
+  const runningValidationWorkIds = new Set<SilanWorkId>();
+  for (const entry of silanState.workValidation?.values() ?? []) {
+    if (entry.status === "running") {
+      runningValidationWorkIds.add(entry.workId);
+    }
+  }
+
+  const topologyMounts: ReadonlyArray<SpaceTopologyMountInput> = resolvedMounts.map((item) => {
+    const isPrimary = primarySpaceMount?.id === item.mount.id;
+    const isSecondary = secondarySpaceMount?.id === item.mount.id;
+    const gitData = isPrimary
+      ? primaryGitStatus.data
+      : isSecondary
+        ? secondaryGitStatus.data
+        : null;
+    return {
+      id: item.mount.id,
+      title: item.title,
+      workspaceRoot: item.workspaceRoot,
+      isDefault: item.mount.isDefault,
+      missing: item.mount.missing,
+      isRepo:
+        Boolean(gitData?.isRepo) ||
+        spaceWorks.some((w) => w.delegation?.result?.gitHandoff !== undefined),
+      branchName: gitData?.isRepo ? gitData.refName : "main",
+    };
+  });
+
+  const commandMetrics = computeSpaceCommandMetrics({
+    works: spaceWorks,
+    pendingDecisionCount: spacePendingCredentialRequests.length,
+    runningValidationWorkIds,
+    nowMs: shellNow.getTime(),
+  });
 
   const rosterBots = botRoster?.bots ?? [];
   const botsById = new Map(rosterBots.map((bot) => [bot.id, bot] as const));
@@ -444,6 +524,7 @@ export function SilanSpacePage({
           ...(search.environmentId ? { search: { environmentId: search.environmentId } } : {}),
         })
       }
+      onSetDefaultMount={(mountId) => void setDefaultSpaceMount(space.id, mountId)}
       onUnmount={(projectId) => void unmountFromSpace(space.id, projectId)}
     />
   );
@@ -520,6 +601,14 @@ export function SilanSpacePage({
               }}
             />
 
+            {resolvedMounts.length > 0 ? (
+              <SilanSpaceMountStrip
+                environmentId={environmentId}
+                resolvedMounts={resolvedMounts}
+                onOpenMountDialog={() => setMountDialogOpen(true)}
+              />
+            ) : null}
+
             <nav
               aria-label={gt("Space sections")}
               data-silan-space-tabs=""
@@ -548,12 +637,42 @@ export function SilanSpacePage({
 
             {activeTab === "overview" ? (
               <div className="space-y-7">
+                {workSupported && (spaceWorks.length > 0 || resolvedMounts.length > 0) ? (
+                  <SilanSpaceCommandMetrics metrics={commandMetrics} />
+                ) : null}
+
+                {workSupported ? (
+                  <SilanSpaceGitTopology
+                    environmentId={environmentId}
+                    mounts={topologyMounts}
+                    works={spaceWorks}
+                    runningValidationWorkIds={runningValidationWorkIds}
+                    nowMs={shellNow.getTime()}
+                    selectedFilterKey={selectedTopologyFilterKey}
+                    onSelectFilterKey={(nextKey) => {
+                      setSelectedTopologyFilterKey(nextKey);
+                      setFocusedTopologyWorkId(null);
+                    }}
+                    onReviewWork={(workId) => {
+                      setSelectedTopologyFilterKey(workId);
+                      setFocusedTopologyWorkId(workId);
+                    }}
+                    onWorksChanged={() => spaceWorksQuery.refresh()}
+                  />
+                ) : null}
+
                 {workSupported ? (
                   <SilanSpaceLiveWorksSection
                     environmentId={environmentId}
                     spaceId={space.id}
                     partition={liveWorksPartition}
                     botsById={botsById}
+                    selectedTopologyFilterKey={selectedTopologyFilterKey}
+                    focusedWorkId={focusedTopologyWorkId}
+                    onClearTopologyFilter={() => {
+                      setSelectedTopologyFilterKey(null);
+                      setFocusedTopologyWorkId(null);
+                    }}
                     onOpenTopic={openTopic}
                     onOpenInboxForSpace={openInboxForSpace}
                     onWorksChanged={() => spaceWorksQuery.refresh()}
@@ -596,7 +715,7 @@ export function SilanSpacePage({
                     spaceDedicatedCount={spaceCredentials.partition.spaceActive.length}
                     pendingRequestCount={spacePendingCredentialRequests.length}
                     onOpenCredentials={() => setCredentialsOpen(true)}
-                    onOpenPendingRequests={openInboxForSpace}
+                    onOpenPendingRequests={() => setCredentialsOpen(true)}
                   />
                 ) : null}
               </div>
@@ -721,6 +840,7 @@ export function SilanSpacePage({
             mode="edit"
             open={editMetaOpen}
             onOpenChange={setEditMetaOpen}
+            environmentId={environmentId}
             initialTitle={space.title}
             initialGoal={space.goal}
             initialMountProjectIds={space.mountProjectIds}
@@ -754,6 +874,8 @@ export function SilanSpacePage({
           spaces={spaces.map((item) => ({ id: item.id, title: item.title }))}
           botRoster={botRoster}
           environmentWorks={spaceWorks}
+          pendingRequests={spacePendingCredentialRequests}
+          allCredentials={spaceCredentials.credentials}
           background={background}
           isLoading={spaceCredentials.isLoading}
           isError={spaceCredentials.isError}

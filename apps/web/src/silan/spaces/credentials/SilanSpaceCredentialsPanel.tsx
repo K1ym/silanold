@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import type { SilanGetBotRosterResult } from "@t3tools/contracts/silan/bots";
 import type {
   SilanCreateCredentialInput,
+  SilanCredentialRequestRecord,
   SilanCredentialSummary,
   SilanListCredentialsResult,
 } from "@t3tools/contracts/silan/credentials";
@@ -46,6 +47,8 @@ import {
   type CredentialUsageRef,
 } from "../../settings/silanCredentials.logic";
 import { SilanSpaceCredentialRow } from "./SilanSpaceCredentialRow";
+import { SilanSpacePendingRequestCard } from "./SilanSpacePendingRequestCard";
+import { resolveCredentialRequestDisplayStatus } from "../../chat/credentials/silanChatCredentials.logic";
 import {
   buildSpaceCredentialReaddDraft,
   partitionSpaceCredentials,
@@ -54,6 +57,8 @@ import {
 } from "./silanSpaceCredentials.logic";
 
 const EMPTY_USAGES: ReadonlyArray<CredentialUsageRef> = [];
+const EMPTY_REQUESTS: ReadonlyArray<SilanCredentialRequestRecord> = [];
+const EMPTY_CREDENTIALS: ReadonlyArray<SilanCredentialSummary> = [];
 const emptyConfigAtom = Atom.make<{ readonly silanConversations?: boolean } | null>(null);
 const noPermissionAtom = Atom.make(false);
 const emptyCredentialsResultAtom = Atom.make<
@@ -67,6 +72,7 @@ interface SilanSpaceCredentialsState {
   readonly available: boolean;
   readonly isLoading: boolean;
   readonly isError: boolean;
+  readonly credentials: ReadonlyArray<SilanCredentialSummary>;
   readonly partition: SpaceCredentialsPartition;
   readonly nowMs: number;
   readonly refresh: () => void;
@@ -129,6 +135,7 @@ export function useSilanSpaceCredentialsState(
     available,
     isLoading: available && AsyncResult.isInitial(credentialsResult),
     isError: available && AsyncResult.isFailure(credentialsResult),
+    credentials,
     partition,
     nowMs,
     refresh,
@@ -202,6 +209,8 @@ export function SilanSpaceCredentialsPanel({
   spaces,
   botRoster,
   environmentWorks,
+  pendingRequests = EMPTY_REQUESTS,
+  allCredentials = EMPTY_CREDENTIALS,
   background,
   isLoading,
   isError,
@@ -218,6 +227,8 @@ export function SilanSpaceCredentialsPanel({
   readonly spaces: ReadonlyArray<CredentialSpaceOption>;
   readonly botRoster: SilanGetBotRosterResult | null;
   readonly environmentWorks: ReadonlyArray<SilanWork>;
+  readonly pendingRequests?: ReadonlyArray<SilanCredentialRequestRecord>;
+  readonly allCredentials?: ReadonlyArray<SilanCredentialSummary>;
   readonly background: boolean;
   readonly isLoading: boolean;
   readonly isError: boolean;
@@ -385,6 +396,13 @@ export function SilanSpaceCredentialsPanel({
 
   const { spaceActive, globalActive, inactive, activeTotal, expiringSoonCount, expiredCount } =
     partition;
+  const visiblePendingRequests = pendingRequests.filter(
+    (req) => resolveCredentialRequestDisplayStatus(req, nowMs) === "pending",
+  );
+  const candidateCredentials =
+    allCredentials.length > 0
+      ? allCredentials
+      : [...spaceActive, ...globalActive].map((item) => item.credential);
   const isEmpty = activeTotal === 0 && inactive.length === 0;
   const showIssueStrip = expiringSoonCount > 0 || expiredCount > 0;
 
@@ -446,6 +464,45 @@ export function SilanSpaceCredentialsPanel({
       </div>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pt-2 pb-7">
+        {visiblePendingRequests.length > 0 ? (
+          <section
+            data-silan-space-credentials-pending=""
+            aria-label={gt("Pending credential authorizations")}
+            className="space-y-2.5"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-xs font-medium text-foreground">
+                <T>Pending authorization</T>
+              </h3>
+              <span className="text-2xs text-muted-foreground tabular-nums">
+                {gt("{count} waiting", {
+                  count: visiblePendingRequests.length,
+                  $context: "silan space pending credential count",
+                })}
+              </span>
+            </div>
+            <div className="space-y-2">
+              {visiblePendingRequests.map((request) => {
+                const originBotId =
+                  request.origin?.kind === "botThread" ? request.origin.botId : undefined;
+                const botName = originBotId
+                  ? (actorLookup.botNamesById?.get(originBotId) ?? null)
+                  : null;
+                return (
+                  <SilanSpacePendingRequestCard
+                    key={request.id}
+                    environmentId={environmentId}
+                    request={request}
+                    allCredentials={candidateCredentials}
+                    botName={botName}
+                    onResolved={onRefresh}
+                  />
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
         {isLoading ? (
           <div className="space-y-4 pt-2" aria-busy="true">
             <p className="text-xs text-muted-foreground">

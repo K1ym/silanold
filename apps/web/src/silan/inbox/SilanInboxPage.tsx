@@ -1,19 +1,17 @@
-// @effect-diagnostics globalDate:off -- Inbox relative day/time labels follow the user's device calendar.
 import { useAtomValue } from "@effect/atom-react";
 import {
   resolveSilanSurfaceGate,
   selectPendingSilanCredentialRequests,
 } from "@t3tools/client-runtime/state/silan";
-import { CommandId, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type {
   SilanCredentialRequestRecord,
   SilanCredentialSummary,
 } from "@t3tools/contracts/silan/credentials";
 import type { SilanConversationId } from "@t3tools/contracts/silan/domain";
-import { SilanCommandId } from "@t3tools/contracts/silan/protocol";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { PanelRightIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -26,7 +24,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/toolt
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { isElectron } from "../../env";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { randomUUID } from "../../lib/utils";
 import {
   selectThreadRightPanelState,
   silanInboxPanelRef,
@@ -35,17 +32,13 @@ import {
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { silan } from "../../state/silan";
-import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  extractBotCommandErrorMessage,
-  silanBots,
-  useSilanBotWorkspace,
-} from "../bots/botOperations";
+import { useSilanBotWorkspace } from "../bots/botOperations";
 import { silanMemoryEntriesQueryAtom, silanOwnerWorkQueryAtom } from "../her/silanHerQueries";
 import { openSilanNote } from "../shell/silanNavigation";
 import {
   rememberSilanRouteSelection,
   silanEnvironmentSelectionAtom,
+  useMinuteNow,
 } from "../shell/silanShellState";
 import { SilanEmptyIllustration } from "../silanEmptyIllustration";
 import { useSilanSpaces } from "../spaces/silanSpacesQuery";
@@ -57,10 +50,10 @@ import {
   resolveSilanInboxCardShortcutButtons,
   resolveSilanInboxKeyboardAction,
   stepSilanInboxSelection,
-  type SilanInboxActionMutation,
   type SilanInboxSearch,
   type SilanInboxSourceLink,
 } from "./silanInbox.logic";
+import { useSilanInboxActions } from "./useSilanInboxActions";
 import "./silanInbox.css";
 
 const noCapability = Atom.make(false);
@@ -136,6 +129,7 @@ function SilanInboxConnectedView({
   const navigate = useNavigate();
   const timestampFormat = useEnvironmentSettings(environmentId, (s) => s.timestampFormat);
   const { environments } = useEnvironments();
+  const now = useMinuteNow();
 
   const memorySupported = useAtomValue(silan.memoryCapability(environmentId));
   const notesSupported = useAtomValue(silan.notesCapability(environmentId));
@@ -191,18 +185,7 @@ function SilanInboxConnectedView({
   const botWorkspace = useSilanBotWorkspace(environmentId);
   const { spaces, spacesById } = useSilanSpaces(environmentId);
 
-  const decideBotRequest = useAtomCommand(silanBots.decideBotRequest, { reportFailure: false });
-  const mutateBot = useAtomCommand(silanBots.mutateBot, { reportFailure: false });
-  const approveWork = useAtomCommand(silan.approveWork, { reportFailure: false });
-  const revokeWork = useAtomCommand(silan.revokeWork, { reportFailure: false });
-  const acceptWork = useAtomCommand(silan.acceptWork, { reportFailure: false });
-  const rejectWork = useAtomCommand(silan.rejectWork, { reportFailure: false });
-
-  const [busyCardKey, setBusyCardKey] = useState<string | null>(null);
-  const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [activePanelProjectId, setActivePanelProjectId] = useState<ProjectId | null>(null);
-  const [now] = useState(() => new Date());
   const mainRef = useRef<HTMLElement | null>(null);
   const cardElementsRef = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -239,7 +222,7 @@ function SilanInboxConnectedView({
       }
       for (const space of spaces) {
         const mount = space.mounts.find((m) => m.projectId === projectId);
-        if (mount && mount.workspaceRoot) {
+        if (mount?.workspaceRoot) {
           return {
             id: mount.projectId,
             title: mount.label ?? mount.repoTitle ?? mount.projectId,
@@ -258,7 +241,7 @@ function SilanInboxConnectedView({
     }
     for (const space of spaces) {
       const firstMount = space.mounts.find((m) => Boolean(m.workspaceRoot));
-      if (firstMount && firstMount.workspaceRoot) {
+      if (firstMount?.workspaceRoot) {
         return {
           id: firstMount.projectId,
           title: firstMount.label ?? firstMount.repoTitle ?? firstMount.projectId,
@@ -289,21 +272,6 @@ function SilanInboxConnectedView({
     spaceFilter,
   });
 
-  const remoteEnvironments = environments
-    .filter((env) => env.environmentId !== environmentId)
-    .map((env) => ({ environmentId: env.environmentId, label: env.label }));
-
-  const setSpaceFilter = (nextSpace: string) => {
-    void navigate({
-      to: "/inbox",
-      replace: true,
-      search: {
-        ...(explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId }),
-        ...(nextSpace && nextSpace !== "all" ? { space: nextSpace } : {}),
-      },
-    });
-  };
-
   const openConversation = (conversationId: SilanConversationId) => {
     rememberSilanRouteSelection({
       explicitEnvironmentId,
@@ -319,132 +287,57 @@ function SilanInboxConnectedView({
     });
   };
 
-  const executeMutation = async (cardKey: string, mutation: SilanInboxActionMutation) => {
-    if (busyCardKey !== null) return;
+  const {
+    displayedCards,
+    busyCardKey,
+    selectedCardKey,
+    setSelectedCardKey,
+    focusCardByKey,
+    previewOpenByKey,
+    toggleCardPreview,
+    returnNotesByKey,
+    setReturnNoteForCard,
+    snoozedCardKeys,
+    clearSnoozedCards,
+    handleSnoozeCard,
+    undoState,
+    handleUndoLastAction,
+    actionError,
+    executeMutation,
+  } = useSilanInboxActions({
+    environmentId,
+    explicitEnvironmentId,
+    visibleCards: view.visibleCards,
+    cardElementsRef,
+    onNavigate: (args) => void navigate(args as never),
+    onOpenConversation: openConversation,
+    onRefreshWorks: () => ownerWorksQuery.refresh(),
+  });
 
-    if (mutation.kind === "openProposalEditor") {
-      void navigate({
-        to: "/bots",
-        search: {
-          ...(explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId }),
-          proposalBotId: mutation.botId,
-        },
-      });
-      return;
-    }
+  const remoteEnvironments = environments
+    .filter((env) => env.environmentId !== environmentId)
+    .map((env) => ({ environmentId: env.environmentId, label: env.label }));
 
-    if (mutation.kind === "openConversation") {
-      openConversation(mutation.conversationId);
-      return;
-    }
-
-    if (mutation.kind === "openGroup") {
-      void navigate({
-        to: "/groups/$groupId",
-        params: { groupId: mutation.groupId },
-        search: explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
-      });
-      return;
-    }
-
-    if (mutation.kind === "openBot") {
-      void navigate({
-        to: "/bots/$botId",
-        params: { botId: mutation.botId },
-        search: explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
-      });
-      return;
-    }
-
-    if (mutation.kind === "openSpace") {
-      void navigate({
-        to: "/spaces/$spaceId",
-        params: { spaceId: mutation.spaceId },
-        search: explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
-      });
-      return;
-    }
-
-    setBusyCardKey(cardKey);
-    setActionError(null);
-
-    if (mutation.kind === "botDecision") {
-      const res = await decideBotRequest({
-        environmentId,
-        input: {
-          commandId: SilanCommandId.make(randomUUID()),
-          decisionId: mutation.decisionId,
-          decision: mutation.decision,
-          ...(mutation.reason ? { reason: mutation.reason } : {}),
-        },
-      });
-      setBusyCardKey(null);
-      const err = extractBotCommandErrorMessage(res, gt);
-      if (err !== null) setActionError(err);
-      return;
-    }
-
-    if (mutation.kind === "botProposal") {
-      const res = await mutateBot({
-        environmentId,
-        input: {
-          commandId: SilanCommandId.make(randomUUID()),
-          change: mutation.accept
-            ? {
-                action: "acceptProposal",
-                botId: mutation.botId,
-                expectedRevision: mutation.expectedRevision,
-              }
-            : {
-                action: "rejectProposal",
-                botId: mutation.botId,
-                expectedRevision: mutation.expectedRevision,
-              },
-        },
-      });
-      setBusyCardKey(null);
-      const err = extractBotCommandErrorMessage(res, gt);
-      if (err !== null) setActionError(err);
-      return;
-    }
-
-    const commandId = CommandId.make(randomUUID());
-    const baseInput = {
-      conversationId: mutation.conversationId,
-      workId: mutation.workId,
-      expectedRevision: mutation.expectedRevision,
-      commandId,
-    };
-    const res =
-      mutation.action === "approve"
-        ? await approveWork({ environmentId, input: baseInput })
-        : mutation.action === "revoke"
-          ? await revokeWork({ environmentId, input: baseInput })
-          : mutation.action === "accept"
-            ? await acceptWork({
-                environmentId,
-                input: { ...baseInput, attempt: mutation.attempt ?? 1 },
-              })
-            : await rejectWork({
-                environmentId,
-                input: { ...baseInput, attempt: mutation.attempt ?? 1 },
-              });
-    setBusyCardKey(null);
-    ownerWorksQuery.refresh();
-    if (!AsyncResult.isSuccess(res)) {
-      setActionError(gt("Could not update this item. Refresh and try again."));
-    }
+  const setSpaceFilter = (nextSpace: string) => {
+    void navigate({
+      to: "/inbox",
+      replace: true,
+      search: {
+        ...(explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId }),
+        ...(nextSpace && nextSpace !== "all" ? { space: nextSpace } : {}),
+      },
+    });
   };
 
   const selectedCard =
     selectedCardKey === null
       ? null
-      : (view.visibleCards.find((card) => card.key === selectedCardKey) ?? null);
+      : (displayedCards.find((card) => card.key === selectedCardKey) ?? null);
   const selectedShortcuts = selectedCard
     ? resolveSilanInboxCardShortcutButtons(selectedCard)
     : { primary: null, reject: null };
 
-  const hasVisibleCards = view.visibleCards.length > 0;
+  const listenKeyboard = displayedCards.length > 0 || undoState !== null;
   const handleInboxKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (rightPanelState.isOpen && event.key === "Escape") return;
     const targetNode = event.target instanceof Node ? event.target : null;
@@ -494,26 +387,26 @@ function SilanInboxConnectedView({
         selectedShortcuts.primary !== null &&
         !selectedCard?.work?.delegation?.result?.gitHandoff,
       canReject: busyCardKey === null && selectedShortcuts.reject !== null,
-      cardCount: view.visibleCards.length,
+      canUndo: undoState !== null,
+      cardCount: displayedCards.length,
     });
     if (action === null) return;
 
+    if (action === "undo") {
+      event.preventDefault();
+      void handleUndoLastAction();
+      return;
+    }
     if (action === "selectNext" || action === "selectPrev") {
       event.preventDefault();
       const nextKey = stepSilanInboxSelection(
-        view.visibleCards.map((card) => card.key),
+        displayedCards.map((card) => card.key),
         selectedCard?.key ?? null,
         action === "selectNext" ? "next" : "prev",
       );
-      setSelectedCardKey(nextKey);
-      if (nextKey !== null) {
-        const element = cardElementsRef.current.get(nextKey);
-        element?.focus({ preventScroll: true });
-        element?.scrollIntoView({ block: "nearest" });
-      }
+      focusCardByKey(nextKey);
       return;
     }
-
     if (action === "clearSelection") {
       event.preventDefault();
       const previousKey = selectedCard?.key ?? null;
@@ -524,27 +417,45 @@ function SilanInboxConnectedView({
       }
       return;
     }
-
-    if (action === "primary" && selectedCard && selectedShortcuts.primary) {
+    if (action === "togglePreview" && selectedCard) {
       event.preventDefault();
-      void executeMutation(selectedCard.key, selectedShortcuts.primary.mutation);
+      toggleCardPreview(selectedCard.key);
       return;
     }
-
+    if (action === "snooze" && selectedCard) {
+      event.preventDefault();
+      handleSnoozeCard(selectedCard.key, selectedCard.title);
+      return;
+    }
+    if (action === "primary" && selectedCard && selectedShortcuts.primary) {
+      event.preventDefault();
+      void executeMutation(
+        selectedCard.key,
+        selectedShortcuts.primary.mutation,
+        returnNotesByKey[selectedCard.key],
+      );
+      return;
+    }
     if (action === "reject" && selectedCard && selectedShortcuts.reject) {
       event.preventDefault();
-      void executeMutation(selectedCard.key, selectedShortcuts.reject.mutation);
+      void executeMutation(
+        selectedCard.key,
+        selectedShortcuts.reject.mutation,
+        returnNotesByKey[selectedCard.key],
+      );
     }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Attaches a window keydown listener for J/K/arrow selection, Esc clear, and Enter/D/Backspace decisions while cards are visible.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Attaches window keydown listener for J/K/Space/1/2/H/Cmd+Z single-key inbox triage
   useEffect(() => {
-    if (!hasVisibleCards) return;
+    if (!listenKeyboard) return;
     window.addEventListener("keydown", handleInboxKeyDown);
     return () => window.removeEventListener("keydown", handleInboxKeyDown);
-  }, [hasVisibleCards]);
+  }, [listenKeyboard]);
 
   const handleOpenSourceLink = (sourceLink: SilanInboxSourceLink) => {
+    const envSearch =
+      explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId };
     switch (sourceLink.kind) {
       case "conversation":
         openConversation(sourceLink.conversationId);
@@ -560,24 +471,21 @@ function SilanInboxConnectedView({
         void navigate({
           to: "/groups/$groupId",
           params: { groupId: sourceLink.groupId },
-          search:
-            explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
+          search: envSearch,
         });
         return;
       case "bot":
         void navigate({
           to: "/bots/$botId",
           params: { botId: sourceLink.botId },
-          search:
-            explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
+          search: envSearch,
         });
         return;
       case "space":
         void navigate({
           to: "/spaces/$spaceId",
           params: { spaceId: sourceLink.spaceId },
-          search:
-            explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
+          search: envSearch,
         });
         return;
       case "workDiff":
@@ -596,32 +504,7 @@ function SilanInboxConnectedView({
     }
   };
 
-  const mastheadSentence = (() => {
-    if (view.activeSpaceTitle) {
-      return gt(
-        "Filtered to this space: decisions made here sync immediately with Now in the sidebar.",
-      );
-    }
-    if (view.topUrgentCard) {
-      const actorLabel =
-        view.topUrgentCard.actor.kind === "bot" ? view.topUrgentCard.actor.name : "Silan";
-      if (view.topUrgentCard.space) {
-        return gt(
-          "Most urgent: approval in “{space}”, where {actor} is paused waiting on your decision; remaining proposals, questions, and reviews can be handled by space.",
-          { space: view.topUrgentCard.space.title, actor: actorLabel },
-        );
-      }
-      return gt(
-        "Most urgent: {actor} is paused on an approval waiting for your decision; remaining proposals, questions, and reviews follow below.",
-        { actor: actorLabel },
-      );
-    }
-    return gt(
-      "Proposals, questions, and finished work across your spaces, ordered for review in one place.",
-    );
-  })();
-
-  const workDiffSource = view.visibleCards.find(
+  const workDiffSource = displayedCards.find(
     (card) => card.sourceLink?.kind === "workDiff",
   )?.sourceLink;
 
@@ -631,7 +514,7 @@ function SilanInboxConnectedView({
         ref={mainRef}
         role="main"
         aria-label={gt("Pending", { $context: "silan inbox page main label" })}
-        className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+        className="relative h-dvh min-h-0 overflow-hidden overscroll-y-none"
       >
         <WorkspacePageHeader
           electron={isElectron}
@@ -643,7 +526,7 @@ function SilanInboxConnectedView({
         </WorkspacePageHeader>
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="flex min-h-full flex-col px-5 py-6 sm:px-9 sm:pt-7 sm:pb-6">
+          <div className="flex min-h-full flex-col px-5 py-6 sm:px-9 sm:pt-7 sm:pb-8">
             <div data-silan-inb-lane="" className="min-h-full flex-1">
               {rightPanelState.isOpen ? (
                 <div className="flex justify-end">
@@ -696,89 +579,76 @@ function SilanInboxConnectedView({
                 />
               ) : (
                 <>
-                  <header className="flex flex-wrap items-end justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <h1 data-silan-inb-h1="">
-                        {view.activeSpaceTitle
-                          ? gt("{space} · {count} pending", {
-                              space: view.activeSpaceTitle,
-                              count: view.stats.totalCount,
-                            })
-                          : gt("{count, plural, one {# pending item} other {# pending items}}", {
-                              count: view.stats.totalCount,
-                            })}
-                      </h1>
-                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                        {mastheadSentence}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-end gap-4.5">
-                      <div className="text-right">
-                        <b
-                          data-silan-inb-stat-num={
-                            view.stats.urgentApprovalCount > 0 ? "urgent" : ""
-                          }
-                        >
-                          {view.stats.urgentApprovalCount}
-                        </b>
-                        <span className="text-2xs text-muted-foreground">
-                          {gt("Urgent approvals")}
-                        </span>
-                      </div>
-                      <div className="text-right">
-                        <b data-silan-inb-stat-num="">{view.stats.proposalAndAskCount}</b>
-                        <span className="text-2xs text-muted-foreground">
-                          {gt("Proposals / Questions")}
-                        </span>
-                      </div>
-                      <div className="text-right">
-                        <b data-silan-inb-stat-num="">{view.stats.acceptanceCount}</b>
-                        <span className="text-2xs text-muted-foreground">{gt("To accept")}</span>
-                      </div>
+                  <header className="flex flex-wrap items-baseline justify-between gap-3 border-b border-border/65 pb-4">
+                    <h1 data-silan-inb-h1="">
+                      {view.activeSpaceTitle
+                        ? gt("{space} · {count} pending", {
+                            space: view.activeSpaceTitle,
+                            count: displayedCards.length,
+                          })
+                        : gt("{count, plural, one {# pending item} other {# pending items}}", {
+                            count: displayedCards.length,
+                          })}
+                    </h1>
+                    <div
+                      data-silan-inbox-kbd-legend=""
+                      className="hidden text-xs whitespace-nowrap text-muted-foreground min-[600px]:block"
+                    >
+                      <T context="silan inbox keybinding legend">
+                        J/K move · Space preview · 1 approve · 2 return · H later
+                      </T>
                     </div>
                   </header>
 
-                  <div
-                    role="tablist"
-                    aria-label={gt("Filter by space")}
-                    className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3"
-                  >
-                    {view.spaceChips.map((chip) => {
-                      const active =
-                        (chip.kind === "all" && spaceFilter.kind === "all") ||
-                        (chip.kind === "other" && spaceFilter.kind === "other") ||
-                        (chip.kind === "space" &&
-                          spaceFilter.kind === "space" &&
-                          spaceFilter.spaceId === chip.spaceId);
-                      const label =
-                        chip.kind === "all"
-                          ? gt("All", { $context: "silan inbox space filter" })
-                          : chip.kind === "other"
-                            ? gt("Other", { $context: "silan inbox space filter" })
-                            : (chip.title ?? "");
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div
+                      role="tablist"
+                      aria-label={gt("Filter by space")}
+                      data-silan-inb-spf-track=""
+                    >
+                      {view.spaceChips.map((chip) => {
+                        const active =
+                          (chip.kind === "all" && spaceFilter.kind === "all") ||
+                          (chip.kind === "other" && spaceFilter.kind === "other") ||
+                          (chip.kind === "space" &&
+                            spaceFilter.kind === "space" &&
+                            spaceFilter.spaceId === chip.spaceId);
+                        const label =
+                          chip.kind === "all"
+                            ? gt("All", { $context: "silan inbox space filter" })
+                            : chip.kind === "other"
+                              ? gt("Other", { $context: "silan inbox space filter" })
+                              : (chip.title ?? "");
 
-                      return (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          data-silan-inb-spf-chip=""
-                          data-active={active ? "" : undefined}
-                          className="focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset outline-none"
-                          onClick={() => setSpaceFilter(chip.filterValue)}
-                        >
-                          <span className="max-w-44 truncate">{label}</span>
-                          <span data-silan-mono="" className="text-2xs opacity-80">
-                            {chip.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    <span className="ms-auto text-xs text-muted-foreground">
-                      {gt("Sorted by urgency")}
-                    </span>
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            data-silan-inb-spf-chip=""
+                            data-active={active ? "" : undefined}
+                            className="focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset outline-none"
+                            onClick={() => setSpaceFilter(chip.filterValue)}
+                          >
+                            <span className="max-w-44 truncate">{label}</span>
+                            <span data-silan-mono="" className="text-2xs opacity-75 tabular-nums">
+                              {chip.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {snoozedCardKeys.size > 0 ? (
+                      <button
+                        type="button"
+                        data-silan-inb-txt-btn="muted"
+                        onClick={clearSnoozedCards}
+                      >
+                        {gt("Show {count} deferred", { count: snoozedCardKeys.size })}
+                      </button>
+                    ) : null}
                   </div>
 
                   {actionError ? (
@@ -787,27 +657,38 @@ function SilanInboxConnectedView({
                     </p>
                   ) : null}
 
-                  {view.visibleCards.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
-                      <p>{gt("No items waiting in this space.")}</p>
+                  {displayedCards.length === 0 ? (
+                    <div className="py-11 text-center text-sm text-muted-foreground">
+                      <p>
+                        {snoozedCardKeys.size > 0
+                          ? gt("Remaining items are deferred for later.")
+                          : gt("No items waiting in this space.")}
+                      </p>
                       <button
                         type="button"
                         data-silan-inb-txt-btn=""
                         className="mt-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset outline-none"
-                        onClick={() => setSpaceFilter("all")}
+                        onClick={() => {
+                          if (snoozedCardKeys.size > 0) clearSnoozedCards();
+                          else setSpaceFilter("all");
+                        }}
                       >
-                        {gt("Show all spaces")}
+                        {snoozedCardKeys.size > 0
+                          ? gt("Restore deferred items")
+                          : gt("Show all spaces")}
                       </button>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-2.75" data-testid="silan-inbox-list">
-                      {view.visibleCards.map((card) => (
+                    <div className="flex flex-col" data-testid="silan-inbox-list">
+                      {displayedCards.map((card) => (
                         <SilanInboxCardItem
                           key={card.key}
                           environmentId={environmentId}
                           card={card}
                           busy={busyCardKey === card.key}
                           isSelected={selectedCard?.key === card.key}
+                          isPreviewOpen={previewOpenByKey[card.key]}
+                          returnNote={returnNotesByKey[card.key] ?? ""}
                           nowMs={now.getTime()}
                           timestampFormat={timestampFormat}
                           credentials={credentials}
@@ -817,9 +698,12 @@ function SilanInboxConnectedView({
                             else cardElementsRef.current.delete(card.key);
                           }}
                           onSelect={() => setSelectedCardKey(card.key)}
+                          onTogglePreview={() => toggleCardPreview(card.key)}
+                          onChangeReturnNote={(next) => setReturnNoteForCard(card.key, next)}
                           onOpenSourceLink={handleOpenSourceLink}
-                          onExecuteMutation={(cardKey, mutation) =>
-                            void executeMutation(cardKey, mutation)
+                          onOpenTopicById={openConversation}
+                          onExecuteMutation={(cardKey, mutation, note) =>
+                            void executeMutation(cardKey, mutation, note)
                           }
                           onWorkUpdated={() => ownerWorksQuery.refresh()}
                         />
@@ -857,6 +741,20 @@ function SilanInboxConnectedView({
             </div>
           </div>
         </ScrollArea>
+
+        {undoState ? (
+          <div role="status" aria-live="polite" data-silan-inbox-undo-capsule="">
+            <span>{undoState.message}</span>
+            <button
+              type="button"
+              data-silan-inbox-undo-btn=""
+              onClick={() => void handleUndoLastAction()}
+              className="cursor-pointer border-0 bg-transparent px-1 py-0.5 text-xs font-medium text-inherit underline underline-offset-3"
+            >
+              {gt("Undo (⌘Z · {seconds}s)", { seconds: undoState.remainingSec })}
+            </button>
+          </div>
+        ) : null}
       </SidebarInset>
 
       <SilanRightPanelHost

@@ -1,4 +1,10 @@
-import { EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ProjectId,
+  type ProviderInstanceId,
+  type ProviderOptionSelections,
+  type ThreadId,
+} from "@t3tools/contracts";
 import type {
   SilanBotAccessLevel,
   SilanBotDecisionId,
@@ -120,6 +126,18 @@ export type SilanInboxActionMutation =
       readonly workId: SilanWorkId;
       readonly expectedRevision: SilanRevision;
       readonly attempt?: number | undefined;
+      readonly instanceId?: ProviderInstanceId | undefined;
+      readonly model?: string | undefined;
+      readonly options?: ProviderOptionSelections | undefined;
+    }
+  | {
+      readonly kind: "workRetry";
+      readonly conversationId: SilanConversationId;
+      readonly workId: SilanWorkId;
+      readonly expectedRevision: SilanRevision;
+      readonly instanceId: ProviderInstanceId;
+      readonly model: string;
+      readonly options?: ProviderOptionSelections | undefined;
     }
   | {
       readonly kind: "openConversation";
@@ -156,10 +174,18 @@ export interface SilanInboxCardButton {
     | "openSpace"
     | "acceptChanges"
     | "returnForChanges"
-    | "acceptKeep";
+    | "acceptKeep"
+    | "retryWork";
   readonly customLabel?: string | undefined;
   readonly shortcutHint?: "enter" | "reject" | undefined;
   readonly mutation: SilanInboxActionMutation;
+}
+
+export type SilanInboxVerifyDotState = "pass" | "warn" | "fail" | "neutral";
+
+export interface SilanInboxDiffStats {
+  readonly insertions: number;
+  readonly deletions: number;
 }
 
 export interface SilanInboxSpaceBadge {
@@ -209,6 +235,18 @@ export interface SilanInboxCard {
     | undefined;
   readonly credentialRequest?: SilanCredentialRequestRecord | undefined;
   readonly work?: SilanWork | undefined;
+  readonly diffStats?: SilanInboxDiffStats | undefined;
+  readonly verificationDots?:
+    | readonly [
+        SilanInboxVerifyDotState,
+        SilanInboxVerifyDotState,
+        SilanInboxVerifyDotState,
+        SilanInboxVerifyDotState,
+      ]
+    | undefined;
+  readonly verificationSummary?: string | undefined;
+  readonly topicConversationId?: SilanConversationId | undefined;
+  readonly isFailedWork?: boolean | undefined;
   readonly fileChips: ReadonlyArray<string>;
   readonly sourceLink: SilanInboxSourceLink | null;
   readonly actions: ReadonlyArray<SilanInboxCardButton>;
