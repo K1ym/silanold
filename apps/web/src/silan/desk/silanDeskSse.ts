@@ -149,13 +149,33 @@ export function decodeDeskSseFrame(frame: SilanDeskSseFrame): SilanDeskSseEvent 
           ? parsed["turnId"]
           : nestedTurn?.id;
       if (!turnId) return null;
+      const flatTurn: SilanStreamTurnItem | undefined =
+        nestedTurn ??
+        (typeof parsed["userText"] === "string" ||
+        isPlainObject(parsed["userBookmark"]) ||
+        Array.isArray(parsed["userFiles"])
+          ? {
+              id: turnId,
+              ...(typeof parsed["userText"] === "string" ? { userText: parsed["userText"] } : {}),
+              ...(isPlainObject(parsed["userBookmark"])
+                ? {
+                    userBookmark: parsed[
+                      "userBookmark"
+                    ] as unknown as SilanStreamTurnItem["userBookmark"],
+                  }
+                : {}),
+              ...(Array.isArray(parsed["userFiles"])
+                ? { userFiles: parsed["userFiles"] as readonly string[] }
+                : {}),
+            }
+          : undefined);
       return {
         type: "turn-start",
         turnId,
         ...(typeof parsed["streamingStatus"] === "string"
           ? { streamingStatus: parsed["streamingStatus"] }
           : {}),
-        ...(nestedTurn ? { turn: nestedTurn } : {}),
+        ...(flatTurn ? { turn: flatTurn } : {}),
       };
     }
     case "openui-line":

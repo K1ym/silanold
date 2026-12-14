@@ -127,6 +127,12 @@ function normalizeOfflineSummary(raw: unknown): string | null {
     if (typeof raw["summary"] === "string" && raw["summary"].trim().length > 0) {
       return raw["summary"].trim();
     }
+    const returnLines = [
+      raw["owedLine"],
+      raw["newConditionLine"],
+      raw["waitingDecisionLine"],
+    ].filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+    if (returnLines.length > 0) return returnLines.join(" · ");
   }
   return null;
 }
