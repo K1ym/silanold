@@ -127,6 +127,12 @@ export interface SilanDeskShellProps {
   readonly onSubmitStreamMessage?: ((text: string, model: string) => void) | undefined;
   readonly onRevisionChange?: ((revision: SilanReversibleRevision) => void) | undefined;
   readonly onHalfStepChange?: ((note: SilanHalfStepMarginNote) => void) | undefined;
+  readonly onDeleteMemory?: ((memoryId: string) => void) | undefined;
+  readonly onSubmitMemorySentence?: ((sentence: string) => void) | undefined;
+  readonly onSelectTopic?: ((topic: SilanTopicItem) => void) | undefined;
+  readonly onSlipAction?:
+    | ((slipId: string, action: "send" | "undo" | "tone", tone?: SilanToneMode) => void)
+    | undefined;
 }
 
 export function SilanDeskShell({
@@ -148,6 +154,10 @@ export function SilanDeskShell({
   onSubmitStreamMessage,
   onRevisionChange,
   onHalfStepChange,
+  onDeleteMemory,
+  onSubmitMemorySentence,
+  onSelectTopic,
+  onSlipAction,
 }: SilanDeskShellProps): ReactElement {
   const [page, setPage] = useState<SilanDeskPage>(defaultPage);
   const [canvasOpen, setCanvasOpen] = useState(defaultCanvasOpen);
@@ -301,6 +311,7 @@ export function SilanDeskShell({
                     setActiveTopicTitle(topic.title);
                     setCanvasOpen(Boolean(topic.opensCanvas));
                     setDrawerOpen(false);
+                    onSelectTopic?.(topic);
                   }}
                 >
                   <span className="t">{topic.title}</span>
@@ -336,6 +347,7 @@ export function SilanDeskShell({
               if (controlledMemories === undefined) {
                 setInternalMemories((prev) => prev.filter((item) => item.id !== memoryId));
               }
+              onDeleteMemory?.(memoryId);
             }}
             onSubmitMemorySentence={(sentence) => {
               if (controlledMemories === undefined) {
@@ -343,6 +355,7 @@ export function SilanDeskShell({
                 nextMemSeqRef.current += 1;
                 setInternalMemories((prev) => [{ id, text: sentence, from: "刚刚" }, ...prev]);
               }
+              onSubmitMemorySentence?.(sentence);
             }}
           />
         ) : (
@@ -365,9 +378,11 @@ export function SilanDeskShell({
             onToggleCanvas={handleToggleCanvas}
             onToneChange={(slipId, nextTone) => {
               setToneOverrides((prev) => ({ ...prev, [slipId]: nextTone }));
+              onSlipAction?.(slipId, "tone", nextTone);
             }}
             onSendSlip={(slipId) => {
               setSentSlipIds((prev) => new Set([...prev, slipId]));
+              onSlipAction?.(slipId, "send");
             }}
             onUndoSendSlip={(slipId) => {
               setSentSlipIds((prev) => {
@@ -375,6 +390,7 @@ export function SilanDeskShell({
                 copy.delete(slipId);
                 return copy;
               });
+              onSlipAction?.(slipId, "undo");
             }}
             onToggleAudit={(groupId) => {
               setOpenAuditIds((prev) => {
