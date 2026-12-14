@@ -1,0 +1,370 @@
+.silan-desk .canvas-pane {
+  width: 47%;
+  flex-shrink: 0;
+  margin: 10px 10px 10px 0;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.silan-desk .c-top {
+  height: 46px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--hair);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.silan-desk .c-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.silan-desk .c-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px 22px;
+  font-size: 14px;
+  line-height: 1.84;
+}
+
+.silan-desk .c-h {
+  margin: 0 0 14px;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.silan-desk .c-p {
+  margin: 0 0 14px;
+  color: var(--fg);
+}
+
+.silan-desk .her-del {
+  color: var(--faint);
+  text-decoration: line-through;
+  margin-right: 2px;
+}
+
+.silan-desk .her-ins {
+  background: var(--ochre-soft);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--ochre) 65%, transparent);
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+.silan-desk .c-margin-box {
+  margin: -2px 0 15px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--inset);
+  border-left: 2px solid var(--ochre);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.silan-desk .c-src-excerpt {
+  margin-top: 6px;
+  color: var(--fg);
+}
+
+.silan-desk .c-halfstep-box {
+  margin: 0 0 15px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--inset);
+  border-left: 2px solid var(--ochre);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.silan-desk .c-halfstep-box[data-archived="true"] {
+  padding: 6px 11px;
+  opacity: 0.76;
+}
+
+.silan-desk .c-halfstep-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.silan-desk .c-continue-editor {
+  width: 100%;
+  min-height: 58px;
+  margin-top: 4px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--hair);
+  background: var(--inset);
+  font-size: 13.5px;
+  line-height: 1.7;
+  resize: vertical;
+  outline: none;
+}
+
+.silan-desk .c-continue-editor:focus {
+  border-color: var(--border-strong);
+}
+
+.silan-desk .mem-card {
+  border-radius: 15px;
+  border: 1px solid var(--hair);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  padding: 4px 18px;
+}
+
+.silan-desk .mem-row {
+  min-height: 46px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hair);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.silan-desk .mem-row:last-child {
+  border-bottom: 0;
+}
+
+.silan-desk .mem-from {
+  font-size: 12px;
+  color: var(--faint);
+  margin-left: 10px;
+}
+
+.silan-desk .mem-del {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.silan-desk .mem-row:hover .mem-del,
+.silan-desk .mem-row:focus-within .mem-del {
+  opacity: 1;
+}
+
+.silan-desk .dock {
+  padding: 6px 32px 18px;
+  flex-shrink: 0;
+}
+
+.silan-desk[data-split="true"] .dock {
+  padding: 6px 20px 16px;
+}
+
+.silan-desk .composer {
+  max-width: 546px;
+  margin: 0 auto;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--comp-shadow);
+  padding: 11px 11px 9px 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition:
+    border-color 140ms var(--ease),
+    box-shadow 140ms var(--ease);
+}
+
+.silan-desk .composer:focus-within {
+  border-color: var(--border-strong);
+}
+
+.silan-desk .composer input {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.silan-desk .composer input::placeholder {
+  color: var(--faint);
+}
+
+.silan-desk .cbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.silan-desk .c-model {
+  border: 0;
+  background: transparent;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.silan-desk .c-model:hover {
+  background: var(--inset);
+  color: var(--fg);
+}
+
+.silan-desk .c-send {
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--pill);
+  color: var(--faint);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background-color 120ms,
+    color 120ms,
+    transform 120ms var(--ease);
+}
+
+.silan-desk .c-send[data-on="true"] {
+  background: var(--ink);
+  color: var(--ink-fg);
+}
+
+.silan-desk .c-send:active {
+  transform: scale(0.95);
+}
+
+@media (max-width: 920px) {
+  .silan-desk[data-split="true"] .u-row {
+    max-width: 92%;
+  }
+  .silan-desk[data-split="true"] .pulse-grid {
+    grid-template-columns: 1fr;
+  }
+  .silan-desk[data-split="true"] .pulse-cell {
+    border-right: 0;
+    border-bottom: 1px solid var(--hair);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .silan-desk[data-split="true"] .pulse-cell:last-child {
+    border-bottom: 0;
+  }
+  .silan-desk[data-split="true"] .slip-foot {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 620px) {
+  .silan-desk .rail {
+    display: none;
+  }
+  .silan-desk .drawer {
+    left: 0;
+  }
+  .silan-desk .drawer-mask {
+    inset: 0;
+  }
+  .silan-desk .topbar {
+    padding: 0 16px;
+  }
+  .silan-desk .stream-body {
+    padding: 6px 16px 18px;
+  }
+  .silan-desk .dock {
+    padding: 4px 14px 14px;
+  }
+  .silan-desk .pulse-grid {
+    grid-template-columns: 1fr;
+  }
+  .silan-desk .pulse-cell {
+    border-right: 0;
+    border-bottom: 1px solid var(--hair);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .silan-desk .pulse-cell:last-child {
+    border-bottom: 0;
+  }
+  .silan-desk .canvas-pane {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    border-radius: 0;
+    z-index: 18;
+  }
+  .silan-desk .mem-del {
+    opacity: 1;
+  }
+}
+
+.silan-desk[data-narrow="true"] .rail {
+  display: none;
+}
+
+.silan-desk[data-narrow="true"] .drawer {
+  left: 0;
+}
+
+.silan-desk[data-narrow="true"] .drawer-mask {
+  inset: 0;
+}
+
+.silan-desk[data-narrow="true"] .topbar {
+  padding: 0 16px;
+}
+
+.silan-desk[data-narrow="true"] .stream-body {
+  padding: 6px 16px 18px;
+}
+
+.silan-desk[data-narrow="true"] .dock {
+  padding: 4px 14px 14px;
+}
+
+.silan-desk[data-narrow="true"] .pulse-grid {
+  grid-template-columns: 1fr;
+}
+
+.silan-desk[data-narrow="true"] .pulse-cell {
+  border-right: 0;
+  border-bottom: 1px solid var(--hair);
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.silan-desk[data-narrow="true"] .pulse-cell:last-child {
+  border-bottom: 0;
+}
+
+.silan-desk[data-narrow="true"] .canvas-pane {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+  z-index: 18;
+}
+
+.silan-desk[data-narrow="true"] .mem-del {
+  opacity: 1;
+}
