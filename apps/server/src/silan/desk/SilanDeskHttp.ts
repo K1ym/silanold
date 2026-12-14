@@ -25,6 +25,7 @@ import {
   decodeDeskCanvasRequest,
   decodeDeskImportLegacyRequest,
   decodeDeskMemoryRequest,
+  decodeDeskPulseRequest,
   decodeDeskTurnRequest,
 } from "./SilanDeskTypes.ts";
 
@@ -133,6 +134,17 @@ const handleCanvas = Effect.fn("SilanDeskHttp.canvas")(function* (desk: DeskServ
   return HttpServerResponse.jsonUnsafe(result, { status: 200, headers: NO_STORE_HEADERS });
 }, Effect.catchTags(deskRouteCatch));
 
+const handlePulse = Effect.fn("SilanDeskHttp.pulse")(function* (desk: DeskServiceShape) {
+  yield* authenticateMediaRequest(AuthOrchestrationOperateScope);
+  const rawBody = yield* readJsonBody;
+  const decoded = decodeDeskPulseRequest(rawBody);
+  if (Result.isFailure(decoded)) {
+    return yield* new SilanDeskValidationError({ field: "pulse_payload" });
+  }
+  const result = yield* desk.pulse(decoded.success);
+  return HttpServerResponse.jsonUnsafe(result, { status: 200, headers: NO_STORE_HEADERS });
+}, Effect.catchTags(deskRouteCatch));
+
 const handleMemory = Effect.fn("SilanDeskHttp.memory")(function* (desk: DeskServiceShape) {
   yield* authenticateMediaRequest(AuthOrchestrationOperateScope);
   const rawBody = yield* readJsonBody;
@@ -173,6 +185,7 @@ export const layerRoutes = Layer.unwrap(
       HttpRouter.add("GET", `${DESK_ROUTE_PREFIX}/bootstrap`, provideAuth(handleBootstrap(desk))),
       HttpRouter.add("POST", `${DESK_ROUTE_PREFIX}/turn`, provideAuth(handleTurn(desk))),
       HttpRouter.add("POST", `${DESK_ROUTE_PREFIX}/canvas`, provideAuth(handleCanvas(desk))),
+      HttpRouter.add("POST", `${DESK_ROUTE_PREFIX}/pulse`, provideAuth(handlePulse(desk))),
       HttpRouter.add("POST", `${DESK_ROUTE_PREFIX}/memory`, provideAuth(handleMemory(desk))),
       HttpRouter.add(
         "POST",

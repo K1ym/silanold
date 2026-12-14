@@ -497,6 +497,9 @@ importers:
       '@silan/mind':
         specifier: workspace:*
         version: link:../../packages/silan-mind
+      '@silan/runtime':
+        specifier: workspace:*
+        version: link:../../packages/silan-runtime
       '@silan/stream':
         specifier: workspace:*
         version: link:../../packages/silan-stream

@@ -12,11 +12,22 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../config.ts";
 import { importLegacyStateDetailed } from "./LegacyStateImporter.ts";
 import type { SilanDeskDriverConfig } from "./SilanDeskControls.ts";
-import { applyDeskCanvasUpdate, applyDeskMemoryMutation } from "./SilanDeskMutations.ts";
+import {
+  applyDeskCanvasUpdate,
+  applyDeskMemoryMutation,
+  applyTrackedSourceAndBelief,
+} from "./SilanDeskMutations.ts";
+import { applyDeskPulseAction } from "./SilanDeskPulse.ts";
 import { generateDeskTurnResponse } from "./SilanDeskResponder.ts";
+import {
+  detectPaymentReceiptFactUpdate,
+  ensureProjectionSlipsHydrated,
+  makeDeskRuntimeBundle,
+} from "./SilanDeskRuntime.ts";
 import {
   DESK_ROOT_ID,
   buildOfflineReturnSummary,
+  buildTurnSseFrames,
   ensureSeededAndLoadProjection,
   mapMindErr,
   readCanvasState,
@@ -30,18 +41,19 @@ import {
   SilanDeskValidationError,
   type SilanDeskBootstrapPayload,
   type SilanDeskCanvasRequest,
+  type SilanDeskCanvasUpdateResult,
   type SilanDeskError,
   type SilanDeskImportLegacyRequest,
   type SilanDeskLegacyImportResult,
   type SilanDeskMemoryRequest,
+  type SilanDeskPulseRequest,
+  type SilanDeskPulseResult,
   type SilanDeskTurnRequest,
   type SilanDeskTurnSseEvent,
 } from "./SilanDeskTypes.ts";
 import {
   DEFAULT_SILAN_TOPICS,
   extractBareUrlBookmark,
-  sliceOpenUILangByLines,
-  type SilanCanvasDocument,
   type SilanMemoryEntry,
   type SilanStreamTurnItem,
   type SilanTopicItem,
@@ -73,10 +85,10 @@ export class SilanDeskService extends Context.Service<
     ) => Effect.Effect<Stream.Stream<SilanDeskTurnSseEvent, SilanDeskError>, SilanDeskError>;
     readonly updateCanvas: (
       input: SilanDeskCanvasRequest,
-    ) => Effect.Effect<
-      { readonly ok: true; readonly canvasDocument: SilanCanvasDocument },
-      SilanDeskError
-    >;
+    ) => Effect.Effect<SilanDeskCanvasUpdateResult, SilanDeskError>;
+    readonly pulse: (
+      input: SilanDeskPulseRequest,
+    ) => Effect.Effect<SilanDeskPulseResult, SilanDeskError>;
     readonly mutateMemory: (
       input: SilanDeskMemoryRequest,
     ) => Effect.Effect<
@@ -109,12 +121,20 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
 
   const mindDbPath = path.join(config.stateDir, "silan-desk-mind.sqlite");
+  const runtimeDbPath = path.join(config.stateDir, "silan-desk-runtime.sqlite");
+  const outletDbPath = path.join(config.stateDir, "silan-desk-outlet.sqlite");
   const deskFilesDir = path.join(config.stateDir, "silan-desk-files");
   yield* fs.makeDirectory(deskFilesDir, { recursive: true }).pipe(Effect.orDie);
 
   const mind = yield* makeSilanMind({
     dbPath: mindDbPath,
     roots: { [DESK_ROOT_ID]: deskFilesDir },
+  }).pipe(Effect.orDie);
+
+  const runtime = yield* makeDeskRuntimeBundle({
+    mind,
+    runtimeDbPath,
+    outletDbPath,
   }).pipe(Effect.orDie);
 
   const lock = yield* Semaphore.make(1);
@@ -136,7 +156,8 @@ const make = Effect.gen(function* () {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
-        let projection = yield* ensureSeededAndLoadProjection(mind, nowMs);
+        const seeded = yield* ensureSeededAndLoadProjection(mind, nowMs);
+        let projection = yield* ensureProjectionSlipsHydrated(runtime, mind, seeded, nowMs);
         const offlineReturnSummary = buildOfflineReturnSummary(projection.lastActiveAtMs, nowMs);
 
         const requestedTopicId = input?.topicId?.trim();
@@ -183,7 +204,8 @@ const make = Effect.gen(function* () {
     const events = yield* lock.withPermits(1)(
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
-        const projection = yield* ensureSeededAndLoadProjection(mind, nowMs);
+        const seeded = yield* ensureSeededAndLoadProjection(mind, nowMs);
+        const projection = yield* ensureProjectionSlipsHydrated(runtime, mind, seeded, nowMs);
         const currentCanvas = yield* readCanvasState(mind);
 
         const requestedTopicId = input.topicId?.trim();
@@ -217,6 +239,8 @@ const make = Effect.gen(function* () {
         const nextTurnSeq = projection.turnCounter + 1;
         const turnId = `turn-${nextTurnSeq}`;
         const userBookmark = trimmedText.length > 0 ? extractBareUrlBookmark(trimmedText) : null;
+        const isReceiptUtterance =
+          userBookmark === null && detectPaymentReceiptFactUpdate(trimmedText);
 
         const recordedUserSource =
           userBookmark !== null
@@ -234,8 +258,8 @@ const make = Effect.gen(function* () {
               )
             : yield* mapMindErr("recordTurnUtteranceSource")(
                 mind.recordSource({
-                  kind: "utterance",
-                  title: `对话原话 · ${turnId}`,
+                  kind: isReceiptUtterance ? "receipt" : "utterance",
+                  title: isReceiptUtterance ? `款项入账回执 · ${turnId}` : `对话原话 · ${turnId}`,
                   content: trimmedText.length > 0 ? trimmedText : cleanFiles.join(", "),
                   author: "user",
                   accessTier: "local_only",
@@ -246,7 +270,12 @@ const make = Effect.gen(function* () {
 
         yield* mapMindErr("recordTurnAmbientEvent")(
           mind.recordAmbientEvent({
-            kind: userBookmark !== null ? "link_drop" : "file_view",
+            kind:
+              userBookmark !== null
+                ? "link_drop"
+                : isReceiptUtterance
+                  ? "stated_override"
+                  : "file_view",
             matterId: targetTopicId,
             detailText: trimmedText.length > 0 ? trimmedText : cleanFiles.join(", "),
             atMs: nowMs,
@@ -255,13 +284,16 @@ const make = Effect.gen(function* () {
 
         const generated = yield* generateDeskTurnResponse({
           mind,
+          runtime,
           turnId,
+          turnNumber: nextTurnSeq,
           topicId: targetTopicId,
           topicTitle: topicMeta.title,
           rawText: trimmedText,
           selectedModel,
           userBookmark,
           currentCanvas,
+          worldFacts: projection.worldFacts,
           commandSourceId: recordedUserSource.sourceId,
           trackedSourceIds: projection.trackedSourceIds,
           nowMs,
@@ -296,6 +328,19 @@ const make = Effect.gen(function* () {
         };
 
         const existingTurns = projection.turnsByTopic[targetTopicId] ?? [];
+        const nextMemoryFrom = generated.addedMemoryBelief
+          ? {
+              ...projection.memoryFromById,
+              [generated.addedMemoryBelief.beliefId]: generated.addedMemoryBelief.fromLabel,
+            }
+          : projection.memoryFromById;
+        const nextPulseSlips = generated.stagedPulseSlip
+          ? {
+              ...projection.pulseSlipsById,
+              [generated.stagedPulseSlip.slipId]: generated.stagedPulseSlip,
+            }
+          : projection.pulseSlipsById;
+
         const nextProjection: PersistedDeskProjection = {
           ...projection,
           activeTopicId: targetTopicId,
@@ -305,61 +350,30 @@ const make = Effect.gen(function* () {
             ...projection.turnsByTopic,
             [targetTopicId]: [...existingTurns, completedTurn],
           },
+          memoryFromById: nextMemoryFrom,
           trackedSourceIds: [
             ...projection.trackedSourceIds,
             recordedUserSource.sourceId,
             ...generated.addedSourceIds,
           ],
+          pulseSlipsById: nextPulseSlips,
+          worldFacts: generated.updatedWorldFacts ?? projection.worldFacts,
           turnCounter: nextTurnSeq,
           lastActiveAtMs: nowMs,
         };
+        runtime.syncWorldProjection(nextProjection);
         yield* writeProjection(mind, nextProjection, nowMs);
 
-        const sseFrames: Array<SilanDeskTurnSseEvent> = [
-          {
-            event: "turn-start",
-            data: {
-              turnId,
-              ...(completedTurn.userText !== undefined ? { userText: completedTurn.userText } : {}),
-              ...(completedTurn.userBookmark !== undefined
-                ? { userBookmark: completedTurn.userBookmark }
-                : {}),
-              ...(completedTurn.userFiles !== undefined
-                ? { userFiles: completedTurn.userFiles }
-                : {}),
-            },
-          },
-        ];
-
-        const rawLines = generated.openuiLang
-          .split(/\r?\n/gu)
-          .filter((line) => line.trim().length > 0);
-        const cumulativeSlices = sliceOpenUILangByLines(generated.openuiLang);
-        for (let idx = 0; idx < rawLines.length; idx += 1) {
-          sseFrames.push({
-            event: "openui-line",
-            data: {
-              turnId,
-              line: rawLines[idx]!,
-              openuiLang: cumulativeSlices[idx] ?? generated.openuiLang,
-            },
-          });
-        }
-
-        if (generated.updatedCanvas !== null) {
-          sseFrames.push({
-            event: "canvas-update",
-            data: { canvasDocument: generated.updatedCanvas },
-          });
-        }
-
-        if (generated.memoriesChanged) {
-          const updatedMemories = yield* readMemories(mind, nextProjection.memoryFromById);
-          sseFrames.push({ event: "memory-update", data: { memories: updatedMemories } });
-        }
-
-        sseFrames.push({ event: "turn-done", data: { turnId, turn: completedTurn } });
-        return sseFrames;
+        const updatedMemories = generated.memoriesChanged
+          ? yield* readMemories(mind, nextProjection.memoryFromById)
+          : null;
+        return buildTurnSseFrames({
+          turnId,
+          completedTurn,
+          openuiLang: generated.openuiLang,
+          updatedCanvas: generated.updatedCanvas,
+          updatedMemories,
+        });
       }),
     );
 
@@ -368,16 +382,31 @@ const make = Effect.gen(function* () {
 
   const updateCanvas = Effect.fn("SilanDeskService.updateCanvas")(function* (
     input: SilanDeskCanvasRequest,
-  ): Effect.fn.Return<
-    { readonly ok: true; readonly canvasDocument: SilanCanvasDocument },
-    SilanDeskError
-  > {
-    if (input.revision === undefined && input.halfStepNote === undefined) {
+  ): Effect.fn.Return<SilanDeskCanvasUpdateResult, SilanDeskError> {
+    const hasDraft = input.draftParagraph !== undefined && input.draftParagraph.trim().length > 0;
+    const hasIngested =
+      input.ingestedExcerpt !== undefined && input.ingestedExcerpt.trim().length > 0;
+    if (
+      input.revision === undefined &&
+      input.halfStepNote === undefined &&
+      !hasDraft &&
+      !hasIngested
+    ) {
       return yield* new SilanDeskValidationError({ field: "revisionOrHalfStepNote" });
     }
     return yield* lock.withPermits(1)(
       Clock.currentTimeMillis.pipe(
-        Effect.flatMap((nowMs) => applyDeskCanvasUpdate(mind, input, nowMs)),
+        Effect.flatMap((nowMs) => applyDeskCanvasUpdate(mind, runtime, input, nowMs)),
+      ),
+    );
+  });
+
+  const pulse = Effect.fn("SilanDeskService.pulse")(function* (
+    input: SilanDeskPulseRequest,
+  ): Effect.fn.Return<SilanDeskPulseResult, SilanDeskError> {
+    return yield* lock.withPermits(1)(
+      Clock.currentTimeMillis.pipe(
+        Effect.flatMap((nowMs) => applyDeskPulseAction(runtime, mind, input, nowMs)),
       ),
     );
   });
@@ -396,7 +425,7 @@ const make = Effect.gen(function* () {
     }
     return yield* lock.withPermits(1)(
       Clock.currentTimeMillis.pipe(
-        Effect.flatMap((nowMs) => applyDeskMemoryMutation(mind, input, nowMs)),
+        Effect.flatMap((nowMs) => applyDeskMemoryMutation(mind, runtime, input, nowMs)),
       ),
     );
   });
@@ -450,58 +479,9 @@ const make = Effect.gen(function* () {
       SilanDeskError
     > {
       return yield* lock.withPermits(1)(
-        Effect.gen(function* () {
-          const nowMs = yield* Clock.currentTimeMillis;
-          const projection = yield* ensureSeededAndLoadProjection(mind, nowMs);
-          const source = yield* mapMindErr("recordTrackedSource")(
-            mind.recordSource({
-              kind: "data_extract",
-              title: input.sourceTitle,
-              content: input.sourceContent,
-              author: "external",
-              accessTier: "local_only",
-              atMs: nowMs,
-            }),
-          );
-          const belief = yield* mapMindErr("recordTrackedBelief")(
-            mind.recordBelief({
-              text: input.beliefText,
-              tier: "inferred",
-              scope: "global",
-              writtenByActor: "model",
-              sourceIds: [source.sourceId],
-              atMs: nowMs,
-            }),
-          );
-          const childBelief = input.childBeliefText
-            ? yield* mapMindErr("recordTrackedChildBelief")(
-                mind.recordBelief({
-                  text: input.childBeliefText,
-                  tier: "inferred",
-                  scope: "global",
-                  writtenByActor: "model",
-                  parentBeliefIds: [belief.beliefId],
-                  atMs: nowMs,
-                }),
-              )
-            : undefined;
-
-          yield* writeProjection(
-            mind,
-            {
-              ...projection,
-              memoryFromById: {
-                ...projection.memoryFromById,
-                [belief.beliefId]: input.sourceTitle,
-                ...(childBelief ? { [childBelief.beliefId]: `${input.sourceTitle} · 推导` } : {}),
-              },
-              trackedSourceIds: [...projection.trackedSourceIds, source.sourceId],
-              lastActiveAtMs: nowMs,
-            },
-            nowMs,
-          );
-          return { source, belief, ...(childBelief ? { childBelief } : {}) };
-        }),
+        Clock.currentTimeMillis.pipe(
+          Effect.flatMap((nowMs) => applyTrackedSourceAndBelief(mind, input, nowMs)),
+        ),
       );
     },
   );
@@ -510,6 +490,7 @@ const make = Effect.gen(function* () {
     bootstrap,
     prepareTurnStream,
     updateCanvas,
+    pulse,
     mutateMemory,
     importLegacy,
     getBelief,

@@ -64,13 +64,85 @@ const SilanDeskCanvasRequestSchema = Schema.Struct({
   topicId: Schema.optionalKey(Schema.String),
   revision: Schema.optionalKey(SilanReversibleRevisionSchema),
   halfStepNote: Schema.optionalKey(SilanHalfStepMarginNoteSchema),
+  draftParagraph: Schema.optionalKey(Schema.String),
+  ingestedExcerpt: Schema.optionalKey(Schema.String),
+  extraSystemHeader: Schema.optionalKey(Schema.String),
+  toolSchemaBytes: Schema.optionalKey(Schema.Number),
 });
 export interface SilanDeskCanvasRequest {
   readonly topicId?: string | undefined;
   readonly revision?: SilanReversibleRevision | undefined;
   readonly halfStepNote?: SilanHalfStepMarginNote | undefined;
+  readonly draftParagraph?: string | undefined;
+  readonly ingestedExcerpt?: string | undefined;
+  readonly extraSystemHeader?: string | undefined;
+  readonly toolSchemaBytes?: number | undefined;
 }
 export const decodeDeskCanvasRequest = Schema.decodeUnknownResult(SilanDeskCanvasRequestSchema);
+
+export interface SilanDeskHalfStepGuardSummary {
+  readonly status:
+    | "retreated_private_whitespace"
+    | "idle_no_gap"
+    | "skipped_duplicate_gap"
+    | "blocked_quota_cap"
+    | "blocked_low_payload_ratio"
+    | "preempted_by_foreground"
+    | "proposed_margin_note";
+  readonly invariant?: "CD-07_CUSTODY_WITHOUT_MANDATE" | "CD-08_PAYLOAD_CROWDING_OUT" | undefined;
+  readonly proposalId?: string | undefined;
+  readonly effectivePayloadRatio?: number | undefined;
+  readonly quotaRatioAfter?: number | undefined;
+}
+
+export interface SilanDeskCanvasUpdateResult {
+  readonly ok: true;
+  readonly canvasDocument: SilanCanvasDocument;
+  readonly halfStepGuard?: SilanDeskHalfStepGuardSummary | undefined;
+}
+
+const SilanDeskPulseRequestSchema = Schema.Struct({
+  topicId: Schema.optionalKey(Schema.String),
+  slipId: Schema.String,
+  action: Schema.Literals(["send", "undo", "tone"]),
+  tone: Schema.optionalKey(Schema.Literals(["calm", "soft"])),
+  expectedWorldDigest: Schema.optionalKey(Schema.String),
+});
+export type SilanDeskPulseRequest = typeof SilanDeskPulseRequestSchema.Type;
+export const decodeDeskPulseRequest = Schema.decodeUnknownResult(SilanDeskPulseRequestSchema);
+
+export type SilanDeskPulseResult =
+  | {
+      readonly ok: true;
+      readonly status: "committed";
+      readonly slipId: string;
+      readonly worldDigest: string;
+      readonly idempotent: boolean;
+      readonly actionKey: string;
+    }
+  | {
+      readonly ok: true;
+      readonly status: "undone";
+      readonly slipId: string;
+      readonly worldDigest: string;
+    }
+  | {
+      readonly ok: true;
+      readonly status: "tone_updated";
+      readonly slipId: string;
+      readonly tone: "calm" | "soft";
+      readonly worldDigest: string;
+    }
+  | {
+      readonly ok: false;
+      readonly status: "stale_world";
+      readonly slipId: string;
+      readonly reason: string;
+      readonly refreshedNote: string;
+      readonly stagedWorldDigest: string;
+      readonly currentWorldDigest: string;
+      readonly staleReasons: readonly string[];
+    };
 
 const SilanDeskMemoryRequestSchema = Schema.Union([
   Schema.Struct({

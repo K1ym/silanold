@@ -105,6 +105,22 @@ export const getReq = (path: string, headers?: Readonly<Record<string, string>>)
     ...(headers ? { headers } : {}),
   });
 
+export async function issueDevSessionCookie<R>(
+  handler: (request: Request, context: Context.Context<R>) => Promise<Response>,
+  requestContext: Context.Context<R>,
+): Promise<string> {
+  const sessionRes = await handler(
+    postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
+    requestContext,
+  );
+  return (
+    sessionRes.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("t3_dev_session_"))
+      ?.split(";", 1)[0] ?? ""
+  );
+}
+
 export function parseSseFrames(rawSse: string): ReadonlyArray<SilanDeskTurnSseEvent> {
   const blocks = rawSse
     .split("\n\n")

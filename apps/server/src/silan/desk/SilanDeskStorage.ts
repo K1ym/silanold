@@ -3,7 +3,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { SilanDeskPersistenceError, type SilanDeskOfflineReturnSummary } from "./SilanDeskTypes.ts";
+import {
+  SilanDeskPersistenceError,
+  type SilanDeskOfflineReturnSummary,
+  type SilanDeskTurnSseEvent,
+} from "./SilanDeskTypes.ts";
 import {
   DEFAULT_SILAN_BASELINE_TURNS,
   DEFAULT_SILAN_CANVAS_DOCUMENT,
@@ -11,6 +15,7 @@ import {
   DEFAULT_SILAN_MODELS,
   DEFAULT_SILAN_TOPICS,
   compileTurnToOpenUILang,
+  sliceOpenUILangByLines,
   type SilanCanvasDocument,
   type SilanMemoryEntry,
   type SilanStreamTurnItem,
@@ -26,6 +31,34 @@ const DESK_PROJECTION_BLOCK_ID = "state";
 export const DESK_ROOT_ID = "desk-root";
 const OFFLINE_RETURN_THRESHOLD_MS = 7 * 86_400_000;
 
+export interface PersistedPulseSlipEntry {
+  readonly slipId: string;
+  readonly topicId: string;
+  readonly target: string;
+  readonly draftTitle: string;
+  readonly calmDraft: string;
+  readonly softDraft: string;
+  readonly tone: "calm" | "soft";
+  readonly baselineWorldDigest: string | null;
+  readonly watchedSourceIds: readonly string[];
+  readonly authorizedAmount: number;
+  readonly authorizedScope: string;
+  readonly status: "staged" | "committed" | "undone" | "stale_world";
+  readonly committedAtMs: number | null;
+}
+
+export interface PersistedDeskWorldFacts {
+  readonly secondInstallmentPaid: boolean;
+  readonly latestReceiptNote: string | null;
+  readonly updatedAtMs: number | null;
+}
+
+export const DEFAULT_DESK_WORLD_FACTS: PersistedDeskWorldFacts = {
+  secondInstallmentPaid: false,
+  latestReceiptNote: null,
+  updatedAtMs: null,
+};
+
 export interface PersistedDeskProjection {
   readonly activeTopicId: string;
   readonly selectedModel: string;
@@ -37,6 +70,33 @@ export interface PersistedDeskProjection {
   readonly marginProposalId: string | null;
   readonly turnCounter: number;
   readonly lastActiveAtMs: number;
+  readonly pulseSlipsById: Readonly<Record<string, PersistedPulseSlipEntry>>;
+  readonly worldFacts: PersistedDeskWorldFacts;
+}
+
+function buildSeedPulseSlips(): Record<string, PersistedPulseSlipEntry> {
+  const out: Record<string, PersistedPulseSlipEntry> = {};
+  for (const turn of DEFAULT_SILAN_BASELINE_TURNS) {
+    const slip = turn.turnInput?.pulseSlip;
+    if (!slip) continue;
+    const slipId = slip.slipId ?? `slip-${turn.id}`;
+    out[slipId] = {
+      slipId,
+      topicId: "brand-reading",
+      target: "王经理",
+      draftTitle: slip.draftTitle,
+      calmDraft: slip.calmDraft,
+      softDraft: slip.softDraft,
+      tone: slip.defaultTone ?? "calm",
+      baselineWorldDigest: null,
+      watchedSourceIds: ["seed-src-annual-contract"],
+      authorizedAmount: 18_000,
+      authorizedScope: "second_installment_and_addon",
+      status: "staged",
+      committedAtMs: null,
+    };
+  }
+  return out;
 }
 
 export const mapMindErr =
@@ -162,7 +222,14 @@ export const ensureSeededAndLoadProjection = Effect.fn("SilanDeskStorage.ensureS
       if (!stateBlock) return null;
       return Option.match(decodeJsonOption(stateBlock.content), {
         onNone: () => null,
-        onSome: (parsed) => parsed as PersistedDeskProjection,
+        onSome: (parsed) => {
+          const raw = parsed as Partial<PersistedDeskProjection> & PersistedDeskProjection;
+          return {
+            ...raw,
+            pulseSlipsById: raw.pulseSlipsById ?? buildSeedPulseSlips(),
+            worldFacts: raw.worldFacts ?? DEFAULT_DESK_WORLD_FACTS,
+          } satisfies PersistedDeskProjection;
+        },
       });
     }),
     Effect.catchTags({ SilanMindNotFoundError: () => Effect.succeed(null) }),
@@ -327,8 +394,54 @@ export const ensureSeededAndLoadProjection = Effect.fn("SilanDeskStorage.ensureS
     marginProposalId,
     turnCounter: compiledBaselineTurns.length,
     lastActiveAtMs: nowMs,
+    pulseSlipsById: buildSeedPulseSlips(),
+    worldFacts: DEFAULT_DESK_WORLD_FACTS,
   };
 
   yield* writeProjection(mind, seededProjection, nowMs);
   return seededProjection;
 });
+
+export function buildTurnSseFrames(params: {
+  readonly turnId: string;
+  readonly completedTurn: SilanStreamTurnItem;
+  readonly openuiLang: string;
+  readonly updatedCanvas: SilanCanvasDocument | null;
+  readonly updatedMemories: readonly SilanMemoryEntry[] | null;
+}): Array<SilanDeskTurnSseEvent> {
+  const { turnId, completedTurn, openuiLang, updatedCanvas, updatedMemories } = params;
+  const sseFrames: Array<SilanDeskTurnSseEvent> = [
+    {
+      event: "turn-start",
+      data: {
+        turnId,
+        ...(completedTurn.userText !== undefined ? { userText: completedTurn.userText } : {}),
+        ...(completedTurn.userBookmark !== undefined
+          ? { userBookmark: completedTurn.userBookmark }
+          : {}),
+        ...(completedTurn.userFiles !== undefined ? { userFiles: completedTurn.userFiles } : {}),
+      },
+    },
+  ];
+
+  const rawLines = openuiLang.split(/\r?\n/gu).filter((line) => line.trim().length > 0);
+  const cumulativeSlices = sliceOpenUILangByLines(openuiLang);
+  for (let idx = 0; idx < rawLines.length; idx += 1) {
+    sseFrames.push({
+      event: "openui-line",
+      data: {
+        turnId,
+        line: rawLines[idx]!,
+        openuiLang: cumulativeSlices[idx] ?? openuiLang,
+      },
+    });
+  }
+  if (updatedCanvas !== null) {
+    sseFrames.push({ event: "canvas-update", data: { canvasDocument: updatedCanvas } });
+  }
+  if (updatedMemories !== null) {
+    sseFrames.push({ event: "memory-update", data: { memories: updatedMemories } });
+  }
+  sseFrames.push({ event: "turn-done", data: { turnId, turn: completedTurn } });
+  return sseFrames;
+}

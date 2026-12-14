@@ -23,6 +23,7 @@ import {
   DEV_TOKEN,
   buildLegacySnapshotFixture,
   getReq,
+  issueDevSessionCookie,
   makeDeskRoutesLayer,
   makeDeskServiceLayer,
   makeRequestContext,
@@ -32,7 +33,9 @@ import {
 import * as SilanDeskService from "./SilanDeskService.ts";
 import type {
   SilanDeskBootstrapPayload,
+  SilanDeskCanvasUpdateResult,
   SilanDeskLegacyImportResult,
+  SilanDeskPulseResult,
   SilanDeskTurnSseEvent,
 } from "./SilanDeskTypes.ts";
 import { parseOpenUILangSafely } from "./silanStreamBridge.ts";
@@ -69,16 +72,7 @@ describe("SilanDeskHttp & LegacyStateImporter", () => {
               );
               expect(unauthTurn.status).toBe(401);
 
-              const sessionRes = await envA.handler(
-                postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
-                requestContext,
-              );
-              expect(sessionRes.status).toBe(200);
-              const devCookie =
-                sessionRes.headers
-                  .getSetCookie()
-                  .find((c) => c.startsWith("t3_dev_session_"))
-                  ?.split(";", 1)[0] ?? "";
+              const devCookie = await issueDevSessionCookie(envA.handler, requestContext);
               expect(devCookie.length).toBeGreaterThan(10);
 
               const tokenRes = await envA.handler(
@@ -224,15 +218,7 @@ describe("SilanDeskHttp & LegacyStateImporter", () => {
           ),
           (env) =>
             Effect.promise(async () => {
-              const sessionRes = await env.handler(
-                postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
-                requestContext,
-              );
-              const cookie =
-                sessionRes.headers
-                  .getSetCookie()
-                  .find((c) => c.startsWith("t3_dev_session_"))
-                  ?.split(";", 1)[0] ?? "";
+              const cookie = await issueDevSessionCookie(env.handler, requestContext);
               const authHeaders = { cookie };
 
               const amendRes = await env.handler(
@@ -380,15 +366,7 @@ describe("SilanDeskHttp & LegacyStateImporter", () => {
           ),
           (env) =>
             Effect.promise(async () => {
-              const sessionRes = await env.handler(
-                postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
-                requestContext,
-              );
-              const cookie =
-                sessionRes.headers
-                  .getSetCookie()
-                  .find((c) => c.startsWith("t3_dev_session_"))
-                  ?.split(";", 1)[0] ?? "";
+              const cookie = await issueDevSessionCookie(env.handler, requestContext);
 
               const importRes = await env.handler(
                 postJson(
@@ -439,6 +417,121 @@ describe("SilanDeskHttp & LegacyStateImporter", () => {
           expect(botObserved.tier).toBe("inferred");
           expect(botObserved.writtenByActor).toBe("model");
         }).pipe(Effect.provide(makeDeskServiceLayer(baseDir)));
+      }).pipe(Effect.provide(layerTestPlatform)),
+  );
+
+  it.effect(
+    "enforces D6 single-dim micro-sample feedback, CD-07/CD-08 half-step sovereignty & quota guards, and CD-12 POST /api/silan/desk/pulse stale_world halt",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "silan-desk-rt-" }),
+        );
+        const requestContext = yield* makeRequestContext;
+
+        yield* Effect.acquireUseRelease(
+          Effect.sync(() =>
+            HttpRouter.toWebHandler(makeDeskRoutesLayer(baseDir), { disableLogger: true }),
+          ),
+          (env) =>
+            Effect.promise(async () => {
+              const cookie = await issueDevSessionCookie(env.handler, requestContext);
+              const auth = { cookie };
+
+              const d6Res = await env.handler(
+                postJson("/api/silan/desk/turn", { text: "这段感觉不对，太硬了，差点意思" }, auth),
+                requestContext,
+              );
+              const d6Frames = parseSseFrames(await d6Res.text());
+              expect(d6Frames.some((f) => f.event === "canvas-update")).toBe(true);
+              expect(d6Frames.some((f) => f.event === "memory-update")).toBe(false);
+              const d6Done = d6Frames.at(-1);
+              if (d6Done?.event !== "turn-done") throw new Error("Expected D6 turn-done");
+              const d6Lang = d6Done.data.turn.openuiLang ?? "";
+              expect(parseOpenUILangSafely(d6Lang).canRenderOpenUI).toBe(true);
+              expect(d6Lang).toContain("单维对照");
+              expect(d6Lang).toContain("ManuscriptFolioCard(");
+              expect(d6Lang).not.toMatch(/[?？]|[A-D][.、]/u);
+
+              const privateParagraph =
+                "我想起那年冬天在站台告别故人，心里其实还在犹豫不知该不该写下去……";
+              const cd07Res = await env.handler(
+                postJson("/api/silan/desk/canvas", { draftParagraph: privateParagraph }, auth),
+                requestContext,
+              );
+              const cd07Body = (await cd07Res.json()) as SilanDeskCanvasUpdateResult;
+              expect(cd07Body.halfStepGuard?.status).toBe("retreated_private_whitespace");
+              expect(cd07Body.halfStepGuard?.invariant).toBe("CD-07_CUSTODY_WITHOUT_MANDATE");
+              expect(cd07Body.canvasDocument.closingParagraph).toBe(privateParagraph);
+              expect(cd07Body.canvasDocument.halfStepNote).toBeUndefined();
+
+              const objectiveParagraph =
+                "省本级对县级调度资金年末回补占比约 62.5%，分省决算样本底数与加权口径待核。";
+              const cd08Res = await env.handler(
+                postJson("/api/silan/desk/canvas", { draftParagraph: objectiveParagraph }, auth),
+                requestContext,
+              );
+              const cd08Body = (await cd08Res.json()) as SilanDeskCanvasUpdateResult;
+              expect(cd08Body.halfStepGuard?.status).toBe("proposed_margin_note");
+              expect(cd08Body.halfStepGuard?.quotaRatioAfter).toBeLessThanOrEqual(0.05);
+              expect(cd08Body.canvasDocument.halfStepNote?.status).toBe("pending");
+              expect(cd08Body.canvasDocument.halfStepNote?.summary).toContain("2px 矿物赭");
+
+              const slipTurnRes = await env.handler(
+                postJson("/api/silan/desk/turn", { text: "帮我核下王经理二期款催款和增项" }, auth),
+                requestContext,
+              );
+              const slipDone = parseSseFrames(await slipTurnRes.text()).at(-1);
+              if (slipDone?.event !== "turn-done") throw new Error("Expected slip turn-done");
+              const slipId = slipDone.data.turn.turnInput?.pulseSlip?.slipId ?? "slip-wang";
+
+              const commitRes = await env.handler(
+                postJson("/api/silan/desk/pulse", { slipId, action: "send", tone: "soft" }, auth),
+                requestContext,
+              );
+              const committed = (await commitRes.json()) as SilanDeskPulseResult;
+              expect(committed).toMatchObject({ ok: true, status: "committed", idempotent: false });
+
+              const repeatRes = await env.handler(
+                postJson("/api/silan/desk/pulse", { slipId, action: "send", tone: "soft" }, auth),
+                requestContext,
+              );
+              expect((await repeatRes.json()) as SilanDeskPulseResult).toMatchObject({
+                ok: true,
+                status: "committed",
+                idempotent: true,
+              });
+
+              const undoRes = await env.handler(
+                postJson("/api/silan/desk/pulse", { slipId, action: "undo" }, auth),
+                requestContext,
+              );
+              expect((await undoRes.json()) as SilanDeskPulseResult).toMatchObject({
+                ok: true,
+                status: "undone",
+              });
+
+              await env.handler(
+                postJson("/api/silan/desk/turn", { text: "二期款刚查到已入账" }, auth),
+                requestContext,
+              );
+
+              const staleRes = await env.handler(
+                postJson("/api/silan/desk/pulse", { slipId, action: "send" }, auth),
+                requestContext,
+              );
+              const staleBody = (await staleRes.json()) as SilanDeskPulseResult;
+              expect(staleBody.ok).toBe(false);
+              expect(staleBody.status).toBe("stale_world");
+              if (staleBody.status === "stale_world") {
+                expect(staleBody.reason.length).toBeGreaterThan(0);
+                expect(staleBody.refreshedNote).toContain("已到账");
+                expect(staleBody.refreshedNote).not.toContain("已过 5 天");
+              }
+            }),
+          (env) => Effect.promise(() => env.dispose()),
+        );
       }).pipe(Effect.provide(layerTestPlatform)),
   );
 });

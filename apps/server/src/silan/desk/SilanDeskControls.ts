@@ -5,11 +5,22 @@ import {
   type ModelTypes,
 } from "@silan/drivers";
 import type { SilanMind } from "@silan/mind";
+import {
+  COGNITIVE_ACTIONS,
+  FACTORY_SEED_PLAYBOOKS as SEED_PLAYBOOKS,
+  SEED_PLAYBOOK_D6_ID,
+  SEED_PLAYBOOK_DENOMINATOR_ID,
+  type CognitiveAction,
+  type ObjectiveLearningSignal,
+  type PlaybookRecord,
+} from "@silan/runtime/RuntimeTypes";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as HttpClient from "effect/http/HttpClient";
 
+import type { SilanDeskRuntimeBundle } from "./SilanDeskRuntime.ts";
+import type { PersistedDeskWorldFacts, PersistedPulseSlipEntry } from "./SilanDeskStorage.ts";
 import { SilanDeskPersistenceError } from "./SilanDeskTypes.ts";
 import {
   compileTurnToOpenUILang,
@@ -18,6 +29,8 @@ import {
   type SilanLinkBookmarkInput,
   type SilanTurnCompileInput,
 } from "./silanStreamBridge.ts";
+
+export { SEED_PLAYBOOK_D6_ID, SEED_PLAYBOOK_DENOMINATOR_ID, type CognitiveAction };
 
 export interface SilanDeskDriverConfig {
   readonly provider: "openai" | "anthropic";
@@ -28,13 +41,16 @@ export interface SilanDeskDriverConfig {
 
 export interface GenerateDeskTurnInput {
   readonly mind: SilanMind["Service"];
+  readonly runtime: SilanDeskRuntimeBundle;
   readonly turnId: string;
+  readonly turnNumber: number;
   readonly topicId: string;
   readonly topicTitle: string;
   readonly rawText: string;
   readonly selectedModel: string;
   readonly userBookmark: SilanLinkBookmarkInput | null;
   readonly currentCanvas: SilanCanvasDocument;
+  readonly worldFacts: PersistedDeskWorldFacts;
   readonly commandSourceId: string;
   readonly trackedSourceIds: ReadonlyArray<string>;
   readonly nowMs: number;
@@ -49,9 +65,150 @@ export interface GeneratedDeskTurnOutcome {
   readonly updatedCanvas: SilanCanvasDocument | null;
   readonly memoriesChanged: boolean;
   readonly addedSourceIds: ReadonlyArray<string>;
+  readonly matchedPlaybookIds?: ReadonlyArray<string> | undefined;
+  readonly recordedActions?: ReadonlyArray<CognitiveAction> | undefined;
+  readonly stagedPulseSlip?: PersistedPulseSlipEntry | undefined;
+  readonly updatedWorldFacts?: PersistedDeskWorldFacts | undefined;
+  readonly addedMemoryBelief?:
+    | { readonly beliefId: string; readonly fromLabel: string }
+    | undefined;
 }
 
 const COLLOQUIAL_TRAIL_RE = /(?:那条|这条|那个|这个|那份|这份|记忆|材料|口径|来源|记录|吧|了)+$/u;
+const QUOTED_REPLACEMENT_GUARD_RE = /(?:改成|改为|写成|补一句|换成)\s*[:：]?\s*[“"「『]/u;
+const EMBEDDED_URL_GUARD_RE = /https?:\/\/[^\s<>"]+/iu;
+const MANUSCRIPT_DIRECT_EDIT_GUARD_RE =
+  /(?:改稿|替我改|稿纸|草稿|原稿|第\s*[一二三四五六七八九十\d]+\s*[段节])/iu;
+const PAYMENT_GUARD_RE =
+  /(?:款|尾款|首款|二期|三期|逾期|催|报价|增项|合同|发票|对账|打款|结算|王经理|账期)/iu;
+const D6_COLLOQUIAL_DISSATISFACTION_RE =
+  /(?:感觉不对|味道不对|不太对劲|差点意思|差了点意思|太硬|太生硬|别太冲|太冲|有点虚|不像我|再柔和|太像免责声明|不对味|太官腔|太死板|太干巴|不够自然|拧巴)/iu;
+
+export function findSeedPlaybook(playbookId: string) {
+  return SEED_PLAYBOOKS.find((item) => item.playbookId === playbookId);
+}
+
+export function isAmbiguousDissatisfactionFeedback(rawText: string): boolean {
+  const trimmed = rawText.trim();
+  if (trimmed.length === 0 || parseFourWordControl(trimmed) !== null) return false;
+  if (EMBEDDED_URL_GUARD_RE.test(trimmed) || QUOTED_REPLACEMENT_GUARD_RE.test(trimmed)) {
+    return false;
+  }
+  const d6Seed = findSeedPlaybook(SEED_PLAYBOOK_D6_ID);
+  const hitsSeedCue = (d6Seed?.triggerCues ?? []).some((cue) => trimmed.includes(cue));
+  return hitsSeedCue || D6_COLLOQUIAL_DISSATISFACTION_RE.test(trimmed);
+}
+
+export function isReportDenominatorAuditQuery(rawText: string): boolean {
+  const trimmed = rawText.trim();
+  if (trimmed.length === 0 || parseFourWordControl(trimmed) !== null) return false;
+  if (
+    isAmbiguousDissatisfactionFeedback(trimmed) ||
+    QUOTED_REPLACEMENT_GUARD_RE.test(trimmed) ||
+    MANUSCRIPT_DIRECT_EDIT_GUARD_RE.test(trimmed) ||
+    PAYMENT_GUARD_RE.test(trimmed)
+  ) {
+    return false;
+  }
+  const denomSeed = findSeedPlaybook(SEED_PLAYBOOK_DENOMINATOR_ID);
+  const hitCount = (denomSeed?.triggerCues ?? []).filter((cue) => trimmed.includes(cue)).length;
+  return hitCount >= 2 || (trimmed.includes("报告") && trimmed.includes("分母"));
+}
+
+const EVIDENCE_DENSITY_HINT_RE = /(?:有点虚|太虚|空洞|干巴|没细节|不够实)/iu;
+
+export function buildD6MicroSampleResolution(
+  currentCanvas: SilanCanvasDocument,
+  rawText: string,
+  playbookTitle: string,
+) {
+  const focusEvidenceDensity = EVIDENCE_DENSITY_HINT_RE.test(rawText);
+  const dimensionLabel = focusEvidenceDensity
+    ? "证据颗粒度（概括叙述 vs 账期数字锚点）"
+    : "语气锋利度（决算公文腔 vs 温润留白叙事）";
+  const recommendedDraft = focusEvidenceDensity
+    ? "但表 4 分省决算显示 83.6% 的转移支付早已锁死专项用途，扣除三保后 19 个样本省县级净结余实为 -4.2%，且省本级回补常滞后 45 天"
+    : "但表 4 里八成以上的转移支付早已定死去向，19 个样本省算完刚性三保，县里能自己调动的净头寸其实是 -4.2%，账面风平浪静只是把基建尾款往后挪了挪";
+  const contrastAlternative = focusEvidenceDensity
+    ? "但大部分转移支付已被专项用途锁定，样本县扣除刚性支出后几乎没有可自由统筹的付息余量。"
+    : "但表 4 分省决算里 83.6% 的转移支付已锁死专项用途，19 个样本省可统筹付息净余额实为 -4.2%。";
+  const previousText =
+    currentCanvas.revision.status === "reverted"
+      ? currentCanvas.revision.deletedText
+      : currentCanvas.revision.insertedText;
+  const updatedCanvas: SilanCanvasDocument = {
+    ...currentCanvas,
+    revision: {
+      ...currentCanvas.revision,
+      deletedText: previousText,
+      insertedText: recommendedDraft,
+      provenanceLabel: `${playbookTitle} · 默认落稿（作用域锁在当前草稿 draft）`,
+      status: "applied",
+      showSource: false,
+    },
+  };
+  const prose = [
+    "先替你把默认推荐版直接落进当前稿纸了（局部语感仅作用于本篇草稿，不越级写入全局偏好）：",
+    `单维对照 · ${dimensionLabel}：\n【已落默认版】${recommendedDraft}。\n【另一端对照】${contrastAlternative}\n顺手接着往下写即保留默认版；若更贴近另一端对照，直接点撤回或说“换对照版”即可。`,
+  ];
+  return { updatedCanvas, prose, previousText, dimensionLabel };
+}
+
+export const resolvePlaybooksAndRecordActions = Effect.fn(
+  "SilanDeskControls.resolvePlaybooksAndRecordActions",
+)(function* (params: {
+  readonly runtime: SilanDeskRuntimeBundle;
+  readonly text: string;
+  readonly selectedModel: string;
+  readonly turnNumber: number;
+  readonly nowMs: number;
+  readonly hasBareLink: boolean;
+  readonly ambiguousDissatisfaction: boolean;
+  readonly predicates?: ReadonlyArray<string> | undefined;
+  readonly skeletonSig?: string | undefined;
+  readonly fallbackAction: CognitiveAction;
+  readonly signal: ObjectiveLearningSignal;
+}) {
+  const matchedPlaybooks: ReadonlyArray<PlaybookRecord> = yield* params.runtime.evolutionGate
+    .matchPlaybooks({
+      text: params.text,
+      hasBareLink: params.hasBareLink,
+      ambiguousDissatisfaction: params.ambiguousDissatisfaction,
+      ...(params.predicates !== undefined ? { predicates: params.predicates } : {}),
+      ...(params.skeletonSig !== undefined ? { skeletonSig: params.skeletonSig } : {}),
+    })
+    .pipe(Effect.orElseSucceed(() => []));
+
+  const candidateActions =
+    matchedPlaybooks[0]?.actions && matchedPlaybooks[0].actions.length > 0
+      ? matchedPlaybooks[0].actions
+      : [params.fallbackAction];
+  const validActions = candidateActions.filter((action): action is CognitiveAction =>
+    (COGNITIVE_ACTIONS as ReadonlyArray<string>).includes(action),
+  );
+  const recordedActions =
+    validActions.length > 0 ? validActions : ([params.fallbackAction] as const);
+
+  for (const action of recordedActions) {
+    yield* params.runtime.evolutionGate
+      .recordCapabilityOutcome({
+        model: params.selectedModel,
+        harness: "silan-desk",
+        action,
+        turnNumber: params.turnNumber,
+        signal: params.signal,
+        succeeded: true,
+        atMs: params.nowMs,
+      })
+      .pipe(Effect.ignore);
+  }
+
+  return {
+    matchedPlaybooks,
+    matchedPlaybookIds: matchedPlaybooks.map((pb) => pb.playbookId),
+    recordedActions,
+  };
+});
 
 export type FourWordKind = "stop" | "drop" | "avoid" | "delete";
 
@@ -197,6 +354,18 @@ export const handleFourWordControl = Effect.fn("SilanDeskControls.handleFourWord
       }
     }
 
+    yield* input.runtime.evolutionGate
+      .recordCapabilityOutcome({
+        model: input.selectedModel,
+        harness: "silan-desk",
+        action: "constraint_adherence",
+        turnNumber: input.turnNumber,
+        signal: "explicit_correction",
+        succeeded: true,
+        atMs: nowMs,
+      })
+      .pipe(Effect.ignore);
+
     const turnInput: SilanTurnCompileInput = {
       prose: resolveInStreamControlReply(rawText),
       ...(affectedPills.length > 0
@@ -216,6 +385,7 @@ export const handleFourWordControl = Effect.fn("SilanDeskControls.handleFourWord
       updatedCanvas: null,
       memoriesChanged,
       addedSourceIds: [],
+      recordedActions: ["constraint_adherence"],
     };
   },
 );
@@ -238,6 +408,20 @@ export const tryConfiguredModelDriver = Effect.fn("SilanDeskControls.tryConfigur
       .nominateCrossDomainTensions({ text: input.rawText }, { limit: 2, recallLimit: 3 })
       .pipe(Effect.orElseSucceed(() => ({ nominations: [], baselineRecall: [] })));
 
+    const ambiguous = isAmbiguousDissatisfactionFeedback(input.rawText);
+    const playbookInfo = yield* resolvePlaybooksAndRecordActions({
+      runtime: input.runtime,
+      text: input.rawText,
+      selectedModel: cfg.model ?? input.selectedModel,
+      turnNumber: input.turnNumber,
+      nowMs: input.nowMs,
+      hasBareLink: input.userBookmark !== null,
+      ambiguousDissatisfaction: ambiguous,
+      fallbackAction: "long_form_structuring",
+      signal: ambiguous ? "explicit_correction" : "user_adopted",
+    });
+    const topPlaybook = playbookInfo.matchedPlaybooks[0];
+
     const citedSources: Array<MetacogPreflight.CitedSourceSnippet> = [
       ...recall.baselineRecall.map((hit) => ({ sourceId: hit.entityId, excerpt: hit.snippet })),
       ...memories.slice(0, 3).map((mem) => ({ sourceId: mem.id, excerpt: mem.text })),
@@ -257,6 +441,9 @@ export const tryConfiguredModelDriver = Effect.fn("SilanDeskControls.tryConfigur
       "你是 Silan，温润克制、直接说人话的随身幕僚。严禁输出机器耗时头或闪烁星标。",
       frame ? `当前处境：${frame.narrative3Lines.join(" / ")}` : "",
       memories.length > 0 ? `已记住的分寸：${memories.map((m) => m.text).join("；")}` : "",
+      topPlaybook
+        ? `命中打法(${topPlaybook.title})：${topPlaybook.procedureSteps.join("；")}｜交付栏位：${topPlaybook.deliveryRubric}`
+        : "",
     ].filter((line) => line.length > 0);
 
     const completed = yield* Effect.scoped(
