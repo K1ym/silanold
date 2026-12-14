@@ -491,6 +491,15 @@ importers:
       '@napi-rs/keyring':
         specifier: ^1.3.0
         version: 1.3.0
+      '@silan/drivers':
+        specifier: workspace:*
+        version: link:../../packages/silan-drivers
+      '@silan/mind':
+        specifier: workspace:*
+        version: link:../../packages/silan-mind
+      '@silan/stream':
+        specifier: workspace:*
+        version: link:../../packages/silan-stream
       '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-linear
