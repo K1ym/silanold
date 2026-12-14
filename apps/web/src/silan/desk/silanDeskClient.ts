@@ -12,6 +12,7 @@ import {
   type SilanMemoryEntry,
   type SilanReversibleRevision,
   type SilanStreamTurnItem,
+  type SilanToneMode,
   type SilanTopicItem,
 } from "@silan/stream";
 
@@ -27,7 +28,43 @@ export const SILAN_DESK_ENDPOINTS = {
   turn: "/api/silan/desk/turn",
   canvas: "/api/silan/desk/canvas",
   memory: "/api/silan/desk/memory",
+  pulse: "/api/silan/desk/pulse",
 } as const;
+
+const SILAN_DESK_FULLSCREEN_PATHS: ReadonlySet<string> = new Set([
+  "/",
+  "/silan",
+  "/her",
+  "/notes",
+  "/inbox",
+]);
+
+export function isLegacyDeskSearch(
+  searchStr?: string | undefined,
+  search?: { readonly legacy?: unknown } | undefined,
+): boolean {
+  if (search && (search.legacy === "1" || search.legacy === 1)) {
+    return true;
+  }
+  if (typeof searchStr === "string" && searchStr.length > 0) {
+    const query = searchStr.startsWith("?") ? searchStr.slice(1) : searchStr;
+    return new URLSearchParams(query).get("legacy") === "1";
+  }
+  return false;
+}
+
+export function isSilanDeskFullscreenLocation(
+  pathname: string,
+  searchStr?: string | undefined,
+  search?: { readonly legacy?: unknown } | undefined,
+): boolean {
+  const normalized =
+    pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  if (!SILAN_DESK_FULLSCREEN_PATHS.has(normalized)) {
+    return false;
+  }
+  return !isLegacyDeskSearch(searchStr, search);
+}
 
 export interface SilanDeskBootstrapPayload {
   readonly version: string;
@@ -57,6 +94,30 @@ export interface SilanDeskCanvasSyncRequest {
 export type SilanDeskMemorySyncRequest =
   | { readonly action: "delete"; readonly memoryId: string }
   | { readonly action: "amend"; readonly sentence: string };
+
+export type SilanDeskPulseAction = "send" | "undo" | "tone";
+
+export interface SilanDeskPulseRequest {
+  readonly topicId: string;
+  readonly slipId: string;
+  readonly action: SilanDeskPulseAction;
+  readonly tone: SilanToneMode;
+}
+
+export type SilanDeskPulseResult =
+  | {
+      readonly status: "ok";
+      readonly turns?: readonly SilanStreamTurnItem[] | undefined;
+      readonly turn?: SilanStreamTurnItem | undefined;
+    }
+  | {
+      readonly status: "stale_world";
+      readonly refreshedNote: string;
+      readonly turns?: readonly SilanStreamTurnItem[] | undefined;
+      readonly turn?: SilanStreamTurnItem | undefined;
+    }
+  | { readonly status: "unmounted" }
+  | { readonly status: "offline" };
 
 export interface SilanPendingControlCommand {
   readonly id: string;
@@ -327,6 +388,60 @@ export async function postDeskMemorySync(
         ? (json["memories"] as readonly SilanMemoryEntry[])
         : undefined;
     return { status: "ok", ...(memories ? { memories } : {}) };
+  } catch {
+    return { status: "offline" };
+  }
+}
+
+export async function postDeskPulseAction(
+  request: SilanDeskPulseRequest,
+  options?: { readonly fetchImpl?: typeof fetch | undefined },
+): Promise<SilanDeskPulseResult> {
+  const runFetch = options?.fetchImpl ?? globalThis.fetch;
+  if (typeof runFetch !== "function") return { status: "unmounted" };
+  try {
+    const response = await runFetch(SILAN_DESK_ENDPOINTS.pulse, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(request),
+    });
+    if (response.status === 404 || response.status === 405 || response.status === 501) {
+      return { status: "unmounted" };
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("text/html")) return { status: "unmounted" };
+    if (contentType.includes("application/json")) {
+      const json = (await response.json()) as unknown;
+      const turns =
+        isPlainObject(json) && Array.isArray(json["turns"])
+          ? (json["turns"] as readonly SilanStreamTurnItem[])
+          : undefined;
+      const turn =
+        isPlainObject(json) && isPlainObject(json["turn"])
+          ? (json["turn"] as unknown as SilanStreamTurnItem)
+          : undefined;
+      if (isPlainObject(json) && json["status"] === "stale_world") {
+        const refreshedNote =
+          typeof json["refreshedNote"] === "string" && json["refreshedNote"].trim().length > 0
+            ? json["refreshedNote"].trim()
+            : "休眠期间底层实情已更新，已自动撤回刚才的外发回执，请先核对新况。";
+        return {
+          status: "stale_world",
+          refreshedNote,
+          ...(turns ? { turns } : {}),
+          ...(turn ? { turn } : {}),
+        };
+      }
+      if (!response.ok) return { status: classifyNonOkStatus(response.status) };
+      return {
+        status: "ok",
+        ...(turns ? { turns } : {}),
+        ...(turn ? { turn } : {}),
+      };
+    }
+    if (!response.ok) return { status: classifyNonOkStatus(response.status) };
+    return { status: "ok" };
   } catch {
     return { status: "offline" };
   }

@@ -313,4 +313,137 @@ describe("SilanDeskApp OpenUI warm stone-paper desk and streaming interactions",
     const deskRoot = screen.container.querySelector<HTMLElement>(".silan-desk");
     expect(deskRoot?.getAttribute("data-narrow")).toBe("true");
   });
+
+  it("opens defaultPage=memory and defaultCanvasOpen directly, navigates rail 设置 to /settings, and rolls back ProjectPulseSlip receipt pill on stale_world", async () => {
+    await page.viewport(1280, 800);
+    const requests: RecordedRequest[] = [];
+    const bootstrapPayload = createBootstrapFixture();
+    let resolvePulseResponse: ((response: Response) => void) | null = null;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({ url, method, body });
+
+      if (url.startsWith("/api/silan/desk/bootstrap")) {
+        return new Response(JSON.stringify(bootstrapPayload), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url === "/api/silan/desk/pulse") {
+        return await new Promise<Response>((resolve) => {
+          resolvePulseResponse = resolve;
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    using _fetch = stubGlobal("fetch", mockFetch);
+
+    // 1. /her slice: defaultPage="memory" lands directly on unbadged plain-language Memory view.
+    {
+      const memoryContainer = document.createElement("div");
+      memoryContainer.style.width = "1180px";
+      memoryContainer.style.height = "780px";
+
+      await using screen = await render(
+        <SilanDeskApp
+          defaultPage="memory"
+          controllerOptions={{
+            storage: createIsolatedStorage(),
+            formatClockTime: () => "16:00",
+          }}
+        />,
+        { container: memoryContainer, router: "/her" },
+      );
+
+      const rail = screen.getByRole("navigation", { name: "案头侧轨导航" });
+      await expect
+        .element(rail.getByRole("button", { name: "记忆" }))
+        .toHaveAttribute("aria-current", "true");
+      await expect
+        .element(screen.getByText("对外发统计数字前，先核一遍分省或底层样本分母"))
+        .toBeInTheDocument();
+    }
+
+    // 2. /notes slice: defaultCanvasOpen lands directly on stream + right-hand manuscript canvas,
+    // reconciles ProjectPulseSlip against POST /api/silan/desk/pulse with stale_world rollback,
+    // and navigates to /settings from the 50px rail bottom gear button.
+    {
+      const notesContainer = document.createElement("div");
+      notesContainer.style.width = "1180px";
+      notesContainer.style.height = "780px";
+
+      await using screen = await render(
+        <SilanDeskApp
+          defaultCanvasOpen
+          controllerOptions={{
+            storage: createIsolatedStorage(),
+            formatClockTime: () => "16:05",
+          }}
+        />,
+        { container: notesContainer, router: "/notes" },
+      );
+
+      await expect
+        .element(screen.getByRole("complementary", { name: "实体稿纸画布" }))
+        .toBeInTheDocument();
+      const deskRoot = screen.container.querySelector<HTMLElement>(".silan-desk");
+      expect(deskRoot?.getAttribute("data-split")).toBe("true");
+
+      await expect.element(screen.getByText("拟好发给王经理的话")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "温和点" }));
+      await userEvent.click(screen.getByRole("button", { name: "复制发给王经理" }));
+
+      // Optimistically collapses into receipt pill while pulse check is in flight.
+      await expect.element(screen.getByText("已复制催款与增项报价")).toBeInTheDocument();
+      const pulseCall = requests.find((req) => req.url === "/api/silan/desk/pulse");
+      expect(pulseCall).toBeDefined();
+      expect(pulseCall?.body).toEqual({
+        topicId: "fiscal-contraction",
+        slipId: "slip-wang",
+        action: "send",
+        tone: "soft",
+      });
+
+      // Server detects stale_world: receipt pill automatically rolls back and status bar shows refreshedNote.
+      await act(() => {
+        resolvePulseResponse?.(
+          new Response(
+            JSON.stringify({
+              ok: false,
+              status: "stale_world",
+              refreshedNote: "王经理二期款刚于 10 分钟前到账，已替你撤回旧催款话术。",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      });
+
+      await expect.element(screen.getByText("已复制催款与增项报价")).not.toBeInTheDocument();
+      await expect
+        .element(screen.getByRole("button", { name: "复制发给王经理" }))
+        .toBeInTheDocument();
+      await expect
+        .element(
+          screen
+            .getByRole("status")
+            .getByText("王经理二期款刚于 10 分钟前到账，已替你撤回旧催款话术。"),
+        )
+        .toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "知道了" }));
+      await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+
+      // 50px rail bottom gear button opens /settings cleanly.
+      const rail = screen.getByRole("navigation", { name: "案头侧轨导航" });
+      const settingsBtn = rail.getByRole("button", { name: "设置" });
+      await expect.element(settingsBtn).toBeInTheDocument();
+      await userEvent.click(settingsBtn);
+      expect(screen.router?.state.location.pathname).toBe("/settings");
+    }
+  });
 });

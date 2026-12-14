@@ -1,13 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { SilanConversation } from "../components/silan/SilanConversation";
 import { validateSilanSearch } from "../components/silan/SilanConversation.logic";
 import { HostedEmptyState } from "../components/HostedEmptyState";
-import { SilanDeskApp } from "../silan/desk";
+import { SilanDeskApp, isLegacyDeskSearch } from "../silan/desk";
 import { useEnvironments } from "../state/environments";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const search = Route.useSearch();
+  const searchStr = useLocation({ select: (location) => location.searchStr });
   const { environments, isReady } = useEnvironments();
 
   if (
@@ -18,7 +19,7 @@ function ChatIndexRouteView() {
   ) {
     return <HostedEmptyState />;
   }
-  if (search.legacy === "1") {
+  if (search.legacy === "1" || isLegacyDeskSearch(searchStr, search)) {
     return <SilanConversation search={search} />;
   }
   return <SilanDeskApp />;

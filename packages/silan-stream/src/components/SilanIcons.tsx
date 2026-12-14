@@ -137,3 +137,23 @@ export function ChevronDownIcon(): ReactElement {
     </svg>
   );
 }
+
+export function SettingsGearIcon(): ReactElement {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="8" cy="8" r="2" />
+      <circle cx="8" cy="8" r="4.4" />
+      <path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l.99.99M11.11 11.11l.99.99M12.1 3.9l-.99.99M4.89 11.11l-.99.99" />
+    </svg>
+  );
+}

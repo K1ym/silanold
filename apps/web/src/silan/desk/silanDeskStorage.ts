@@ -27,6 +27,7 @@ export interface SilanDeskSnapshot {
   readonly connectionState: SilanDeskConnectionState;
   readonly lastSyncedLabel: string | null;
   readonly offlineReturnSummary: string | null;
+  readonly stalePulseNotice: string | null;
   readonly pendingControls: readonly SilanPendingControlCommand[];
   readonly statusBannerText: string | null;
   readonly activeTopicId: string;
@@ -137,6 +138,7 @@ export function computeDeskStatusBanner(input: {
   readonly lastSyncedLabel: string | null;
   readonly pendingControls: readonly SilanPendingControlCommand[];
   readonly offlineReturnSummary: string | null;
+  readonly stalePulseNotice?: string | null | undefined;
 }): string | null {
   const parts: string[] = [];
   if (input.connectionState === "offline") {
@@ -149,6 +151,9 @@ export function computeDeskStatusBanner(input: {
   if (input.pendingControls.length > 0) {
     const preview = input.pendingControls.map((item) => `「${item.text}」`).join("、");
     parts.push(`待送达控制令 ${input.pendingControls.length} 条：${preview}（重连后优先执行）`);
+  }
+  if (input.stalePulseNotice) {
+    parts.push(input.stalePulseNotice);
   }
   if (input.offlineReturnSummary) {
     parts.push(input.offlineReturnSummary);

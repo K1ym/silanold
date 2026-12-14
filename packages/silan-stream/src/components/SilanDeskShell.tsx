@@ -23,7 +23,7 @@ import {
   type SilanTopicItem,
 } from "../types.ts";
 import { SilanCanvasPane } from "./SilanCanvasPane.tsx";
-import { MemoryClockIcon, SplitCanvasIcon, StreamIcon } from "./SilanIcons.tsx";
+import { MemoryClockIcon, SettingsGearIcon, SplitCanvasIcon, StreamIcon } from "./SilanIcons.tsx";
 import { SilanMemoryView } from "./SilanMemoryView.tsx";
 import { SilanStream } from "./SilanStream.tsx";
 
@@ -130,8 +130,13 @@ export interface SilanDeskShellProps {
   readonly onDeleteMemory?: ((memoryId: string) => void) | undefined;
   readonly onSubmitMemorySentence?: ((sentence: string) => void) | undefined;
   readonly onSelectTopic?: ((topic: SilanTopicItem) => void) | undefined;
+  readonly onOpenSettings?: (() => void) | undefined;
   readonly onSlipAction?:
-    | ((slipId: string, action: "send" | "undo" | "tone", tone?: SilanToneMode) => void)
+    | ((
+        slipId: string,
+        action: "send" | "undo" | "tone",
+        tone?: SilanToneMode,
+      ) => void | boolean | Promise<void | boolean>)
     | undefined;
 }
 
@@ -157,6 +162,7 @@ export function SilanDeskShell({
   onDeleteMemory,
   onSubmitMemorySentence,
   onSelectTopic,
+  onOpenSettings,
   onSlipAction,
 }: SilanDeskShellProps): ReactElement {
   const [page, setPage] = useState<SilanDeskPage>(defaultPage);
@@ -281,6 +287,19 @@ export function SilanDeskShell({
           <MemoryClockIcon />
         </button>
         <span className="rail-gap" />
+        {onOpenSettings ? (
+          <button
+            type="button"
+            className="ric"
+            aria-label="设置"
+            onClick={() => {
+              setDrawerOpen(false);
+              onOpenSettings();
+            }}
+          >
+            <SettingsGearIcon />
+          </button>
+        ) : null}
         <span className="me-badge" aria-label={`本机主理人 ${userBadgeLabel}`}>
           {userBadgeLabel}
         </span>
@@ -378,11 +397,28 @@ export function SilanDeskShell({
             onToggleCanvas={handleToggleCanvas}
             onToneChange={(slipId, nextTone) => {
               setToneOverrides((prev) => ({ ...prev, [slipId]: nextTone }));
-              onSlipAction?.(slipId, "tone", nextTone);
+              void onSlipAction?.(slipId, "tone", nextTone);
             }}
-            onSendSlip={(slipId) => {
+            onSendSlip={(slipId, _draftText, tone) => {
               setSentSlipIds((prev) => new Set([...prev, slipId]));
-              onSlipAction?.(slipId, "send");
+              const outcome = onSlipAction?.(slipId, "send", tone);
+              if (outcome === false) {
+                setSentSlipIds((prev) => {
+                  const copy = new Set(prev);
+                  copy.delete(slipId);
+                  return copy;
+                });
+              } else if (outcome && typeof outcome === "object" && "then" in outcome) {
+                void outcome.then((accepted) => {
+                  if (accepted === false) {
+                    setSentSlipIds((prev) => {
+                      const copy = new Set(prev);
+                      copy.delete(slipId);
+                      return copy;
+                    });
+                  }
+                });
+              }
             }}
             onUndoSendSlip={(slipId) => {
               setSentSlipIds((prev) => {
@@ -390,7 +426,7 @@ export function SilanDeskShell({
                 copy.delete(slipId);
                 return copy;
               });
-              onSlipAction?.(slipId, "undo");
+              void onSlipAction?.(slipId, "undo", toneOverrides[slipId]);
             }}
             onToggleAudit={(groupId) => {
               setOpenAuditIds((prev) => {

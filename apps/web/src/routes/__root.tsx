@@ -16,6 +16,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react";
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
+import { isSilanDeskFullscreenLocation } from "../silan/desk";
 import { silanAppShell } from "../silan/shell/SilanShell";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
@@ -159,6 +160,10 @@ function RootRouteView() {
 
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
+  const isDeskFullscreen = useLocation({
+    select: (location) =>
+      isSilanDeskFullscreenLocation(location.pathname, location.searchStr, location.search),
+  });
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
@@ -219,7 +224,7 @@ function RootRouteBranch() {
   const appShell = (
     <CommandPalette>
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
-      <AppSidebarLayout showSidebar={!isWelcome} shell={silanAppShell}>
+      <AppSidebarLayout showSidebar={!isWelcome && !isDeskFullscreen} shell={silanAppShell}>
         <Outlet />
       </AppSidebarLayout>
     </CommandPalette>

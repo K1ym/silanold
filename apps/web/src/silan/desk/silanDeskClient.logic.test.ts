@@ -1,10 +1,17 @@
 import { DEFAULT_SILAN_CANVAS_DOCUMENT, compileTurnToOpenUILang } from "@silan/stream";
 import { describe, expect, it } from "vite-plus/test";
 
-import { validateSilanSearch } from "../../components/silan/SilanConversation.logic";
+import {
+  validateSilanNotesSearch,
+  validateSilanSearch,
+} from "../../components/silan/SilanConversation.logic";
+import { validateSilanHerSearch } from "../her/silanHer.logic";
+import { validateSilanInboxSearch } from "../inbox/silanInbox.logic";
 import {
   SILAN_DESK_ENDPOINTS,
   isControlCommandText,
+  isLegacyDeskSearch,
+  isSilanDeskFullscreenLocation,
   normalizeBootstrapPayload,
 } from "./silanDeskClient";
 import { createSilanDeskController } from "./silanDeskController";
@@ -150,9 +157,34 @@ describe("silanDeskClient SSE framing and incremental turn merger", () => {
     expect(doneStep.turns[0]?.userText).toBe("核对年鉴表 4 分母");
   });
 
-  it("supports S-05 dual-track ?legacy=1 search validation and offlineReturnSummary normalization", () => {
+  it("supports S-05 dual-track ?legacy=1 search validation, fullscreen Desk route detection, and offlineReturnSummary normalization", () => {
     expect(validateSilanSearch({ legacy: "1" })).toEqual({ legacy: "1" });
     expect(validateSilanSearch({ legacy: "0" })).toEqual({});
+    expect(validateSilanHerSearch({ legacy: "1", tab: "about" })).toEqual({
+      legacy: "1",
+      tab: "about",
+    });
+    expect(validateSilanHerSearch({ legacy: 1 })).toEqual({ legacy: "1" });
+    expect(validateSilanHerSearch({ legacy: "0" })).toEqual({});
+    expect(validateSilanNotesSearch({ legacy: "1" })).toEqual({ legacy: "1" });
+    expect(validateSilanInboxSearch({ legacy: "1", space: " billing " })).toEqual({
+      legacy: "1",
+      space: "billing",
+    });
+    expect(validateSilanInboxSearch({ legacy: "0" })).toEqual({});
+
+    expect(isLegacyDeskSearch("?legacy=1")).toBe(true);
+    expect(isLegacyDeskSearch("?tab=about&legacy=1")).toBe(true);
+    expect(isLegacyDeskSearch("?legacy=0", { legacy: "0" })).toBe(false);
+
+    for (const deskPath of ["/", "/silan", "/her", "/notes", "/inbox", "/her/"]) {
+      expect(isSilanDeskFullscreenLocation(deskPath, "")).toBe(true);
+      expect(isSilanDeskFullscreenLocation(deskPath, "?legacy=1", { legacy: "1" })).toBe(false);
+    }
+    for (const shellPath of ["/settings", "/settings/general", "/welcome", "/env-1/thread-1"]) {
+      expect(isSilanDeskFullscreenLocation(shellPath, "")).toBe(false);
+    }
+
     expect(isControlCommandText(" 停 ")).toBe(true);
     expect(isControlCommandText("别用那份旧研报")).toBe(true);
     expect(isControlCommandText("帮我算一下二期款")).toBe(false);
@@ -281,5 +313,110 @@ describe("silanDeskController offline snapshot and pending control priority queu
     expect(tail?.isStreaming).toBe(false);
     expect(tail?.openuiLang).toContain("root = Turn(");
     expect(tail?.openuiLang).toContain("anthropic.com");
+  });
+
+  it("reconciles ProjectPulseSlip via POST /api/silan/desk/pulse and rolls back on stale_world", async () => {
+    const pulseCalls: Array<{
+      readonly url: string;
+      readonly credentials: RequestCredentials | undefined;
+      readonly body: unknown;
+    }> = [];
+    let staleMode = true;
+
+    const pulseTurnLang = compileTurnToOpenUILang({
+      prose: "二期款晚了五天：",
+      pulseSlip: {
+        slipId: "slip-wang",
+        tiles: [{ label: "二期款", value: "¥18,000", status: "晚了 5 天", tone: "warn" }],
+        draftTitle: "拟好发给王经理的话",
+        calmDraft: "王经理好，麻烦看下二期款流程。",
+        softDraft: "王经理早，空了帮我瞄一眼二期款进度。",
+        actionLabel: "复制发给王经理",
+        receiptText: "已复制催款草稿",
+      },
+    });
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith(SILAN_DESK_ENDPOINTS.bootstrap)) {
+        return new Response(
+          JSON.stringify({
+            version: "1.2.1",
+            activeTopicId: "fiscal-contraction",
+            selectedModel: "Opus 5.5",
+            turns: [{ id: "turn-pulse-1", openuiLang: pulseTurnLang }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url === SILAN_DESK_ENDPOINTS.pulse) {
+        pulseCalls.push({
+          url,
+          credentials: init?.credentials,
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+        });
+        if (staleMode) {
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              status: "stale_world",
+              refreshedNote: "王经理二期款刚于 10 分钟前到账，已自动撤回旧催款草稿。",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const controller = createSilanDeskController({
+      fetchImpl: mockFetch,
+      storage: createMemoryStorage(),
+      formatClockTime: () => "11:20",
+    });
+
+    await controller.reconnectNow();
+    expect(await controller.submitSlipAction("slip-wang", "tone", "soft")).toBe(true);
+    expect(pulseCalls).toHaveLength(0);
+
+    const accepted = await controller.submitSlipAction("slip-wang", "send");
+    expect(accepted).toBe(false);
+    expect(pulseCalls).toEqual([
+      {
+        url: "/api/silan/desk/pulse",
+        credentials: "same-origin",
+        body: {
+          topicId: "fiscal-contraction",
+          slipId: "slip-wang",
+          action: "send",
+          tone: "soft",
+        },
+      },
+    ]);
+
+    const staleSnap = controller.getSnapshot();
+    expect(staleSnap.stalePulseNotice).toBe(
+      "王经理二期款刚于 10 分钟前到账，已自动撤回旧催款草稿。",
+    );
+    expect(staleSnap.statusBannerText).toContain("王经理二期款刚于 10 分钟前到账");
+    expect(staleSnap.turns[0]?.id).toMatch(/^turn-pulse-1:pulse-rev-\d+$/u);
+
+    controller.dismissOfflineSummary();
+    expect(controller.getSnapshot().stalePulseNotice).toBeNull();
+    expect(controller.getSnapshot().statusBannerText).toBeNull();
+
+    staleMode = false;
+    expect(await controller.submitSlipAction("slip-wang", "send", "calm")).toBe(true);
+    expect(pulseCalls.at(-1)?.body).toEqual({
+      topicId: "fiscal-contraction",
+      slipId: "slip-wang",
+      action: "send",
+      tone: "calm",
+    });
   });
 });

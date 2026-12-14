@@ -3,6 +3,7 @@ import type {
   SilanMemoryEntry,
   SilanReversibleRevision,
   SilanStreamTurnItem,
+  SilanToneMode,
   SilanTopicItem,
 } from "@silan/stream";
 
@@ -13,9 +14,13 @@ import {
   isControlCommandText,
   postDeskCanvasSync,
   postDeskMemorySync,
+  postDeskPulseAction,
   streamDeskTurn,
   type SilanDeskCanvasSyncRequest,
   type SilanDeskMemorySyncRequest,
+  type SilanDeskPulseAction,
+  type SilanDeskPulseRequest,
+  type SilanDeskPulseResult,
   type SilanPendingControlCommand,
 } from "./silanDeskClient";
 import { applyTurnSseEventToList } from "./silanDeskSse";
@@ -34,6 +39,57 @@ import {
 
 const SOURCE_JUST_NOW = "刚刚";
 type SnapshotDraft = Omit<SilanDeskSnapshot, "statusBannerText">;
+
+function turnContainsPulseSlip(turn: SilanStreamTurnItem, slipId: string): boolean {
+  if (turn.turnInput?.pulseSlip?.slipId === slipId) return true;
+  if (
+    turn.turnInput?.cards?.some(
+      (card) => card.kind === "ProjectPulseSlip" && card.slipId === slipId,
+    )
+  ) {
+    return true;
+  }
+  if (typeof turn.openuiLang === "string" && turn.openuiLang.includes(slipId)) return true;
+  return false;
+}
+
+function mergeServerTurnUpdate(
+  turns: readonly SilanStreamTurnItem[],
+  serverResult: Pick<Extract<SilanDeskPulseResult, { readonly status: "ok" }>, "turns" | "turn">,
+): readonly SilanStreamTurnItem[] | undefined {
+  if (serverResult.turns) return serverResult.turns;
+  const updated = serverResult.turn;
+  if (!updated) return undefined;
+  let replaced = false;
+  const next = turns.map((item) => {
+    if (item.id === updated.id) {
+      replaced = true;
+      return updated;
+    }
+    return item;
+  });
+  return replaced ? next : [...next, updated];
+}
+
+function bumpStalePulseTurnRevision(
+  turns: readonly SilanStreamTurnItem[],
+  slipId: string,
+  nextSeq: () => number,
+): readonly SilanStreamTurnItem[] {
+  const hasExactMatch = turns.some((turn) => turnContainsPulseSlip(turn, slipId));
+  return turns.map((turn) => {
+    const matches = hasExactMatch
+      ? turnContainsPulseSlip(turn, slipId)
+      : turn.turnInput?.pulseSlip !== undefined ||
+        (typeof turn.openuiLang === "string" && turn.openuiLang.includes("ProjectPulseSlip"));
+    if (!matches) return turn;
+    const baseId = turn.id.replace(/:pulse-rev-\d+$/u, "");
+    return {
+      ...turn,
+      id: `${baseId}:pulse-rev-${nextSeq()}`,
+    };
+  });
+}
 
 export interface SilanDeskControllerOptions {
   readonly fetchImpl?: typeof fetch | undefined;
@@ -58,6 +114,11 @@ export interface SilanDeskController {
   readonly updateCanvasHalfStep: (nextNote: SilanHalfStepMarginNote) => Promise<void>;
   readonly deleteMemory: (memoryId: string) => Promise<void>;
   readonly amendMemory: (sentence: string) => Promise<void>;
+  readonly submitSlipAction: (
+    slipId: string,
+    action: SilanDeskPulseAction,
+    tone?: SilanToneMode,
+  ) => Promise<boolean>;
   readonly dismissOfflineSummary: () => void;
 }
 
@@ -76,6 +137,7 @@ export function createSilanDeskController(
   let bootstrapAbort: AbortController | null = null;
   let activeFlushPromise: Promise<boolean> | null = null;
   let removeWindowListeners: (() => void) | null = null;
+  const slipTones = new Map<string, SilanToneMode>();
   const listeners = new Set<() => void>();
 
   const buildSnapshot = (draft: SnapshotDraft): SilanDeskSnapshot => ({
@@ -87,6 +149,7 @@ export function createSilanDeskController(
     connectionState: "connecting",
     lastSyncedLabel: cached.lastSyncedLabel,
     offlineReturnSummary: cached.payload.offlineReturnSummary,
+    stalePulseNotice: null,
     pendingControls: initialQueue,
     activeTopicId: cached.payload.activeTopicId,
     selectedModel: cached.payload.selectedModel,
@@ -106,6 +169,8 @@ export function createSilanDeskController(
         patch.offlineReturnSummary !== undefined
           ? patch.offlineReturnSummary
           : state.offlineReturnSummary,
+      stalePulseNotice:
+        patch.stalePulseNotice !== undefined ? patch.stalePulseNotice : state.stalePulseNotice,
       pendingControls: patch.pendingControls ?? state.pendingControls,
       activeTopicId: patch.activeTopicId ?? state.activeTopicId,
       selectedModel: patch.selectedModel ?? state.selectedModel,
@@ -333,7 +398,7 @@ export function createSilanDeskController(
     reconnectNow: () => bootstrapTopic(state.activeTopicId),
     flushPendingControls,
     async selectTopic(topic) {
-      commit({ activeTopicId: topic.id });
+      commit({ activeTopicId: topic.id, stalePulseNotice: null });
       await bootstrapTopic(topic.id);
     },
     async submitMessage(rawText, model, files = []) {
@@ -477,8 +542,56 @@ export function createSilanDeskController(
       saveCachedDeskSnapshot(storage, state, state.lastSyncedLabel);
       await syncMemoryRequest({ action: "amend", sentence: trimmed }, version);
     },
+    async submitSlipAction(slipId, action, tone) {
+      if (tone) {
+        slipTones.set(slipId, tone);
+      }
+      if (action === "tone") {
+        return true;
+      }
+      const resolvedTone: SilanToneMode = tone ?? slipTones.get(slipId) ?? "calm";
+      slipTones.set(slipId, resolvedTone);
+      const request: SilanDeskPulseRequest = {
+        topicId: state.activeTopicId,
+        slipId,
+        action,
+        tone: resolvedTone,
+      };
+      const result = await postDeskPulseAction(request, { fetchImpl: options?.fetchImpl });
+      if (result.status === "stale_world") {
+        const baseTurns = mergeServerTurnUpdate(state.turns, result) ?? state.turns;
+        const rolledBackTurns = bumpStalePulseTurnRevision(baseTurns, slipId, () => seq++);
+        const syncedAt = formatClock();
+        commit({
+          connectionState: "online",
+          lastSyncedLabel: syncedAt,
+          stalePulseNotice: result.refreshedNote,
+          turns: rolledBackTurns,
+        });
+        saveCachedDeskSnapshot(storage, state, syncedAt);
+        return false;
+      }
+      if (result.status === "ok") {
+        const updatedTurns = mergeServerTurnUpdate(state.turns, result);
+        const syncedAt = formatClock();
+        commit({
+          connectionState: "online",
+          lastSyncedLabel: syncedAt,
+          stalePulseNotice: null,
+          ...(updatedTurns ? { turns: updatedTurns } : {}),
+        });
+        saveCachedDeskSnapshot(storage, state, syncedAt);
+        return true;
+      }
+      if (result.status === "unmounted") {
+        commit({ connectionState: "local-preview" });
+        return true;
+      }
+      commit({ connectionState: "offline" });
+      return true;
+    },
     dismissOfflineSummary() {
-      commit({ offlineReturnSummary: null });
+      commit({ offlineReturnSummary: null, stalePulseNotice: null });
       saveCachedDeskSnapshot(storage, state, state.lastSyncedLabel);
     },
   };

@@ -1,7 +1,8 @@
 import "@silan/stream/styles/silanStream.css";
 import "./silanDeskApp.css";
 
-import { SilanDeskShell } from "@silan/stream";
+import { SilanDeskShell, type SilanDeskPage } from "@silan/stream";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 
 import { observeResize } from "../../lib/observeResize";
@@ -13,10 +14,19 @@ const DISMISS_SUMMARY_ACTION = "知道了";
 const NARROW_BREAKPOINT_PX = 620;
 
 export interface SilanDeskAppProps {
+  readonly defaultPage?: SilanDeskPage | undefined;
+  readonly defaultCanvasOpen?: boolean | undefined;
+  readonly onOpenSettings?: (() => void) | undefined;
   readonly controllerOptions?: SilanDeskControllerOptions | undefined;
 }
 
-export function SilanDeskApp({ controllerOptions }: SilanDeskAppProps = {}): ReactElement {
+export function SilanDeskApp({
+  defaultPage = "stream",
+  defaultCanvasOpen = false,
+  onOpenSettings,
+  controllerOptions,
+}: SilanDeskAppProps = {}): ReactElement {
+  const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [controller] = useState(() => createSilanDeskController(controllerOptions));
   const snapshot = useSyncExternalStore(
@@ -90,6 +100,9 @@ export function SilanDeskApp({ controllerOptions }: SilanDeskAppProps = {}): Rea
         ];
   const showReconnectButton =
     snapshot.connectionState === "offline" || snapshot.pendingControls.length > 0;
+  const showDismissNoticeButton = Boolean(
+    snapshot.offlineReturnSummary || snapshot.stalePulseNotice,
+  );
 
   return (
     <div
@@ -117,7 +130,7 @@ export function SilanDeskApp({ controllerOptions }: SilanDeskAppProps = {}): Rea
                 {RETRY_SYNC_ACTION}
               </button>
             ) : null}
-            {snapshot.offlineReturnSummary ? (
+            {showDismissNoticeButton ? (
               <button
                 type="button"
                 data-desk-sync-btn=""
@@ -131,6 +144,9 @@ export function SilanDeskApp({ controllerOptions }: SilanDeskAppProps = {}): Rea
       ) : null}
 
       <SilanDeskShell
+        key={`${defaultPage}:${defaultCanvasOpen ? "canvas" : "stream"}`}
+        defaultPage={defaultPage}
+        defaultCanvasOpen={defaultCanvasOpen}
         narrow={isNarrow}
         theme={hostTheme}
         topicTitle={activeTopic?.title}
@@ -139,6 +155,13 @@ export function SilanDeskApp({ controllerOptions }: SilanDeskAppProps = {}): Rea
         canvasDocument={snapshot.canvasDocument}
         memories={snapshot.memories}
         models={orderedModels}
+        onOpenSettings={() => {
+          if (onOpenSettings) {
+            onOpenSettings();
+            return;
+          }
+          void navigate({ to: "/settings" });
+        }}
         onSelectTopic={(topic) => {
           void controller.selectTopic(topic);
         }}
@@ -157,6 +180,7 @@ export function SilanDeskApp({ controllerOptions }: SilanDeskAppProps = {}): Rea
         onSubmitMemorySentence={(sentence) => {
           void controller.amendMemory(sentence);
         }}
+        onSlipAction={(slipId, action, tone) => controller.submitSlipAction(slipId, action, tone)}
       />
     </div>
   );
