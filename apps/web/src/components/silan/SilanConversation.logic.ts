@@ -34,6 +34,7 @@ export interface SilanSearch {
   readonly spaceId?: SilanSpaceId;
   readonly focusMessageId?: SilanMessageId;
   readonly focusRunId?: SilanRunId;
+  readonly legacy?: "1";
 }
 
 export function validateSilanSearch(search: Record<string, unknown>): SilanSearch {
@@ -42,12 +43,14 @@ export function validateSilanSearch(search: Record<string, unknown>): SilanSearc
   const spaceId = Option.getOrUndefined(spaceIdFromSearch(search.spaceId));
   const focusMessageId = Option.getOrUndefined(messageIdFromSearch(search.focusMessageId));
   const focusRunId = Option.getOrUndefined(runIdFromSearch(search.focusRunId));
+  const legacy = search.legacy === "1" ? ("1" as const) : undefined;
   return {
     ...(environmentId === undefined ? {} : { environmentId }),
     ...(conversationId === undefined ? {} : { conversationId }),
     ...(spaceId === undefined ? {} : { spaceId }),
     ...(focusMessageId === undefined ? {} : { focusMessageId }),
     ...(focusRunId === undefined ? {} : { focusRunId }),
+    ...(legacy === undefined ? {} : { legacy }),
   };
 }
 

@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { SilanConversation } from "../components/silan/SilanConversation";
 import { validateSilanSearch } from "../components/silan/SilanConversation.logic";
 import { HostedEmptyState } from "../components/HostedEmptyState";
+import { SilanDeskApp } from "../silan/desk";
 import { useEnvironments } from "../state/environments";
 
 function ChatIndexRouteView() {
@@ -17,7 +18,10 @@ function ChatIndexRouteView() {
   ) {
     return <HostedEmptyState />;
   }
-  return <SilanConversation search={search} />;
+  if (search.legacy === "1") {
+    return <SilanConversation search={search} />;
+  }
+  return <SilanDeskApp />;
 }
 
 export const Route = createFileRoute("/_chat/")({
