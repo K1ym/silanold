@@ -1924,6 +1924,42 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
               id, environment_id, owner_scope, principal_id, conversation_id, source_run_id,
               expires_at_ms, status, work_json
             ) VALUES (
+              ${activeWorkId}, ${owner.environmentId}, ${owner.ownerScope}, ${owner.principalId},
+              ${convId}, ${runId}, ${Date.parse("2026-12-07T00:00:00.000Z")},
+              'approved', '{}'
+            )
+          `;
+          yield* sql`
+            INSERT INTO silan_work_delegations (
+              work_id, attempt, thread_id, claim_id, directory, status, provider_sequence, delegation_json
+            ) VALUES (
+              ${activeWorkId}, 1, ${botThreadId}, 'claim-restart-1', '/tmp/restart-work',
+              'clarification', 1, '{"runId":"orch-run-restart-1"}'
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs (
+              run_id, thread_id, ordinal, provider, provider_thread_id, status, requested_at, completed_at, payload_json
+            ) VALUES (
+              'orch-run-restart-1', ${botThreadId}, 1, 'codex', NULL, 'waiting',
+              '2026-12-06T00:00:00.000Z', NULL, '{}'
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_turn_items (
+              turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+              parent_item_id, ordinal, type, status, updated_at, payload_json
+            ) VALUES (
+              ${botTurnItemId}, ${botThreadId}, 'orch-run-restart-1', NULL, NULL, NULL,
+              NULL, 1, 'secret_request', 'waiting', '2026-12-06T00:00:00.000Z',
+              '{"secretStatus":"pending"}'
+            )
+          `;
+          yield* sql`
+            INSERT INTO silan_work (
+              id, environment_id, owner_scope, principal_id, conversation_id, source_run_id,
+              expires_at_ms, status, work_json
+            ) VALUES (
               ${completedWorkId}, ${owner.environmentId}, ${owner.ownerScope}, ${owner.principalId},
               ${convId}, ${runId}, ${Date.parse("2026-12-07T00:00:00.000Z")},
               'completed', '{}'
@@ -1937,6 +1973,8 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
 
         yield* Effect.gen(function* () {
           const creds = yield* SilanCredentials.SilanCredentials;
+          yield* creds.expireAllPendingRequests();
+          yield* creds.reconcilePendingRequestsOnStartup();
 
           const reconciledExpired = yield* creds.getCredentialRequest(owner, expiredReqId);
           assert.isDefined(reconciledExpired);

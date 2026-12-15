@@ -352,7 +352,13 @@ jobs:
         run: vp run --filter @t3tools/desktop ensure:electron
 
       - name: Install browser secret helper build libraries
-        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config build-essential
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update --fix-missing && sudo apt-get install -y libsecret-1-dev pkg-config build-essential && exit 0
+            echo "apt-get attempt $attempt failed; retrying in 5s..." >&2
+            sleep 5
+          done
+          exit 1
 
       - name: Test
         run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' test

@@ -1,10 +1,9 @@
-import { Navigate, createFileRoute, redirect } from "@tanstack/react-router";
+import { Navigate, createFileRoute } from "@tanstack/react-router";
 
+// A copied thread link. On the hosted app its chooser shows first; this opens the thread after it.
 export const Route = createFileRoute("/threads/$environmentId/$threadId")({
-  beforeLoad: () => {
-    throw redirect({ to: "/silan", replace: true });
-  },
   component: function ThreadLinkRedirect() {
-    return <Navigate to="/silan" replace />;
+    const params = Route.useParams();
+    return <Navigate to="/$environmentId/$threadId" params={params} search replace />;
   },
 });

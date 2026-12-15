@@ -25,7 +25,7 @@ import {
 } from "@t3tools/contracts/silan/domain";
 import { SilanWorkId, type SilanWork } from "@t3tools/contracts/silan/work";
 import { useState } from "react";
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -224,7 +224,11 @@ function ExpandAndReturnHarness({
           failure={false}
           onPrimary={() => {}}
           onSecondary={() => {}}
-          onRememberSelection={() => {
+        />
+        <Link
+          to="/$environmentId/$threadId"
+          params={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+          onClick={() => {
             recordSilanExpandToThread({
               threadRef: scopeThreadRef(ENV_ID, THREAD_ID),
               origin: {
@@ -235,7 +239,9 @@ function ExpandAndReturnHarness({
               scrollEnvironmentId: ENV_ID,
             });
           }}
-        />
+        >
+          Expand to thread
+        </Link>
       </div>
     </div>
   );

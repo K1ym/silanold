@@ -1,8 +1,6 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
+// The _chat layout owns ChatView so draft promotion keeps it mounted.
 export const Route = createFileRoute("/_chat/draft/$draftId")({
-  beforeLoad: () => {
-    throw redirect({ to: "/silan", replace: true });
-  },
   component: () => null,
 });

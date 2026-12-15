@@ -59,6 +59,7 @@ import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
+import { useEnvironments } from "../state/environments";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { readProject } from "../state/entities";
 
@@ -160,11 +161,26 @@ function RootRouteView() {
 
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const isDeskFullscreen = useLocation({
+  const hasExplicitEnvironment = useLocation({
+    select: (location) => {
+      const query = location.searchStr.startsWith("?")
+        ? location.searchStr.slice(1)
+        : location.searchStr;
+      return Boolean(new URLSearchParams(query).get("environmentId")?.trim());
+    },
+  });
+  const isDeskRoute = useLocation({
     select: (location) =>
       isSilanDeskFullscreenLocation(location.pathname, location.searchStr, location.search),
   });
   const { authGateState } = Route.useRouteContext();
+  const { environments, isReady: environmentsReady } = useEnvironments();
+  const isHostedUnconnected =
+    authGateState.status === "hosted-static" &&
+    !hasExplicitEnvironment &&
+    environmentsReady &&
+    environments.length === 0;
+  const isDeskFullscreen = Boolean(silanAppShell) && isDeskRoute && !isHostedUnconnected;
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
