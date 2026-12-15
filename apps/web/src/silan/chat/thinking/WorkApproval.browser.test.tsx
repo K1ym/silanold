@@ -22,7 +22,7 @@ import {
   type SilanWorkExecutorOption,
 } from "@t3tools/contracts/silan/work";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
@@ -246,7 +246,7 @@ it("submits selected model and thinking level with startImmediately when approvi
   await userEvent.click(
     singleScreen.getByRole("button", { name: /Model and thinking level: GPT-5\.4 · High/i }),
   );
-  await userEvent.click(singleScreen.getByRole("menuitemradio", { name: "Extra high" }));
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Extra high" }));
   await expect.element(singleScreen.getByText("GPT-5.4 · Extra high")).toBeVisible();
 
   await userEvent.click(singleScreen.getByRole("button", { name: "Allow" }));
@@ -625,15 +625,15 @@ it("renders the 492px 3-part recovery card and opens the 2-layer citation source
 
   const chip = screen.getByRole("button", { name: "11·18 Run tests freely" });
   await userEvent.hover(chip);
-  await expect.element(screen.getByText("What you said on 11·18")).toBeVisible();
+  await expect.element(page.getByText("What you said on 11·18")).toBeVisible();
   await expect
-    .element(screen.getByText("Run unit and empty-DB migration tests anytime without asking."))
+    .element(page.getByText("Run unit and empty-DB migration tests anytime without asking."))
     .toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: /Don't use this time/i }))
+    .element(page.getByRole("button", { name: /Don't use this time/i }))
     .not.toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole("button", { name: /Pause this/i }));
+  await userEvent.click(page.getByRole("button", { name: /Pause this/i }));
   expect(onPauseEntity).toHaveBeenCalledTimes(1);
   expect(onPauseEntity).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "memory" }),
@@ -662,8 +662,8 @@ it("renders the 492px 3-part recovery card and opens the 2-layer citation source
     </div>,
   );
   await userEvent.hover(screen.getByRole("button", { name: "11·18 Run tests freely" }));
-  await expect.element(screen.getByText("Paused")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Resume" }));
+  await expect.element(page.getByText("Paused")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Resume" }));
   expect(onPauseEntity).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "memory" }),
     "resume",
