@@ -1,6 +1,6 @@
 import { ControlledOutlet, MetacogPreflight } from "@silan/drivers";
 import type { SourceRecord } from "@silan/mind";
-import { extractBareUrlBookmark, stripMachineTimingHeaders } from "@silan/stream";
+import { extractBareUrlBookmark, stripMachineTimingHeaders } from "@silan/stream/headless";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

@@ -3,7 +3,6 @@ import "../runtime/openuiEnv.ts";
 import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
 
-import type { SilanPrimaryCardKind } from "../types.ts";
 import {
   EditorialShift,
   LinkBookmark,
@@ -14,12 +13,9 @@ import {
   SourcePills,
 } from "./cards.tsx";
 import { HighlightedText } from "./context.tsx";
+import { SILAN_PRIMARY_CARD_PRIORITY } from "./schemas.ts";
 
-export const SILAN_PRIMARY_CARD_PRIORITY: Readonly<Record<SilanPrimaryCardKind, number>> = {
-  ProjectPulseSlip: 3,
-  ManuscriptFolioCard: 2,
-  EditorialShift: 1,
-};
+export { SILAN_PRIMARY_CARD_PRIORITY };
 
 function getPrimaryCardPriority(typeName: string | undefined): number {
   if (typeName === "ProjectPulseSlip") return SILAN_PRIMARY_CARD_PRIORITY.ProjectPulseSlip;

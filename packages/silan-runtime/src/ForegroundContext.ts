@@ -5,7 +5,7 @@ import type {
   SilanEditorialShiftInput,
   SilanLinkBookmarkInput,
   SilanTurnCompileInput,
-} from "@silan/stream";
+} from "@silan/stream/headless";
 
 import type { S2ToolSideEffects } from "./NativeToolLoop.ts";
 import type { PlaybookRecord } from "./RuntimeTypes.ts";

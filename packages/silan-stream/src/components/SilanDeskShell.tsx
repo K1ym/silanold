@@ -8,6 +8,7 @@ import {
   resolveInStreamControlReply,
 } from "../state/transitions.ts";
 import {
+  DEFAULT_SILAN_BASELINE_TURNS,
   DEFAULT_SILAN_CANVAS_DOCUMENT,
   DEFAULT_SILAN_MEMORIES,
   DEFAULT_SILAN_MODELS,
@@ -27,86 +28,7 @@ import { MemoryClockIcon, SettingsGearIcon, SplitCanvasIcon, StreamIcon } from "
 import { SilanMemoryView } from "./SilanMemoryView.tsx";
 import { SilanStream } from "./SilanStream.tsx";
 
-export const DEFAULT_SILAN_BASELINE_TURNS: readonly SilanStreamTurnItem[] = [
-  {
-    id: "turn-link-editorial",
-    userBookmark: {
-      title: "What 500,000 People Want from AI",
-      domain: "anthropic.com · Research Report",
-      monogram: "A",
-    },
-    turnInput: {
-      prose:
-        "主文说编程已占大模型日常用量的近一半，但我顺手核了页面底部的附录底表：原分母剔除了 38% 的短会话与移动端样本。把这块算回去，结论正好反过来：",
-      editorialShift: {
-        currentValue: "61.0%",
-        previousValue: "49.2%",
-        badge: "补回 38% 被剔除短会话分母后",
-        segments: [61, 30, 9],
-        legends: ["日常商量、改话与理乱事 61%", "编程与技术 30%", "其他 9%"],
-      },
-      sources: {
-        sourceGroupId: "a_link",
-        pills: ["appendix_weights.csv · 4,210 行"],
-        excerpts: [
-          "抓取报告正文与附录 appendix_weights.csv 第 14–19 列",
-          "发现主文图 2 将 weight=0.382 的未分类短对话设为 excluded，重算全量比例",
-        ],
-      },
-    },
-  },
-  {
-    id: "turn-pulse-slip",
-    userText: "王经理昨晚说想加两页成分故事，顺便帮我看下二期款是不是该到了",
-    userFiles: ["微信截图.png", "年度合同.pdf"],
-    turnInput: {
-      prose:
-        "二期款已经晚了五天；昨晚新提的两页不在原合同范围内，按你定过的规矩先报价再动笔。我把账和要发的话拢在一块了：",
-      pulseSlip: {
-        slipId: "slip-wang",
-        tiles: [
-          { label: "首款", value: "¥18,000", status: "11 月 12 日已到", tone: "ok" },
-          { label: "二期款", value: "¥18,000", status: "晚了 5 天", tone: "warn" },
-          { label: "成分故事 2 页", value: "+ ¥3,200", status: "合同第 4 条增项", tone: "warn" },
-        ],
-        draftTitle: "拟好发给王经理的话",
-        calmDraft:
-          "王经理好，第二笔款 ¥18,000 按合同是 12 月 5 日到，麻烦帮忙看下流程走到哪了。另外成分故事那两页属于合同外新增，按第 4 条报价 ¥3,200，您确认后我这边就开始写。",
-        softDraft:
-          "王经理早，咱们二期款按合同是 5 号走完，您空了帮我瞄一眼财务进度。另外昨晚提的两页成分故事不在原合同里，按第 4 条算增项是 ¥3,200，您点头我今天就开写。",
-        actionLabel: "复制发给王经理",
-        receiptText: "已复制催款与增项报价，周五未回音再提醒你",
-        footnote: "FAQ 第 5 版已按上次温和口径改妥",
-        defaultTone: "calm",
-      },
-      sources: {
-        sourceGroupId: "a_follow",
-        pills: ["年度合同.pdf §4", "收款台账"],
-        excerpts: [
-          "核对合同第 4 条：范围外增项按 ¥1,600/页计",
-          "命中 10 月 19 日规矩：客户临时加活先报增项价再动笔",
-        ],
-      },
-    },
-  },
-  {
-    id: "turn-folio-canvas",
-    turnInput: {
-      timeKicker: "昨晚 23:15",
-      prose:
-        "目录新进的《财政年鉴表 4》把第三段“转移支付兜底”那句推翻了，我先替你在原稿里改实了，和前天写 AI 那篇一样，都是把“没出事”当成了“能撑住”。",
-      manuscriptFolio: {
-        folioId: "folio-fiscal-3",
-        title: "三、偿债现金流的口径错觉",
-        kicker: "已替你核改第 3 段 · 写下去即保留",
-        excerpt:
-          "表 4 分省决算里 83.6% 的转移支付已锁死专项用途，19 个样本省的县级可统筹净余额实为 -4.2%…",
-        revertedKicker: "已恢复原句",
-        revertedExcerpt: "账面上似乎可由上级转移支付兜底覆盖。只要年内未出现公开城投技术性违约…",
-      },
-    },
-  },
-];
+export { DEFAULT_SILAN_BASELINE_TURNS };
 
 export interface SilanDeskShellProps {
   readonly defaultPage?: SilanDeskPage | undefined;
@@ -237,7 +159,7 @@ export function SilanDeskShell({
       data-split={isSplit ? "true" : "false"}
       data-theme={theme === "auto" ? undefined : theme}
     >
-      <nav className="rail" aria-label="案头侧轨导航">
+      <nav className="rail" data-silan-rail="" aria-label="案头侧轨导航">
         <button
           type="button"
           className="ric logo"

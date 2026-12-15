@@ -26,7 +26,7 @@ import {
   type SilanCandidateCardInput,
   type SilanCompiledTurnOutput,
   type SilanEditorialShiftInput,
-} from "@silan/stream";
+} from "@silan/stream/headless";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";

@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { ControlledOutlet, SessionBackends, WarmSessionPool } from "@silan/drivers";
 import { SilanMind, layer as silanMindLayer } from "@silan/mind";
-import { parseOpenUILangSafely } from "@silan/stream";
+import { parseOpenUILangSafely } from "@silan/stream/headless";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

@@ -8,6 +8,10 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./headless": {
+      "types": "./src/headless.ts",
+      "import": "./src/headless.ts"
+    },
     "./compiler": {
       "types": "./src/compiler/index.ts",
       "import": "./src/compiler/index.ts"

@@ -68,8 +68,10 @@ try {
     await page.locator("[data-silan-onboarding-browse]").click({ timeout: STEP_TIMEOUT_MS });
     step = "waiting for the Silan navigation rail";
     await page.locator("nav[data-silan-rail]").waitFor({ timeout: STEP_TIMEOUT_MS });
-    step = "waiting for the live Silan sidebar";
-    await page.locator("div[data-silan-sidebar-list]").waitFor({ timeout: STEP_TIMEOUT_MS });
+    step = "waiting for the live Silan desk or sidebar";
+    await page
+      .locator("[data-silan-desk-app], div[data-silan-sidebar-list]")
+      .waitFor({ timeout: STEP_TIMEOUT_MS });
   } catch (error) {
     NodeFS.mkdirSync(artifactsDir, { recursive: true });
     await page

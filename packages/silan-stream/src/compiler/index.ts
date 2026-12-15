@@ -9,7 +9,11 @@ import {
   type StreamParser,
 } from "@openuidev/lang-core";
 
-import { SILAN_PRIMARY_CARD_PRIORITY, silanOpenUILibrary } from "../library/index.ts";
+import {
+  SILAN_LIBRARY_JSON_SCHEMA,
+  SILAN_PRIMARY_CARD_PRIORITY,
+  SILAN_REGISTERED_COMPONENTS,
+} from "../library/schemas.ts";
 import type {
   SilanCandidateCardInput,
   SilanCompiledTurnOutput,
@@ -311,7 +315,6 @@ export function compileTurnToOpenUILang(turnInput: SilanTurnCompileInput): strin
   return compileTurnDetailed(turnInput).openuiLang;
 }
 
-const SILAN_LIBRARY_JSON_SCHEMA = silanOpenUILibrary.toJSONSchema();
 const SILAN_STATIC_PARSER = createParser(SILAN_LIBRARY_JSON_SCHEMA, "Turn");
 
 export function createSilanStreamParser(): StreamParser {
@@ -321,12 +324,12 @@ export function createSilanStreamParser(): StreamParser {
 function elementHasRenderableContent(root: ElementNode | null): boolean {
   if (!root) return false;
   if (root.typeName !== "Turn") {
-    return Boolean(silanOpenUILibrary.components[root.typeName]);
+    return SILAN_REGISTERED_COMPONENTS.has(root.typeName);
   }
   const items = root.props["items"];
   if (!Array.isArray(items)) return false;
   return items.some(
-    (child) => isElementNode(child) && Boolean(silanOpenUILibrary.components[child.typeName]),
+    (child) => isElementNode(child) && SILAN_REGISTERED_COMPONENTS.has(child.typeName),
   );
 }
 
