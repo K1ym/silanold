@@ -14,19 +14,14 @@ import type {
 import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
 import type { SilanSpaceMount } from "@t3tools/contracts/silan/spaces";
 import { T, useGT } from "gt-react";
-import {
-  ArrowUpRightIcon,
-  EllipsisIcon,
-  FileTextIcon,
-  FolderIcon,
-  MessageCircleIcon,
-  PlusIcon,
-  XIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, EllipsisIcon, FolderIcon, PlusIcon, XIcon } from "lucide-react";
 
+import { PierreEntryIcon } from "../../components/chat/PierreEntryIcon";
 import { Button, InlineButton } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
+import { useTheme } from "../../hooks/useTheme";
+import { hasSpecificPierreIconForFileName } from "../../pierre-icons";
 import { useEnvironmentQuery } from "../../state/query";
 import { vcsEnvironment } from "../../state/vcs";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
@@ -34,6 +29,7 @@ import { SilanCompanionAvatar } from "../silanAvatars";
 import { SpaceLinkPicker } from "./SpaceLinkPicker";
 import {
   isNoteEditedBySilan,
+  resolveSpaceNoteIconPath,
   shortenSilanDisplayPath,
   type SilanMountShareTarget,
   type SilanSpaceWorkflowStub,
@@ -176,7 +172,7 @@ function SpaceMountItemRow({
     <div
       data-silan-space-mount-row={projectId}
       data-silan-space-mount-primary={isDefault ? "true" : "false"}
-      className="flex items-center justify-between gap-3 rounded-xl border border-border/75 bg-background px-3.5 py-2.5"
+      className="flex items-center justify-between gap-3 py-2.5"
     >
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <FolderIcon
@@ -204,7 +200,7 @@ function SpaceMountItemRow({
               </span>
             ) : null}
             {missing ? (
-              <span className="rounded-full bg-silan-ochre-surface px-2 py-0.5 text-2xs text-silan-ochre-foreground">
+              <span className="rounded-sm bg-silan-ochre-surface px-1.5 py-0.5 text-2xs text-silan-ochre-foreground">
                 <T>Path unavailable</T>
               </span>
             ) : null}
@@ -318,11 +314,18 @@ export function SpaceTopicsSection({
   );
 
   return (
-    <section className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-medium text-muted-foreground">
-          <T>Topics</T>
-        </h2>
+    <section className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-xs font-medium text-foreground">
+            <T>Topics</T>
+          </h2>
+          {spaceTopics.length > 0 ? (
+            <span className="text-2xs font-normal text-muted-foreground tabular-nums">
+              {spaceTopics.length}
+            </span>
+          ) : null}
+        </div>
         {shownTopics.length > 0 ? (
           <div className="flex items-center gap-1">
             {looseTopics.length > 0 ? renderLinkTopicPicker("end") : null}
@@ -337,7 +340,7 @@ export function SpaceTopicsSection({
       {shownTopics.length === 0 ? (
         <div
           data-silan-space-empty-topics=""
-          className="space-y-2.5 rounded-xl bg-silan-mist px-4 py-3.5 text-xs text-muted-foreground"
+          className="space-y-2 py-2.5 text-xs text-muted-foreground"
         >
           <p>
             <T>No topics in this space yet. Start a new one below or pull in an existing topic.</T>
@@ -351,25 +354,21 @@ export function SpaceTopicsSection({
           </div>
         </div>
       ) : (
-        <div className="-mx-2.5 space-y-0.5">
+        <div className="divide-y divide-border/60">
           {shownTopics.map((topic) => (
             <div
               key={topic.id}
-              className="group/topic flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors duration-(--silan-dur-press,120ms) ease-out hover:bg-silan-row motion-reduce:transition-none"
+              className="group/topic flex items-center justify-between gap-2.5 py-2.5 transition-colors duration-(--silan-dur-press,120ms) ease-out motion-reduce:transition-none"
             >
               <button
                 type="button"
                 onClick={() => onOpenTopic(topic.id)}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-start outline-none"
+                className="flex min-w-0 flex-1 cursor-pointer items-baseline justify-between gap-3 text-start outline-none"
               >
-                <MessageCircleIcon
-                  aria-hidden="true"
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                />
-                <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                <span className="min-w-0 flex-1 truncate text-sm leading-5 font-medium text-foreground group-hover/topic:text-primary">
                   {topic.title || gt("Untitled topic")}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
                   {formatDayAwareTimestamp(topic.lastMessageAt ?? topic.updatedAt, "locale")}
                 </span>
               </button>
@@ -423,6 +422,7 @@ export function SpaceNotesSection({
   readonly onLinkNote: (page: SilanNotePage, targetSpaceId: SilanSpaceId | null) => void;
 }) {
   const gt = useGT();
+  const { resolvedTheme } = useTheme();
   const shownNotes = limit ? spaceNotes.slice(0, limit) : spaceNotes;
   const renderLinkNotePicker = (align: "start" | "end") => (
     <SpaceLinkPicker
@@ -440,11 +440,18 @@ export function SpaceNotesSection({
   );
 
   return (
-    <section className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-medium text-muted-foreground">
-          <T>Notes</T>
-        </h2>
+    <section className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-xs font-medium text-foreground">
+            <T>Notes</T>
+          </h2>
+          {spaceNotes.length > 0 ? (
+            <span className="text-2xs font-normal text-muted-foreground tabular-nums">
+              {spaceNotes.length}
+            </span>
+          ) : null}
+        </div>
         {shownNotes.length > 0 ? (
           <div className="flex items-center gap-1">
             {unlinkedNotes.length > 0 ? renderLinkNotePicker("end") : null}
@@ -459,7 +466,7 @@ export function SpaceNotesSection({
       {shownNotes.length === 0 ? (
         <div
           data-silan-space-empty-notes=""
-          className="space-y-2.5 rounded-xl bg-silan-mist px-4 py-3.5 text-xs text-muted-foreground"
+          className="space-y-2 py-2.5 text-xs text-muted-foreground"
         >
           <p>
             <T>No notes in this space yet. Create a new note or link an existing one.</T>
@@ -473,36 +480,38 @@ export function SpaceNotesSection({
           </div>
         </div>
       ) : (
-        <div className="-mx-2.5 space-y-0.5">
+        <div className="divide-y divide-border/60">
           {shownNotes.map((page) => {
             const editedBySilan = isNoteEditedBySilan(page);
             const cleanTitle = page.title.trim() || gt("Untitled note");
+            const iconPath = resolveSpaceNoteIconPath(
+              cleanTitle,
+              page.fields?.kind,
+              hasSpecificPierreIconForFileName,
+            );
             return (
               <div
                 key={page.id}
-                className="group/note flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors duration-(--silan-dur-press,120ms) ease-out hover:bg-silan-row motion-reduce:transition-none"
+                className="group/note flex items-center justify-between gap-2 py-2.5 transition-colors duration-(--silan-dur-press,120ms) ease-out motion-reduce:transition-none"
               >
                 <button
                   type="button"
                   onClick={() => onOpenNote(page.id)}
-                  className="relative flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-start outline-none"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-start outline-none"
                 >
-                  {editedBySilan ? (
-                    <span
-                      aria-hidden="true"
-                      data-silan-note-edited-rule=""
-                      className="pointer-events-none absolute inset-y-0.5 -start-2 w-0.5 rounded-full bg-silan-ochre"
-                    />
-                  ) : null}
-                  <FileTextIcon
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0 text-muted-foreground"
+                  <PierreEntryIcon
+                    pathValue={iconPath}
+                    kind="file"
+                    theme={resolvedTheme}
+                    className="size-4 shrink-0"
                   />
-                  <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                  <span className="min-w-0 flex-1 truncate text-sm leading-5 font-medium text-foreground group-hover/note:text-primary">
                     {cleanTitle}
                   </span>
                   {editedBySilan ? (
-                    <span className="shrink-0 text-2xs text-silan-ochre-foreground">Silan</span>
+                    <span className="shrink-0 text-2xs font-normal text-muted-foreground">
+                      Silan
+                    </span>
                   ) : null}
                 </button>
                 <span className="opacity-0 transition-opacity duration-(--silan-dur-press,120ms) ease-out group-hover/note:opacity-100 focus-within:opacity-100 motion-reduce:transition-none">
@@ -556,9 +565,9 @@ export function SpaceCompanionsAndMountsSection({
   const gt = useGT();
   return (
     <div className="space-y-6">
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-medium text-muted-foreground">
+      <section className="space-y-1">
+        <div className="flex items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
+          <h2 className="text-xs font-medium text-foreground">
             <T>Companions</T>
           </h2>
           <Menu>
@@ -584,7 +593,7 @@ export function SpaceCompanionsAndMountsSection({
         </div>
 
         {spaceBots.length === 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border/80 px-3.5 py-3 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-muted-foreground">
             <span>
               <T>Only Silan is in this space right now. Add a Bot when work splits cleanly.</T>
             </span>
@@ -593,16 +602,16 @@ export function SpaceCompanionsAndMountsSection({
             </InlineButton>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="divide-y divide-border/60">
             {spaceBots.map((bot) => (
               <div
                 key={bot.id}
-                className="group/bot flex items-center gap-3 rounded-xl border border-border/75 bg-background px-3.5 py-2.5 hover:bg-silan-row"
+                className="group/bot flex items-center justify-between gap-3 py-2.5"
               >
                 <button
                   type="button"
                   onClick={() => onOpenBot(bot.id)}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start outline-none"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-start outline-none"
                 >
                   <SilanCompanionAvatar
                     avatar={{
@@ -611,7 +620,7 @@ export function SpaceCompanionsAndMountsSection({
                       summary: bot.summary,
                       runnerInstanceId: silanBotRunnerInstanceId(bot.defaultRunner),
                     }}
-                    diameterPx={28}
+                    diameterPx={24}
                     state={
                       bot.activity.state === "needsYou"
                         ? "wait"
@@ -623,10 +632,10 @@ export function SpaceCompanionsAndMountsSection({
                     }
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-foreground">
+                    <span className="block truncate text-sm leading-5 font-medium text-foreground group-hover/bot:text-primary">
                       {bot.name}
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="block truncate text-xs font-normal text-muted-foreground">
                       {bot.activity.headline ?? bot.summary}
                     </span>
                   </span>
@@ -647,9 +656,9 @@ export function SpaceCompanionsAndMountsSection({
         )}
       </section>
 
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-medium text-muted-foreground">
+      <section className="space-y-1">
+        <div className="flex items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
+          <h2 className="text-xs font-medium text-foreground">
             <T>Mounts</T>
           </h2>
           <Button size="xs" variant="ghost" onClick={onOpenMountDialog}>
@@ -661,7 +670,7 @@ export function SpaceCompanionsAndMountsSection({
         {resolvedMounts.length === 0 ? (
           <div
             data-silan-space-zero-mounts=""
-            className="rounded-xl bg-silan-mist px-4 py-3 text-xs text-muted-foreground"
+            className="py-2.5 text-xs leading-5 text-muted-foreground"
           >
             <span>
               <T>
@@ -671,7 +680,7 @@ export function SpaceCompanionsAndMountsSection({
             </span>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="divide-y divide-border/60">
             {resolvedMounts.map((item) => {
               const siblingSpaces = (mountSharingMap.get(item.projectId) ?? []).filter(
                 (s) => s.spaceId !== spaceId,
@@ -706,37 +715,60 @@ export function SpaceCompanionsAndMountsSection({
 
 export function SpaceCredentialsSummaryRow({
   spaceDedicatedCount,
+  spaceCredentialNames = [],
+  expiringSoonCount = 0,
   pendingRequestCount,
   onOpenCredentials,
   onOpenPendingRequests,
 }: {
   readonly spaceDedicatedCount: number;
+  readonly spaceCredentialNames?: ReadonlyArray<string>;
+  readonly expiringSoonCount?: number;
   readonly pendingRequestCount: number;
   readonly onOpenCredentials: () => void;
   readonly onOpenPendingRequests: () => void;
 }) {
   const gt = useGT();
+  const namedPreview =
+    spaceCredentialNames.length > 0
+      ? spaceCredentialNames.length <= 2
+        ? spaceCredentialNames.join(", ")
+        : `${spaceCredentialNames.slice(0, 2).join(", ")} +${spaceCredentialNames.length - 2}`
+      : null;
+
   const sentence =
     spaceDedicatedCount === 0
-      ? gt("No dedicated credentials are bound to this space yet.")
-      : gt(
-          "{count, plural, one {# dedicated credential is bound to this space.} other {# dedicated credentials are bound to this space.}}",
-          { count: spaceDedicatedCount },
-        );
+      ? gt("No dedicated credentials bound to this space.")
+      : namedPreview
+        ? gt("Dedicated credentials · {names}", { names: namedPreview })
+        : gt(
+            "{count, plural, one {# dedicated credential bound to this space.} other {# dedicated credentials bound to this space.}}",
+            { count: spaceDedicatedCount },
+          );
+
+  const hasGentlePrompt = pendingRequestCount > 0 || expiringSoonCount > 0;
 
   return (
     <div
       data-silan-space-credentials-summary=""
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/60 pt-3.5 text-xs text-muted-foreground"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground"
     >
-      <p className="leading-relaxed">
+      <p className="flex flex-wrap items-center gap-1.5 leading-relaxed">
+        {hasGentlePrompt ? (
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-silan-ochre" />
+        ) : null}
         <span>{sentence}</span>
         {pendingRequestCount > 0 ? (
-          <span className="ms-1.5 text-silan-ochre-foreground">
+          <span className="text-silan-ochre-foreground">
+            ·{" "}
             {gt(
-              "{count, plural, one {# credential request is waiting for your input.} other {# credential requests are waiting for your input.}}",
+              "{count, plural, one {# request awaiting confirmation} other {# requests awaiting confirmation}}",
               { count: pendingRequestCount },
             )}
+          </span>
+        ) : expiringSoonCount > 0 ? (
+          <span className="text-silan-ochre-foreground">
+            · {gt("{count} expiring soon", { count: expiringSoonCount })}
           </span>
         ) : null}
       </p>
@@ -760,25 +792,22 @@ export function SpaceWorkflowsSection({
   readonly workflows: ReadonlyArray<SilanSpaceWorkflowStub>;
 }) {
   return (
-    <section className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-medium text-muted-foreground">
+    <section className="space-y-1">
+      <div className="flex items-baseline justify-between border-b border-border/75 pb-1.5">
+        <h2 className="text-xs font-medium text-foreground">
           <T>Workflows</T>
         </h2>
       </div>
       {workflows.length === 0 ? (
-        <div className="rounded-xl bg-silan-mist px-4 py-3 text-xs text-muted-foreground">
+        <div className="py-2.5 text-xs text-muted-foreground">
           <T>No workflows configured in this space yet.</T>
         </div>
       ) : (
-        <div className="space-y-1.5">
+        <div className="divide-y divide-border/60">
           {workflows.map((wf) => (
-            <div
-              key={wf.id}
-              className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-2 text-xs"
-            >
+            <div key={wf.id} className="flex items-center justify-between py-2.5 text-xs">
               <span className="font-medium text-foreground">{wf.title}</span>
-              <span className="text-muted-foreground">{wf.scheduleLabel}</span>
+              <span className="text-muted-foreground tabular-nums">{wf.scheduleLabel}</span>
             </div>
           ))}
         </div>

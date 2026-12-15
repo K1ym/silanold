@@ -3,6 +3,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { useRef, type ComponentProps } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { cn } from "../../lib/utils";
 import {
   serializeTableElementToCsv,
   serializeTableElementToMarkdown,
@@ -13,7 +14,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
 
-export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
+export function MarkdownTable({ children, className, ...props }: ComponentProps<"table">) {
   const gt = useGT();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const { copyToClipboard, isCopied: copied } = useCopyToClipboard<"markdown" | "csv">({
@@ -35,12 +36,24 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   };
 
   return (
-    <div ref={containerRef} className="chat-markdown-table-container">
+    <div
+      ref={containerRef}
+      data-markdown-table=""
+      className="chat-markdown-table-container group/md-table relative"
+    >
       <ScrollArea radius="none" chainVerticalScroll scrollFade className="w-full max-w-full">
-        <table {...props}>{children}</table>
+        <table {...props} className={cn("tabular-nums", className)}>
+          {children}
+        </table>
       </ScrollArea>
-      {/* Stays within the row's px-1: the chat lane clips sideways overflow. */}
-      <div className="mt-0.5 -mx-1 flex items-center justify-end select-none">
+      <div
+        className={cn(
+          "absolute top-0.5 end-0 z-10 flex items-center rounded-md bg-background/90 select-none transition-opacity duration-150 ease-out motion-reduce:transition-none",
+          copied
+            ? "opacity-100"
+            : "opacity-0 group-hover/md-table:opacity-100 group-focus-within/md-table:opacity-100 has-[[data-popup-open]]:opacity-100",
+        )}
+      >
         <Menu>
           <Tooltip>
             <TooltipTrigger

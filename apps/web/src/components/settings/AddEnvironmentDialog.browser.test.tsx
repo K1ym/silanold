@@ -95,6 +95,13 @@ describe("AddEnvironmentDialog", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Connect computer" }));
     await expect.element(page.getByText("Connect your other computers")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Sign in with the same account to reconnect across desktop, web, and mobile, or connect directly with a pairing code.",
+        ),
+      )
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: /^SSH/ })).not.toBeInTheDocument();
 
     const hostInput = page.getByLabelText("Computer address or pairing link");

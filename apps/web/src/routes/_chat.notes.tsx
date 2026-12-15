@@ -3,6 +3,7 @@ import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { validateSilanNotesSearch } from "../components/silan/SilanConversation.logic";
 import { isLegacyDeskSearch } from "../silan/desk";
+import { isDeskPreviewSearch } from "../silan/desk/silanDeskClient";
 import { ConnectedSilanDeskApp } from "../silan/desk/silanDeskConnection";
 import { SilanNotesPage } from "../silan/notes/SilanNotesPage";
 import { useEnvironments } from "../state/environments";
@@ -20,10 +21,10 @@ function NotesRouteView() {
   ) {
     return <HostedEmptyState />;
   }
-  if (search.legacy === "1" || isLegacyDeskSearch(searchStr, search)) {
-    return <SilanNotesPage search={search} />;
+  if (!isLegacyDeskSearch(searchStr, search) && isDeskPreviewSearch(searchStr, search)) {
+    return <ConnectedSilanDeskApp defaultCanvasOpen />;
   }
-  return <ConnectedSilanDeskApp defaultCanvasOpen />;
+  return <SilanNotesPage search={search} />;
 }
 
 export const Route = createFileRoute("/_chat/notes")({

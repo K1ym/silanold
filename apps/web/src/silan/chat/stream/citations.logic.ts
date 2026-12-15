@@ -15,7 +15,31 @@ import {
   formatShortSilanMonthDay,
   shortenSilanMemoryLabel,
 } from "../../../components/silan/SilanConversation.logic";
+import { hasSpecificPierreIconForFileName } from "../../../pierre-icons";
 import { type SilanCitationEntity, type SilanCitationSpaceScope } from "../stream/SilanEntityChip";
+
+export type SilanNoteVisualIcon =
+  | { readonly kind: "file"; readonly pathValue: string }
+  | { readonly kind: "noteTable" }
+  | { readonly kind: "noteDoc"; readonly pathValue: "note.md" };
+
+const NOTE_TABLE_TITLE_RE =
+  /表|台账|账单|预算|明细|矩阵|名单|\b(?:table|sheet|spreadsheet|matrix|ledger|budget|roster)\b/iu;
+
+export function resolveSilanNoteIconEntry(label: string): SilanNoteVisualIcon {
+  const raw = label
+    .trim()
+    .replace(/^《|》$/gu, "")
+    .trim();
+  const cleanPath = raw.replace(/(?::\d+(?::\d+)?(?:-\d+)?|#L\d+.*)$/u, "");
+  if (cleanPath.length > 0 && hasSpecificPierreIconForFileName(cleanPath)) {
+    return { kind: "file", pathValue: cleanPath };
+  }
+  if (NOTE_TABLE_TITLE_RE.test(raw)) {
+    return { kind: "noteTable" };
+  }
+  return { kind: "noteDoc", pathValue: "note.md" };
+}
 
 function resolveMemoryEntrySpaceId(entry: Pick<SilanMemoryEntry, "scope">): SilanSpaceId | null {
   switch (entry.scope.kind) {

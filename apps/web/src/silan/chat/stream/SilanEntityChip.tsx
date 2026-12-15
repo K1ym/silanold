@@ -6,16 +6,54 @@ import type {
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import { useGT } from "gt-react";
-import { ArrowUpRightIcon, BookOpenIcon, FileTextIcon, GlobeIcon } from "lucide-react";
+import { ArrowUpRightIcon, BookOpenIcon, FileSpreadsheetIcon, GlobeIcon } from "lucide-react";
 
-import { SilanCompanionAvatar } from "../../silanAvatars";
-import { SilanSpaceSeal } from "../../spaces/SilanSpaceSeal";
+import { PierreEntryIcon } from "../../../components/chat/PierreEntryIcon";
+import { ProviderInstanceIcon } from "../../../components/chat/ProviderInstanceIcon";
 import { InlineButton } from "../../../components/ui/button";
 import {
   PreviewCard,
   PreviewCardPopup,
   PreviewCardTrigger,
 } from "../../../components/ui/preview-card";
+import { useRenderedAppearance } from "../../../hooks/useTheme";
+import { cn } from "../../../lib/utils";
+import { SilanCompanionAvatar } from "../../silanAvatars";
+import { SilanSpaceSeal } from "../../spaces/SilanSpaceSeal";
+import {
+  formatWorkRunnerName,
+  resolveWorkProviderDriverKind,
+} from "../thinking/WorkApproval.logic";
+import { resolveSilanNoteIconEntry } from "./citations.logic";
+
+export function SilanNoteVisualGlyph({
+  label,
+  theme,
+  className = "size-3.5",
+}: {
+  readonly label: string;
+  readonly theme: "light" | "dark";
+  readonly className?: string | undefined;
+}) {
+  const entry = resolveSilanNoteIconEntry(label);
+  if (entry.kind === "noteTable") {
+    return (
+      <FileSpreadsheetIcon
+        aria-hidden="true"
+        data-silan-note-table-icon=""
+        className={cn("shrink-0", className)}
+      />
+    );
+  }
+  return (
+    <PierreEntryIcon
+      pathValue={entry.pathValue}
+      kind="file"
+      theme={theme}
+      className={cn("shrink-0", className)}
+    />
+  );
+}
 
 export type SilanCitationSpaceScope =
   | { readonly kind: "global" }
@@ -81,9 +119,13 @@ export function SilanEntityChip({
   readonly pauseState?: SilanEntityPauseState | undefined;
 }) {
   const gt = useGT();
+  const resolvedTheme = useRenderedAppearance();
 
   const displayLabel =
     entity.kind === "note" && !entity.label.trim() ? gt("Untitled note") : entity.label;
+  const botRunnerId = entity.kind === "bot" ? entity.avatar.runnerInstanceId : undefined;
+  const botDriverKind = botRunnerId ? resolveWorkProviderDriverKind(botRunnerId) : null;
+  const botRunnerName = botRunnerId ? formatWorkRunnerName(botRunnerId) : null;
 
   const originShortLabel =
     entity.kind === "memory"
@@ -153,13 +195,13 @@ export function SilanEntityChip({
       >
         {entity.kind === "bot" ? (
           <SilanCompanionAvatar avatar={entity.avatar} state="idle" diameterPx={16} />
+        ) : entity.kind === "note" ? (
+          <span className="inline-grid size-4 shrink-0 place-items-center" aria-hidden="true">
+            <SilanNoteVisualGlyph label={displayLabel} theme={resolvedTheme} className="size-3.5" />
+          </span>
         ) : (
           <span data-silan-echip-disc="" aria-hidden="true">
-            {entity.kind === "note" ? (
-              <FileTextIcon className="size-2.5" />
-            ) : (
-              <BookOpenIcon className="size-2.5" />
-            )}
+            <BookOpenIcon className="size-2.5" />
           </span>
         )}
         <span className="max-w-44 truncate">{displayLabel}</span>
@@ -167,7 +209,7 @@ export function SilanEntityChip({
       <PreviewCardPopup side="top" align="start" sideOffset={6} className="w-76 overflow-hidden">
         <div className="flex min-h-8 items-center gap-1.5 border-b border-border/70 bg-silan-mist/65 px-3 py-1 text-xs font-medium text-foreground">
           {entity.kind === "note" ? (
-            <FileTextIcon aria-hidden="true" className="size-3 shrink-0 text-primary" />
+            <SilanNoteVisualGlyph label={displayLabel} theme={resolvedTheme} className="size-3.5" />
           ) : entity.kind === "bot" ? (
             <SilanCompanionAvatar avatar={entity.avatar} state="idle" diameterPx={14} />
           ) : spaceScope?.kind === "space" ? (
@@ -178,6 +220,15 @@ export function SilanEntityChip({
             <BookOpenIcon aria-hidden="true" className="size-3 shrink-0 text-primary" />
           )}
           <span className="min-w-0 truncate">{headerTitle}</span>
+          {botDriverKind && botRunnerName ? (
+            <ProviderInstanceIcon
+              driverKind={botDriverKind}
+              displayName={botRunnerName}
+              badgeContent="none"
+              size="compact"
+              iconClassName="size-3"
+            />
+          ) : null}
           <span className="ms-auto shrink-0 text-xs">
             <InlineButton tone="default" onClick={() => onOpenEntity(entity)}>
               <span>{openActionLabel}</span>
@@ -186,7 +237,7 @@ export function SilanEntityChip({
           </span>
         </div>
         <div className="px-3 py-2.5 text-xs leading-4.5">
-          <blockquote className="border-s-2 border-silan-ochre ps-2 text-foreground wrap-anywhere">
+          <blockquote data-silan-quote="" className="ps-2.5 text-muted-foreground wrap-anywhere">
             {quoteText}
           </blockquote>
           {(entity.kind === "memory" && entity.fromTopicTitle) ||

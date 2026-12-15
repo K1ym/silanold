@@ -28,7 +28,7 @@ export function SilanNotesCompactToolbar({
   const gt = useGT();
   const { createPage } = useWorkspace();
   return (
-    <div className="mx-auto flex w-full max-w-(--silan-paper-note-width) flex-wrap items-center gap-1.5 px-6 py-2">
+    <div className="mx-auto flex w-full max-w-165 flex-wrap items-center gap-1.5 px-6 py-2 sm:px-12 lg:px-16">
       <div className="w-60 max-w-full">
         <Select
           items={pages.map(({ id, label }) => ({ value: id, label }))}

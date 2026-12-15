@@ -82,9 +82,9 @@ export function SilanNoteToc({
               setActiveId(entry.id);
             }}
             className={cn(
-              "cursor-pointer truncate border-s-2 py-0.5 text-start transition-colors outline-hidden",
+              "cursor-pointer truncate border-s py-0.5 text-start transition-colors outline-hidden",
               isCurrent
-                ? "border-primary font-medium text-foreground"
+                ? "border-foreground font-medium text-foreground"
                 : "border-border text-muted-foreground hover:text-foreground",
             )}
           >

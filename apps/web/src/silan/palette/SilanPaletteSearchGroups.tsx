@@ -106,7 +106,7 @@ export function useSilanPaletteRemoteSearch(input: {
               findPagesCommand,
               {
                 environmentId,
-                input: { query: trimmed, limit: 32 },
+                input: { query: trimmed, limit: 50 },
               },
               { reportFailure: false },
             )
@@ -462,6 +462,11 @@ function PaletteRowContent(input: {
           <BookIcon className={rowIconClass} strokeWidth={1.5} aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">
             <HighlightedText text={row.summary || row.body} query={query} />
+            {row.snippet ? (
+              <span className="ms-2 hidden text-xs text-muted-foreground sm:inline">
+                <HighlightedText text={row.snippet} query={query} />
+              </span>
+            ) : null}
           </span>
           <span className="ms-auto inline-flex max-w-44 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             {row.spaceTitle ? (

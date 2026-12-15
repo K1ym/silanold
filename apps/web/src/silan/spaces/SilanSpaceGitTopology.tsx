@@ -248,7 +248,7 @@ export function SilanSpaceGitTopology({
     <section
       data-silan-space-git-topology=""
       aria-label={gt("Dual-mount and active branch topology")}
-      className="rounded-xl bg-silan-mist px-3.5 py-3.5 sm:px-5 sm:py-4"
+      className="border-b border-border/60 pb-4"
     >
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2">

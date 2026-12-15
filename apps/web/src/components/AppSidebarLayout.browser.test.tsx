@@ -43,7 +43,7 @@ describe("sidebar toggle shortcut", () => {
 });
 
 describe("Silan shell", () => {
-  it("keeps the rail when the panel collapses and marks the open page", async () => {
+  it("uses a single Notion-style sidebar when expanded and swaps to the compact rail when collapsed", async () => {
     await page.viewport(1280, 800);
     await using screen = await render(
       <AppSidebarLayout shell={silanAppShell}>
@@ -52,30 +52,51 @@ describe("Silan shell", () => {
       { router: "/notes" },
     );
     const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
-    const rail = screen.getByRole("navigation", { name: "Navigation" });
-    const toggle = rail.getByRole("button", { name: "Toggle main sidebar" });
-    const silanItem = () => {
-      const collapsed = wrapper.getAttribute("data-sidebar-state") === "collapsed";
-      return rail.getByRole(collapsed ? "button" : "link", { name: "Silan" });
-    };
 
-    await expect.element(rail.getByLabelText("Notes")).toHaveAttribute("aria-current", "page");
-    await expect.element(silanItem()).not.toHaveAttribute("aria-current");
-
-    // The open state persists across tests, so assert each flip rather than a start state.
+    // The open state persists across tests, so assert each flip rather than assuming a start state.
     for (const _ of [0, 1]) {
-      const before = wrapper.getAttribute("data-sidebar-state");
-      await userEvent.click(toggle);
-      await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).not.toBe(before));
-      const collapsed = wrapper.getAttribute("data-sidebar-state") === "collapsed";
-      await expect.element(rail).toBeVisible();
-      await expect.element(toggle).toHaveAttribute("aria-expanded", String(!collapsed));
-      // Collapsed, the rail's first item becomes her status mark popover trigger.
-      expect(silanItem().element().querySelector("img") !== null).toBe(collapsed);
+      const wasCollapsed = wrapper.getAttribute("data-sidebar-state") === "collapsed";
+      if (wasCollapsed) {
+        const rail = screen.getByRole("navigation", { name: "Navigation" });
+        await userEvent.click(rail.getByRole("button", { name: "Toggle main sidebar" }));
+      } else {
+        const sidebar = screen.getByRole("navigation", { name: "Silan" });
+        await expect
+          .element(sidebar.getByRole("button", { name: "Notes" }))
+          .toHaveAttribute("aria-current", "page");
+        expect(screen.container.querySelector("[data-silan-rail]")).toBeNull();
+        await userEvent.click(sidebar.getByRole("button", { name: "Toggle main sidebar" }));
+      }
+
+      await vi.waitFor(() =>
+        expect(wrapper.getAttribute("data-sidebar-state")).toBe(
+          wasCollapsed ? "expanded" : "collapsed",
+        ),
+      );
+      const nowCollapsed = wrapper.getAttribute("data-sidebar-state") === "collapsed";
+      if (nowCollapsed) {
+        const rail = screen.getByRole("navigation", { name: "Navigation" });
+        await expect.element(rail).toBeVisible();
+        await expect
+          .element(rail.getByRole("button", { name: "Toggle main sidebar" }))
+          .toHaveAttribute("aria-expanded", "false");
+        expect(
+          rail.getByRole("button", { name: "Silan" }).element().querySelector("img") !== null,
+        ).toBe(true);
+      } else {
+        expect(screen.container.querySelector("[data-silan-rail]")).toBeNull();
+        await expect
+          .element(
+            screen
+              .getByRole("navigation", { name: "Silan" })
+              .getByRole("button", { name: "Notes" }),
+          )
+          .toHaveAttribute("aria-current", "page");
+      }
     }
   });
 
-  it("renders settings navigation inside the shared nested shell and marks the Settings rail item active", async () => {
+  it("renders settings navigation inside the shared shell on settings routes", async () => {
     await page.viewport(1280, 800);
     await using screen = await render(
       <AppSidebarLayout shell={silanAppShell}>
@@ -83,10 +104,7 @@ describe("Silan shell", () => {
       </AppSidebarLayout>,
       { router: "/settings/silan-model" },
     );
-    const rail = screen.getByRole("navigation", { name: "Navigation" });
-    await expect
-      .element(rail.getByRole("link", { name: "Settings" }))
-      .toHaveAttribute("aria-current", "page");
+    expect(screen.container.querySelector("[data-silan-rail]")).toBeNull();
     await expect
       .element(screen.getByRole("navigation", { name: "Settings sections" }))
       .toBeVisible();

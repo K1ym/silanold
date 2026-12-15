@@ -5,14 +5,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  SilanSidebarBotRow,
-  SilanSidebarCategorySection,
-  SilanSidebarGroupRow,
-} from "@t3tools/client-runtime/state/silan";
+import type { SilanSidebarBotRow, SilanSidebarGroupRow } from "@t3tools/client-runtime/state/silan";
 import { CommandId, type EnvironmentId } from "@t3tools/contracts";
-import type { SilanBotCategoryId } from "@t3tools/contracts/silan/bots";
-import type { SilanRevision } from "@t3tools/contracts/silan/domain";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
@@ -35,12 +29,10 @@ const noPermissionAtom = Atom.make(false);
 export function useSidebarActions({
   environmentId,
   explicitEnvironmentId,
-  categoryCount,
   closeMobile,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly explicitEnvironmentId: EnvironmentId | undefined;
-  readonly categoryCount: number;
   readonly closeMobile: () => void;
 }) {
   const gt = useGT();
@@ -53,11 +45,6 @@ export function useSidebarActions({
   const canMutateBot = useAtomValue(
     environmentId === null ? noPermissionAtom : silan.mutateBot.permissionAtom(environmentId),
   );
-  const canMutateCategory = useAtomValue(
-    environmentId === null
-      ? noPermissionAtom
-      : silan.mutateBotCategory.permissionAtom(environmentId),
-  );
   const canMutateGroup = useAtomValue(
     environmentId === null ? noPermissionAtom : silan.mutateBotGroup.permissionAtom(environmentId),
   );
@@ -67,7 +54,6 @@ export function useSidebarActions({
 
   const mutateSpace = useAtomCommand(silan.mutateSpace, { reportFailure: false });
   const mutateBot = useAtomCommand(silan.mutateBot, { reportFailure: false });
-  const mutateCategory = useAtomCommand(silan.mutateBotCategory, { reportFailure: false });
   const mutateGroup = useAtomCommand(silan.mutateBotGroup, { reportFailure: false });
   const stopBot = useAtomCommand(silan.stopBot, { reportFailure: false });
 
@@ -81,15 +67,6 @@ export function useSidebarActions({
   const [retainedSetAsideSpaces, setRetainedSetAsideSpaces] = useState<
     ReadonlyMap<string, ArchivedSpaceRow>
   >(() => new Map());
-
-  const [optimisticCollapsed, setOptimisticCollapsed] = useState<
-    ReadonlyMap<SilanBotCategoryId, boolean>
-  >(() => new Map<SilanBotCategoryId, boolean>());
-  const [creatingCategory, setCreatingCategory] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState("");
-  const [categoryError, setCategoryError] = useState<string | null>(null);
-  const [renamingCategoryId, setRenamingCategoryId] = useState<SilanBotCategoryId | null>(null);
-  const [renamingCategoryValue, setRenamingCategoryValue] = useState("");
   const [pendingActionKey, setPendingActionKey] = useState<string | null>(null);
 
   const reportSidebarFailure = (
@@ -117,125 +94,6 @@ export function useSidebarActions({
       else next.delete(key);
       return next;
     });
-  };
-
-  const handleToggleCategory = async (
-    categoryId: SilanBotCategoryId,
-    expectedRevision: SilanRevision,
-    nextCollapsed: boolean,
-  ) => {
-    if (environmentId === null || !canMutateCategory) return;
-    setOptimisticCollapsed((prev) => {
-      const next = new Map(prev);
-      next.set(categoryId, nextCollapsed);
-      return next;
-    });
-    const outcome = await mutateCategory({
-      environmentId,
-      input: {
-        commandId: CommandId.make(randomUUID()),
-        change: {
-          action: "setCollapsed",
-          categoryId,
-          expectedRevision,
-          collapsed: nextCollapsed,
-        },
-      },
-    });
-    setOptimisticCollapsed((prev) => {
-      if (!prev.has(categoryId)) return prev;
-      const next = new Map(prev);
-      next.delete(categoryId);
-      return next;
-    });
-    if (outcome._tag === "Failure") {
-      setCategoryError(gt("Couldn't save category state. Try again."));
-    }
-  };
-
-  const submitNewCategory = async () => {
-    const trimmed = newCategoryName.trim();
-    if (!trimmed) {
-      setCategoryError(gt("Enter a category name"));
-      return;
-    }
-    if (environmentId === null || !canMutateCategory || pendingActionKey !== null) return;
-    setPendingActionKey("create-category");
-    setCategoryError(null);
-    const nextSortOrder = categoryCount + 1;
-    const outcome = await mutateCategory({
-      environmentId,
-      input: {
-        commandId: CommandId.make(randomUUID()),
-        change: {
-          action: "create",
-          name: trimmed,
-          sortOrder: nextSortOrder,
-        },
-      },
-    });
-    setPendingActionKey(null);
-    if (outcome._tag === "Success") {
-      setCreatingCategory(false);
-      setNewCategoryName("");
-    } else {
-      setCategoryError(gt("Couldn't create category. Try again."));
-    }
-  };
-
-  const submitRenameCategory = async (section: SilanSidebarCategorySection) => {
-    if (section.id === null || section.revision === null) return;
-    const trimmed = renamingCategoryValue.trim();
-    if (!trimmed || trimmed === section.name) {
-      setRenamingCategoryId(null);
-      return;
-    }
-    if (environmentId === null || !canMutateCategory || pendingActionKey !== null) return;
-    setPendingActionKey(`rename-cat:${section.id}`);
-    setCategoryError(null);
-    const outcome = await mutateCategory({
-      environmentId,
-      input: {
-        commandId: CommandId.make(randomUUID()),
-        change: {
-          action: "rename",
-          categoryId: section.id,
-          expectedRevision: section.revision,
-          name: trimmed,
-        },
-      },
-    });
-    setPendingActionKey(null);
-    if (outcome._tag === "Success") {
-      setRenamingCategoryId(null);
-    } else {
-      setCategoryError(gt("Couldn't rename category. Try again."));
-    }
-  };
-
-  const handleDeleteCategory = async (section: SilanSidebarCategorySection) => {
-    if (
-      section.id === null ||
-      section.revision === null ||
-      environmentId === null ||
-      !canMutateCategory ||
-      pendingActionKey !== null
-    ) {
-      return;
-    }
-    setPendingActionKey(`delete-cat:${section.id}`);
-    await mutateCategory({
-      environmentId,
-      input: {
-        commandId: CommandId.make(randomUUID()),
-        change: {
-          action: "delete",
-          categoryId: section.id,
-          expectedRevision: section.revision,
-        },
-      },
-    });
-    setPendingActionKey(null);
   };
 
   const handleBotMutation = async (
@@ -273,20 +131,6 @@ export function useSidebarActions({
             action: bot.lifecycle === "paused" ? "resume" : "pause",
             botId: bot.id,
             expectedRevision: bot.revision,
-          },
-        },
-      });
-    } else if (kind.type === "moveCategory") {
-      await mutateBot({
-        environmentId,
-        input: {
-          commandId,
-          change: {
-            action: "reorder",
-            botId: bot.id,
-            expectedRevision: bot.revision,
-            categoryId: kind.categoryId,
-            sortOrder: bot.sortOrder,
           },
         },
       });
@@ -497,28 +341,12 @@ export function useSidebarActions({
   return {
     canMutateSpace,
     canMutateBot,
-    canMutateCategory,
     canMutateGroup,
     canStopBot,
     pendingSpaceRestoreKeys,
     collapsedSpaceRestoreKeys,
     retainedSetAsideSpaces,
-    optimisticCollapsed,
-    creatingCategory,
-    setCreatingCategory,
-    newCategoryName,
-    setNewCategoryName,
-    categoryError,
-    setCategoryError,
-    renamingCategoryId,
-    setRenamingCategoryId,
-    renamingCategoryValue,
-    setRenamingCategoryValue,
     pendingActionKey,
-    handleToggleCategory,
-    submitNewCategory,
-    submitRenameCategory,
-    handleDeleteCategory,
     handleBotMutation,
     handleRestoreSetAsideSpace,
     handleStopGroupTasks,

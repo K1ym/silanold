@@ -1,14 +1,11 @@
-/* "她记得" (What She Remembers) unified memory console styles derived from Silan semantic tokens
-   and the approved her-console.html prototype (light + dark, desktop + 390px). */
+/* V11 Memory ("记忆") styles:
+   Centered narrow column, 400/500 dual font-weight ceiling, frameless 1px hairline list,
+   hover/focus/checked-only checkboxes, and zero yellow vertical quote bars. */
 :root {
-  --silan-her-cobalt-soft: color-mix(in srgb, var(--silan-cobalt-50) 88%, var(--background));
   --silan-her-brick-soft: color-mix(in srgb, var(--destructive) 10%, transparent);
-  --silan-her-ochre-soft: color-mix(in srgb, var(--color-silan-ochre) 11%, var(--silan-paper));
 
   @variant dark {
-    --silan-her-cobalt-soft: var(--color-silan-accent-surface);
     --silan-her-brick-soft: color-mix(in srgb, var(--destructive) 16%, transparent);
-    --silan-her-ochre-soft: color-mix(in srgb, var(--color-silan-ochre) 15%, var(--silan-paper));
   }
 }
 
@@ -18,6 +15,7 @@
   min-height: 0;
   position: relative;
   overflow: hidden;
+  background: var(--background);
 }
 
 [data-silan-her-main] {
@@ -27,30 +25,6 @@
   flex-direction: column;
   position: relative;
   overflow: hidden;
-}
-
-@media (min-width: 1024px) {
-  [data-silan-her-console]:has(> [data-silan-her-detail-paper]) {
-    gap: var(--silan-shell-gap, 4px);
-    background: var(--silan-tray);
-    overflow: visible;
-  }
-
-  [data-silan-her-console]:has(> [data-silan-her-detail-paper]) > [data-silan-her-main] {
-    border-radius: var(--silan-panel-radius, 10px);
-    background: var(--silan-paper);
-    box-shadow: var(--silan-paper-lift);
-  }
-
-  [data-silan-her-console]:has(> [data-silan-her-detail-paper]) > [data-silan-her-main]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px var(--silan-paper-border);
-    pointer-events: none;
-    z-index: 25;
-  }
 }
 
 [data-silan-her-tab] {
@@ -82,9 +56,9 @@
   position: absolute;
   inset-inline: 0;
   bottom: -1px;
-  height: 2px;
+  height: 1.5px;
   border-radius: 9999px;
-  background: var(--primary);
+  background: var(--foreground);
 }
 
 /* Search box + record drawer */
@@ -103,7 +77,7 @@
 }
 
 [data-silan-her-search-box]:focus-within {
-  background: var(--silan-paper);
+  background: var(--background);
   box-shadow: inset 0 0 0 1.5px var(--primary);
 }
 
@@ -113,8 +87,8 @@
   color: var(--muted-foreground);
   padding: 1px 5px;
   border-radius: 5px;
-  background: var(--silan-paper);
-  box-shadow: inset 0 0 0 1px var(--silan-paper-border);
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 [data-silan-her-record-drawer] {
@@ -122,7 +96,7 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows var(--silan-dur-drawer, 160ms)
+    grid-template-rows var(--silan-dur-drawer, 150ms)
       var(--silan-ease-drawer, cubic-bezier(0.22, 1, 0.36, 1)),
     opacity var(--silan-dur-enter, 150ms) var(--silan-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
@@ -153,10 +127,10 @@
   padding: 0.5625rem 0.6875rem;
   border: 0;
   border-radius: 0.5rem;
-  background: var(--silan-paper);
-  box-shadow: inset 0 0 0 1px var(--silan-paper-border);
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 0.875rem;
+  line-height: 1.5rem;
   color: var(--foreground);
   resize: vertical;
   outline: none;
@@ -166,12 +140,12 @@
   box-shadow: inset 0 0 0 1.5px var(--primary);
 }
 
-/* Scope strip + quiet filter selects (no badge soup) */
+/* Scope strip + quiet filter selects */
 [data-silan-her-scope-btn] {
   height: 1.625rem;
   padding-inline: 0.5625rem;
   border: 0;
-  border-radius: 0.4375rem;
+  border-radius: 0.375rem;
   background: transparent;
   color: var(--muted-foreground);
   font-size: 0.75rem;
@@ -194,8 +168,8 @@
 }
 
 [data-silan-her-scope-btn][aria-pressed="true"] {
-  background: var(--silan-her-cobalt-soft);
-  color: var(--primary);
+  background: var(--color-silan-row-on);
+  color: var(--foreground);
   font-weight: 500;
 }
 
@@ -203,7 +177,7 @@
   height: 1.625rem;
   padding: 0 1.375rem 0 0.5rem;
   border: 0;
-  border-radius: 0.4375rem;
+  border-radius: 0.375rem;
   background-color: var(--color-silan-mist);
   color: var(--muted-foreground);
   font-size: 0.75rem;
@@ -224,33 +198,32 @@
 
 [data-silan-her-quiet-select="paper"] {
   height: 1.75rem;
-  background-color: var(--silan-paper);
-  box-shadow: inset 0 0 0 1px var(--silan-paper-border);
+  background-color: var(--background);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
-/* Candidate & conflict cards: only waiting items carry ochre 1.25px ring */
+/* Candidate & conflict cards: single-layer 1px neutral border (V11 PromptCard) */
 [data-silan-her-wait-card] {
   border-radius: 0.75rem;
-  background: var(--silan-paper);
-  box-shadow: inset 0 0 0 1.25px var(--color-silan-ochre);
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--border);
   padding: 0.875rem 1rem;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
 
-/* Quiet memory rows directly on paper (V32 noise reduction, zero box-in-box) */
+/* Quiet memory rows directly on surface (1px horizontal hairline, zero outer card box) */
 [data-silan-her-row] {
   position: relative;
-  border-radius: 0.5rem;
-  padding: 0.625rem 0.625rem 0.625rem 0.75rem;
-  margin-inline: -0.75rem;
+  padding: 0.6875rem 0.5rem;
+  margin-inline: -0.5rem;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
   cursor: pointer;
-  /* High-frequency J/K focus stays 0ms instant (DESIGN.md §5). */
+  /* High-frequency J/K focus stays 0ms instant (DESIGN.md §6.1). */
   transition: background-color 0ms;
 }
 
@@ -262,28 +235,28 @@
 [data-silan-her-row][data-focused="true"]::before {
   content: "";
   position: absolute;
-  inset-inline-start: 2px;
-  top: 0.625rem;
-  bottom: 0.625rem;
-  width: 2px;
+  inset-inline-start: 0;
+  top: 0.5rem;
+  bottom: 0.5rem;
+  width: 1.5px;
   border-radius: 9999px;
-  background: var(--primary);
+  background: var(--foreground);
 }
 
 [data-silan-her-row][data-selected="true"] {
-  background: var(--silan-her-cobalt-soft);
+  background: var(--color-silan-row-on);
 }
 
-/* Quiet checkbox: negative left hang on desktop keeps text left axis aligned */
+/* Hidden at rest across all viewports; reveals only on hover, focus, or checked state */
 [data-silan-her-check] {
   position: absolute;
-  inset-inline-start: -1.25rem;
-  top: 0.8125rem;
+  inset-inline-start: -1.375rem;
+  top: 0.875rem;
   width: 0.9375rem;
   height: 0.9375rem;
   border-radius: 0.25rem;
   border: 1px solid var(--border);
-  background: var(--silan-paper);
+  background: var(--background);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -296,19 +269,21 @@
 }
 
 [data-silan-her-row]:hover [data-silan-her-check],
+[data-silan-her-row]:focus-within [data-silan-her-check],
 [data-silan-her-row][data-focused="true"] [data-silan-her-check],
 [data-silan-her-row][data-selected="true"] [data-silan-her-check],
+[data-silan-her-check][aria-checked="true"],
 [data-silan-her-batch-active="true"] [data-silan-her-check] {
   opacity: 1;
 }
 
 [data-silan-her-check][aria-checked="true"] {
-  background: var(--silan-action);
-  border-color: var(--silan-action);
-  color: var(--silan-action-foreground);
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
 }
 
-/* Row-end actions: hidden at rest, reveal on hover/focus ONLY (V32) */
+/* Row-end actions: hidden at rest, reveal on hover/focus */
 [data-silan-her-row-actions] {
   display: flex;
   align-items: center;
@@ -325,8 +300,8 @@
 }
 
 [data-silan-her-inline-edit] {
-  background: var(--silan-paper);
-  border-radius: 0.625rem;
+  background: var(--background);
+  border-radius: 0.75rem;
   box-shadow: inset 0 0 0 1.5px var(--primary);
   padding: 0.625rem 0.75rem;
   margin-block: 0.25rem;
@@ -335,50 +310,29 @@
   gap: 0.5rem;
 }
 
-/* 2px ochre left bar for source evidence quotes */
+/* Frameless subtle block for source evidence quotes (zero yellow vertical bar per V11 §1) */
 [data-silan-her-quote] {
-  position: relative;
   margin: 0;
-  padding: 0.375rem 0 0.375rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--color-silan-mist);
   font-size: 0.8125rem;
   line-height: 1.3125rem;
   color: var(--muted-foreground);
 }
 
-[data-silan-her-quote]::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  top: 0.25rem;
-  bottom: 0.25rem;
-  width: 2px;
-  border-radius: 9999px;
-  background: var(--color-silan-ochre);
-}
-
-/* Right provenance side paper: independent 10px rounded card over tray (zero full-height divider) */
+/* Right provenance InspectorPane: clean 1px hairline separation (zero nested tray card ring) */
 [data-silan-her-detail-paper] {
   position: relative;
   width: 23rem;
   flex-shrink: 0;
-  border-radius: var(--silan-panel-radius, 10px);
-  background: var(--silan-paper);
-  box-shadow: var(--silan-paper-lift);
+  border-inline-start: 1px solid var(--border);
+  background: var(--background);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: silan-her-pop-in var(--silan-dur-drawer, 160ms)
+  animation: silan-her-pop-in var(--silan-dur-drawer, 150ms)
     var(--silan-ease-drawer, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
-[data-silan-her-detail-paper]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--silan-paper-border);
-  pointer-events: none;
-  z-index: 25;
 }
 
 /* Floating batch bar */
@@ -387,7 +341,7 @@
   left: 50%;
   bottom: 1.125rem;
   transform: translateX(-50%);
-  background: var(--silan-paper);
+  background: var(--background);
   border-radius: 0.75rem;
   padding: 0.375rem 0.5rem 0.375rem 0.875rem;
   box-shadow: var(--silan-overlay-shadow);
@@ -397,7 +351,7 @@
   z-index: 25;
   max-width: calc(100% - 1.5rem);
   overflow-x: auto;
-  animation: silan-her-pop-in var(--silan-dur-enter, 150ms)
+  animation: silan-her-batch-in var(--silan-dur-enter, 150ms)
     var(--silan-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
@@ -412,7 +366,7 @@
   height: 0.5625rem;
 }
 
-/* Consolidation tab ochre indicator dot */
+/* Consolidation tab 6px amber indicator dot */
 [data-silan-her-tab-dot] {
   width: 0.375rem;
   height: 0.375rem;
@@ -421,12 +375,11 @@
   flex-shrink: 0;
 }
 
-/* Host anti-delete restoration banner (2px ochre left bar, zero ochre buttons) */
+/* Host anti-delete restoration notice (unbordered subtle block, zero yellow bar) */
 [data-silan-her-host-note] {
-  position: relative;
-  background: var(--silan-her-ochre-soft);
-  border-radius: 0.625rem;
-  padding: 0.75rem 0.875rem 0.75rem 1rem;
+  background: var(--color-silan-mist);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -436,21 +389,10 @@
     var(--silan-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-[data-silan-her-host-note]::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  top: 0.625rem;
-  bottom: 0.625rem;
-  width: 2px;
-  border-radius: 9999px;
-  background: var(--color-silan-ochre);
-}
-
-/* Consolidation batch card (single mist layer over paper, 150ms smooth expand) */
+/* Consolidation batch card (single mist layer, 150ms smooth expand) */
 [data-silan-her-batch-item] {
   background: var(--color-silan-mist);
-  border-radius: 0.625rem;
+  border-radius: 0.75rem;
   padding: 0.8125rem 1rem;
 }
 
@@ -474,24 +416,12 @@
   overflow: hidden;
 }
 
-/* Honest undo-conflict callout inside a batch item (2px brick left bar, no nested box border) */
+/* Honest undo-conflict callout inside a batch item */
 [data-silan-her-undo-conflict] {
-  position: relative;
   margin-top: 0.625rem;
-  padding: 0.5rem 0.75rem 0.5rem 0.875rem;
+  padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;
   background: var(--silan-her-brick-soft);
-}
-
-[data-silan-her-undo-conflict]::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  top: 0.5rem;
-  bottom: 0.5rem;
-  width: 2px;
-  border-radius: 9999px;
-  background: var(--destructive);
 }
 
 @keyframes silan-her-pop-in {
@@ -503,10 +433,6 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
-}
-
-[data-silan-her-batch-bar] {
-  animation-name: silan-her-batch-in;
 }
 
 @keyframes silan-her-batch-in {
@@ -531,13 +457,8 @@
     position: absolute;
     inset: 0;
     width: 100%;
-    border-radius: 0;
-    box-shadow: none;
+    border-inline-start: 0;
     z-index: 30;
-  }
-
-  [data-silan-her-detail-paper]::after {
-    display: none;
   }
 }
 
@@ -546,16 +467,8 @@
     display: none;
   }
 
-  [data-silan-her-row] {
-    margin-inline: -0.5rem;
-    padding: 0.625rem 0.5rem;
-  }
-
   [data-silan-her-check] {
-    position: static;
-    margin-top: 0.1875rem;
-    flex-shrink: 0;
-    opacity: 1;
+    inset-inline-start: -1.125rem;
   }
 
   [data-silan-her-row-actions] {

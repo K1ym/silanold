@@ -1197,6 +1197,106 @@ it.effect(
           decision: "decline",
         });
         failSettings = false;
+
+        // Denying a pending BotDecision with a reason condenses feedback into a <=200-char single-line skill note lesson and deduplicates repeats.
+        yield* silan.setProjectGovernance(owner, {
+          commandId: CommandId.make("cmd-restore-sublead-write"),
+          projectId,
+          memberships: [
+            {
+              operation: "upsert",
+              botId: subLeadBot.id,
+              role: "lead",
+              access: "workspaceWrite",
+              whoCanAssign: "projectLead",
+              maxHelpers: 2,
+            },
+          ],
+        });
+        const forcePushReason = `  \n- 严禁未经批准强推受保护分支，推送前必须确认目标分支。\n${"补充约束".repeat(48)}  `;
+        for (const [idx, reqKey] of [
+          [1, "req-deny-lesson-1"],
+          [2, "req-deny-lesson-2"],
+        ] as const) {
+          const reqId = RuntimeRequestId.make(reqKey);
+          projections.set(depth1.threadId, {
+            ...depth1Proj,
+            turnItems: [
+              {
+                type: "approval_request",
+                requestId: reqId,
+                requestKind: "command",
+                prompt: "git push --force origin main",
+              } as never,
+            ],
+          });
+          yield* Queue.offer(eventQueues.get(depth1.threadId)!, {
+            sequence: 2 + idx,
+            commandId: null,
+            event: {
+              id: EventId.make(`ev-deny-lesson-${idx}`),
+              threadId: depth1.threadId,
+              runId: depth1Run.id,
+              occurredAt: now,
+              type: "runtime-request.updated",
+              payload: {
+                id: reqId,
+                nodeId: depth1Run.rootNodeId!,
+                providerTurnId: null,
+                nativeRequestRef: null,
+                kind: "command",
+                status: "pending",
+                createdAt: now,
+                resolvedAt: null,
+                responseCapability: { type: "approval" },
+              } as never,
+            },
+          });
+          yield* Stream.fromQueue(botStreamEvents).pipe(
+            Stream.filter(
+              (ev) =>
+                ev.type === "botActivityChanged" &&
+                ev.botId === subLeadBot.id &&
+                ev.activity.state === "needsYou",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+          );
+          const pending = (yield* silan.getBotRoster(owner)).pendingDecisions.find(
+            (item) => item.runtimeRequestId === reqId,
+          )!;
+          const denied = yield* silan.decideBotRequest(owner, {
+            commandId: CommandId.make(`cmd-deny-lesson-${idx}`),
+            decisionId: pending.id,
+            decision: "deny",
+            reason: forcePushReason,
+          });
+          expect(denied.decision.verdict).toBe("userDenied");
+          const denyCmd = yield* Queue.take(dispatchedQueue);
+          expect(denyCmd).toMatchObject({
+            type: "runtime-request.respond",
+            requestId: reqId,
+            decision: "decline",
+          });
+        }
+        const subLeadSkillNote = yield* silan.getNote(owner, { objectId: subLeadBot.skillNoteId! });
+        const learnedDecisionBlocks = subLeadSkillNote.blocks.filter(
+          (block) => block.data !== null && block.botAuthorId === subLeadBot.id,
+        );
+        expect(learnedDecisionBlocks).toHaveLength(1);
+        const learnedDecisionText = JSON.stringify(learnedDecisionBlocks[0]?.data);
+        expect(learnedDecisionText).toContain("严禁未经批准强推受保护分支");
+        const rawBlockContent = (
+          learnedDecisionBlocks[0]?.data as {
+            readonly content?: ReadonlyArray<{ readonly text?: string }>;
+          } | null
+        )?.content
+          ?.map((item) => item.text ?? "")
+          .join("");
+        expect(rawBlockContent).toBeDefined();
+        expect(rawBlockContent!.includes("\n")).toBe(false);
+        expect(Array.from(rawBlockContent!).length).toBe(200);
+        expect(rawBlockContent!.endsWith("…")).toBe(true);
       }).pipe(Effect.provide(testLayer));
     }),
 );
@@ -1373,7 +1473,7 @@ it.live(
             title: "Implement feature.ts",
             goal: "Create src/feature.ts exporting answer = 42",
             categories: ["read", "write"],
-            budget: 2,
+            budget: 3,
             botId: bot.id,
             projectId,
             askUser: false,
@@ -1518,6 +1618,81 @@ it.live(
         expect(finalWorks[0]?.delegation?.result?.files.map((f) => f.path)).toEqual([
           "src/feature.ts",
         ]);
+        const headCommit1 = finalWorks[0]?.delegation?.result?.gitHandoff?.headCommit;
+        assert.isDefined(headCommit1);
+
+        // Rework feedback automatically appends a deduplicated single-line lesson onto bot.skillNoteId with botAuthorId.
+        const reworkFeedback = "  导出常量必须显式保持字面量窄类型\n不要退化成宽泛 number  ";
+        const reworked1 = yield* silan.requestWorkRework(owner, {
+          commandId: CommandId.make("cmd-rework-skill-1"),
+          conversationId: conv.conversation.id,
+          workId: approvedWork.id,
+          expectedRevision: finalWorks[0]!.revision,
+          attempt: 1,
+          expectedHeadCommit: headCommit1,
+          instructions: reworkFeedback,
+        });
+        expect(reworked1.work.delegation?.attempt).toBe(2);
+        const skillAfterRework1 = yield* silan.getNote(owner, { objectId: bot.skillNoteId! });
+        const reworkLearned1 = skillAfterRework1.blocks.filter(
+          (b) => b.data !== null && b.botAuthorId === bot.id,
+        );
+        expect(reworkLearned1).toHaveLength(1);
+        const reworkLearnedText1 = (
+          reworkLearned1[0]?.data as {
+            readonly content?: ReadonlyArray<{ readonly text?: string }>;
+          } | null
+        )?.content
+          ?.map((item) => item.text ?? "")
+          .join("");
+        expect(reworkLearnedText1).toBe("导出常量必须显式保持字面量窄类型 不要退化成宽泛 number");
+
+        const proj2 = activeProjection!;
+        const projRun2 = proj2.runs[0]!;
+        const completedRun2: OrchestrationV2Run = {
+          ...projRun2,
+          status: "completed",
+          completedAt: now,
+        };
+        activeProjection = { ...proj2, runs: [completedRun2] };
+        yield* Queue.offer(events, {
+          sequence: 4,
+          commandId: null,
+          event: {
+            id: EventId.make("ev-pa-done-2"),
+            threadId: proj2.thread.id,
+            runId: projRun2.id,
+            occurredAt: now,
+            type: "run.updated",
+            payload: completedRun2,
+          },
+        });
+        yield* Stream.fromQueue(liveStreamEvents).pipe(
+          Stream.filter((ev) => {
+            if (ev.type !== "workChanged") return false;
+            return true;
+          }),
+          Stream.take(2),
+          Stream.runDrain,
+        );
+        const afterAttempt2 = (yield* silan.listWork(owner, {
+          conversationId: conv.conversation.id,
+        })).works[0]!;
+        if (afterAttempt2.delegation?.result?.gitHandoff?.headCommit) {
+          yield* silan.requestWorkRework(owner, {
+            commandId: CommandId.make("cmd-rework-skill-2-dup"),
+            conversationId: conv.conversation.id,
+            workId: approvedWork.id,
+            expectedRevision: afterAttempt2.revision,
+            attempt: 2,
+            expectedHeadCommit: afterAttempt2.delegation.result.gitHandoff.headCommit,
+            instructions: reworkFeedback,
+          });
+          const skillAfterDupRework = yield* silan.getNote(owner, { objectId: bot.skillNoteId! });
+          expect(
+            skillAfterDupRework.blocks.filter((b) => b.data !== null && b.botAuthorId === bot.id),
+          ).toHaveLength(1);
+        }
       }).pipe(Effect.provide(liveLayer));
     }).pipe(
       Effect.provide(
@@ -4308,10 +4483,13 @@ it.effect(
       let nextScenario:
         | "directReply"
         | "mainMentionReply"
+        | "cliMentionBridge"
         | "securityProbe"
         | "memberNoteCheck"
         | "silanFallback" = "directReply";
+      let cliBridgeStep = 0;
       let securityProbeStep = 0;
+      let writerBotIdForProbe = "";
       let secretMemoryIdForProbe = SilanMemoryId.make("mem_placeholder");
       let otherSpaceMemoryIdForProbe = SilanMemoryId.make("mem_placeholder_other");
 
@@ -4334,6 +4512,100 @@ it.effect(
                   seenToolResults.push({ toolCallId: msg.toolCallId, body: msg.content });
                 }
               }
+            }
+
+            if (nextScenario === "cliMentionBridge") {
+              cliBridgeStep += 1;
+              if (cliBridgeStep === 1) {
+                return Stream.fromIterable<SilanModelStreamEvent>([
+                  { type: "responseStarted", model: request.selection.model },
+                  {
+                    type: "toolCallCompleted",
+                    index: 0,
+                    toolCallId: "tc-cli-skill-1",
+                    toolName: "appendBotSkillNote",
+                    arguments: {
+                      lesson: "  复杂重构前先对齐契约边界\n不跨层偷改  ",
+                    },
+                  },
+                  {
+                    type: "toolCallCompleted",
+                    index: 1,
+                    toolCallId: "tc-cli-skill-cross",
+                    toolName: "appendBotSkillNote",
+                    arguments: {
+                      botId: writerBotIdForProbe,
+                      lesson: "不应跨搭档写入笔记",
+                    },
+                  },
+                  {
+                    type: "toolCallCompleted",
+                    index: 2,
+                    toolCallId: "tc-cli-work-cross",
+                    toolName: "proposeWork",
+                    arguments: {
+                      title: "越权指派给别的搭档",
+                      goal: "尝试冒充其他 botId",
+                      askUser: true,
+                      approvalReason: "越权测试",
+                      categories: ["read"],
+                      budget: 1,
+                      expiresInMinutes: 15,
+                      target: "sandbox",
+                      botId: writerBotIdForProbe,
+                      acceptance: [
+                        {
+                          description: "写出检查结果",
+                          check: { kind: "fileExists", path: "audit.md" },
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    type: "toolCallCompleted",
+                    index: 3,
+                    toolCallId: "tc-cli-work-self",
+                    toolName: "proposeWork",
+                    arguments: {
+                      title: "沙盒验证架构脚本",
+                      goal: "在沙盒生成 audit.md 验证方案",
+                      askUser: true,
+                      approvalReason: "需要重工程验证，申请沙盒委托",
+                      categories: ["read", "write"],
+                      budget: 1,
+                      expiresInMinutes: 15,
+                      target: "sandbox",
+                      acceptance: [
+                        {
+                          description: "写出检查结果",
+                          check: { kind: "fileExists", path: "audit.md" },
+                        },
+                      ],
+                    },
+                  },
+                  { type: "completed", finishReason: "tool_calls" },
+                ]);
+              }
+              if (cliBridgeStep === 2) {
+                return Stream.fromIterable<SilanModelStreamEvent>([
+                  { type: "responseStarted", model: request.selection.model },
+                  {
+                    type: "toolCallCompleted",
+                    index: 0,
+                    toolCallId: "tc-cli-skill-dup",
+                    toolName: "appendBotSkillNote",
+                    arguments: {
+                      lesson: "- 复杂重构前先对齐契约边界 不跨层偷改",
+                    },
+                  },
+                  { type: "completed", finishReason: "tool_calls" },
+                ]);
+              }
+              return Stream.fromIterable<SilanModelStreamEvent>([
+                { type: "responseStarted", model: request.selection.model },
+                { type: "textDelta", text: "我是全栈搭档，已记下规范并提交沙盒委托卡片。" },
+                { type: "completed", finishReason: "stop" },
+              ]);
             }
 
             if (nextScenario === "securityProbe") {
@@ -4450,10 +4722,14 @@ it.effect(
       };
       let providersState: ReadonlyArray<ServerProvider> = [];
 
+      const fs = yield* FileSystem.FileSystem;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "silan-light-partner-" });
+
       const testLayer = Silan.layerServices.pipe(
         Layer.provide(
           Layer.mergeAll(
             modelLayer,
+            ServerConfig.layerTest(tempDir, tempDir),
             Layer.mock(ProviderRegistry.ProviderRegistry)({
               getProviders: Effect.sync(() => providersState),
             }),
@@ -4489,7 +4765,7 @@ it.effect(
           change: { action: "create", title: "隐私财务空间", goal: "管理私密预算与账务" },
         })).space;
 
-        // 2. With 0 coding CLIs ready, writing-assistant defaults to silanModel + auto-creates directConversationId.
+        // 2. With 0 coding CLIs ready and silanModel configured, writing-assistant, aesthetic-designer, product-planner, and readOnly review templates work out-of-the-box on silanModel, while workspaceWrite templates still require a coding CLI.
         const createdWriter = yield* silan.createBotFromTemplate(owner, {
           commandId: CommandId.make("cmd-light-writer"),
           templateId: SilanBotTemplateId.make("writing-assistant"),
@@ -4497,9 +4773,45 @@ it.effect(
           spaceMemberships: [{ spaceId: spaceA.id, role: "reviewer" }],
         });
         const writer = createdWriter.bot;
+        writerBotIdForProbe = writer.id;
         expect(writer.defaultRunner).toEqual({ kind: "silanModel" });
         expect(writer.directConversationId).toBeDefined();
         const directConvId = writer.directConversationId!;
+
+        const createdDesignerZeroCli = yield* silan.createBotFromTemplate(owner, {
+          commandId: CommandId.make("cmd-light-designer-0cli"),
+          templateId: SilanBotTemplateId.make("aesthetic-designer"),
+          locale: "zh",
+        });
+        expect(createdDesignerZeroCli.bot.defaultRunner).toEqual({ kind: "silanModel" });
+        expect(createdDesignerZeroCli.bot.directConversationId).toBeDefined();
+
+        const createdPlannerZeroCli = yield* silan.createBotFromTemplate(owner, {
+          commandId: CommandId.make("cmd-light-planner-0cli"),
+          templateId: SilanBotTemplateId.make("product-planner"),
+          locale: "zh",
+        });
+        expect(createdPlannerZeroCli.bot.defaultRunner).toEqual({ kind: "silanModel" });
+        expect(createdPlannerZeroCli.bot.directConversationId).toBeDefined();
+
+        const createdReviewerZeroCli = yield* silan.createBotFromTemplate(owner, {
+          commandId: CommandId.make("cmd-light-reviewer-0cli"),
+          templateId: SilanBotTemplateId.make("code-reviewer"),
+          locale: "zh",
+        });
+        expect(createdReviewerZeroCli.bot.defaultRunner).toEqual({ kind: "silanModel" });
+
+        const blockedEngineerZeroCli = yield* silan
+          .createBotFromTemplate(owner, {
+            commandId: CommandId.make("cmd-light-fullstack-0cli"),
+            templateId: SilanBotTemplateId.make("fullstack-engineer"),
+            locale: "zh",
+          })
+          .pipe(Effect.flip);
+        expect(blockedEngineerZeroCli).toMatchObject({
+          _tag: "SilanBotError",
+          reason: "providerUnavailable",
+        });
 
         // botDirect conversation must NOT appear in main sidebar listConversations.
         const listedBefore = yield* silan.listConversations(owner, {});
@@ -4603,7 +4915,7 @@ it.effect(
         );
         expect(tempRun?.actorBot).toBeUndefined();
 
-        // Mentioning a codingCli bot stays on Silan with context note (no actorBot takeover).
+        // Mentioning an active codingCli bot bridges in-place via Silan dialogue model with persona, skillNoteId digest, self-proposeWork, and appendBotSkillNote.
         providersState = [readyCliProvider];
         const cliBot = (yield* silan.mutateBot(owner, {
           commandId: CommandId.make("cmd-light-cli-bot"),
@@ -4611,14 +4923,28 @@ it.effect(
             action: "create",
             name: "全栈搭档",
             summary: "写代码",
+            instructions: "先写失败单测再改实现",
             defaultRunner: { kind: "codingCli", instanceId: cliInstance, model: "gpt-5.4" },
+            spaceMemberships: [{ spaceId: spaceA.id, role: "member", access: "workspaceWrite" }],
           },
         })).bot;
+        assert.isNotNull(cliBot.skillNoteId);
+        const cliInitialSkillNote = yield* silan.getNote(owner, { objectId: cliBot.skillNoteId });
+        yield* silan.appendBotSkillNote(owner, {
+          commandId: CommandId.make("cmd-cli-seed-lesson"),
+          botId: cliBot.id,
+          expectedNoteRevision: cliInitialSkillNote.page.revision,
+          markdown: "- 边界条件必须覆盖空数组与并发冲突。",
+        });
+
+        nextScenario = "cliMentionBridge";
+        cliBridgeStep = 0;
+        seenToolResults.length = 0;
         const afterCliMention = yield* silan.appendUserMessage(owner, {
           commandId: CommandId.make("cmd-light-cli-mention"),
           conversationId: mainConv.conversation.id,
           expectedRevision: mainAfterTemp.conversation.revision,
-          content: "@全栈搭档 顺便看一下这个架构",
+          content: "@全栈搭档 顺便看一下这个架构并记下我们的契约规范",
           botMentions: [cliBot.id],
           runRequest: { materials: [] },
         });
@@ -4630,11 +4956,66 @@ it.effect(
         const cliMentionRun = (mainAfterCli.runs ?? []).find(
           (r) => r.inputMessageId === afterCliMention.message.id,
         );
-        expect(cliMentionRun?.actorBot).toBeUndefined();
-        const cliMentionSys = capturedRequests.at(-1)?.messages.find((m) => m.role === "system");
-        expect(typeof cliMentionSys?.content === "string" && cliMentionSys.content).toContain(
-          "coding-CLI partner",
+        expect(cliMentionRun?.actorBot).toEqual({
+          botId: cliBot.id,
+          name: cliBot.name,
+        });
+        expect(cliMentionRun?.text).toContain("我是全栈搭档");
+        const cliMentionReq = capturedRequests.at(-1);
+        expect(cliMentionReq?.selection.model).toBe("default-silan-model");
+        const cliMentionSys = cliMentionReq?.messages.find((m) => m.role === "system");
+        const cliSysText = typeof cliMentionSys?.content === "string" ? cliMentionSys.content : "";
+        expect(cliSysText).toContain("## Active Partner Role");
+        expect(cliSysText).toContain("全栈搭档");
+        expect(cliSysText).toContain("写代码");
+        expect(cliSysText).toContain("先写失败单测再改实现");
+        expect(cliSysText).toContain("边界条件必须覆盖空数组与并发冲突。");
+        expect(cliSysText).toContain("复杂重构前先对齐契约边界 不跨层偷改");
+        expect(cliSysText).toContain(`proposeWork with botId "${cliBot.id}"`);
+
+        const cliFirstBridgeReq = capturedRequests.find(
+          (req) =>
+            (req.tools ?? []).some((t) => t.name === "proposeWork") &&
+            req.messages.some(
+              (m) =>
+                typeof m.content === "string" &&
+                m.content.includes("@全栈搭档 顺便看一下这个架构并记下我们的契约规范"),
+            ),
         );
+        const cliAdvertisedTools = new Set((cliFirstBridgeReq?.tools ?? []).map((t) => t.name));
+        expect(cliAdvertisedTools.has("proposeWork")).toBe(true);
+        expect(cliAdvertisedTools.has("appendBotSkillNote")).toBe(true);
+        expect(cliAdvertisedTools.has("proposeBot")).toBe(false);
+
+        const cliSkill1 = seenToolResults.find((r) => r.toolCallId === "tc-cli-skill-1")?.body as {
+          readonly appended?: boolean;
+          readonly duplicate?: boolean;
+          readonly lesson?: string;
+          readonly botId?: string;
+        };
+        expect(cliSkill1).toMatchObject({
+          botId: cliBot.id,
+          lesson: "复杂重构前先对齐契约边界 不跨层偷改",
+          appended: true,
+          duplicate: false,
+        });
+        const cliSkillDup = seenToolResults.find((r) => r.toolCallId === "tc-cli-skill-dup")
+          ?.body as { readonly appended?: boolean; readonly duplicate?: boolean };
+        expect(cliSkillDup).toMatchObject({ appended: false, duplicate: true });
+        const cliSkillCross = seenToolResults.find((r) => r.toolCallId === "tc-cli-skill-cross");
+        expect(cliSkillCross?.body).toMatchObject({ error: "invalidTransition" });
+
+        const cliWorkCross = seenToolResults.find((r) => r.toolCallId === "tc-cli-work-cross");
+        expect(cliWorkCross?.body).toMatchObject({ error: "invalidScope" });
+        const cliWorkSelf = seenToolResults.find((r) => r.toolCallId === "tc-cli-work-self")
+          ?.body as { readonly botId?: string; readonly status?: string };
+        expect(cliWorkSelf).toMatchObject({ botId: cliBot.id, status: "proposed" });
+
+        const cliNoteAfterBridge = yield* silan.getNote(owner, { objectId: cliBot.skillNoteId });
+        const cliAttributedBlocks = cliNoteAfterBridge.blocks.filter(
+          (b) => b.data !== null && b.botAuthorId === cliBot.id,
+        );
+        expect(cliAttributedBlocks).toHaveLength(2);
 
         // 4. Security isolation: memory access + saveMemory + tool whitelist + read-only note gate.
         const memOwner = {

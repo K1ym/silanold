@@ -34,6 +34,7 @@ import {
   extractCodingProviderSetupCard,
   type CodingProviderSetupReadyItem,
 } from "../../../components/silan/CodingProviderSetupCard";
+import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import { formatSilanComposerModelLabel } from "../../../components/silan/silanComposerPill.logic";
 import {
   describeSilanRunFailure,
@@ -71,6 +72,7 @@ export function SilanResponse({
   explicitEnvironmentId,
   conversationId,
   hostRef,
+  workspaceRoot,
   conversations,
   message,
   notes,
@@ -107,6 +109,7 @@ export function SilanResponse({
   readonly explicitEnvironmentId?: EnvironmentId | undefined;
   readonly conversationId: SilanConversationId;
   readonly hostRef: ReturnType<typeof silanTopicPanelRef>;
+  readonly workspaceRoot?: string | undefined;
   readonly conversations: ReadonlyArray<Conversation>;
   readonly canFork: boolean;
   readonly message: SilanConversationMessage;
@@ -264,6 +267,9 @@ export function SilanResponse({
     run.model && savedDefaultModel && run.model !== savedDefaultModel
       ? formatSilanComposerModelLabel(run.model)
       : undefined;
+  const effectiveCwd =
+    workspaceRoot ??
+    anchoredWorks?.find((work) => work.resource.kind === "projectWorktree")?.resource.directory;
   const resolvedFork =
     canFork && message.lifecycle === "active" ? (
       <ForkMessage
@@ -336,11 +342,15 @@ export function SilanResponse({
           {displayedText ? (
             <SilanResponseText
               text={displayedText}
+              cwd={effectiveCwd}
+              hostRef={hostRef}
+              environmentId={environmentId}
               streaming={runActive || isDraining}
               interrupted={run.status === "interrupted"}
               credentials={credentials}
               spacesById={spacesById}
               onWriteReplyToNote={onWriteReplyToNote}
+              modelId={run.model}
               modelBadge={resolvedModelBadge}
               fork={resolvedFork}
             />
@@ -397,12 +407,16 @@ export function SilanResponse({
                 key={segment.key}
                 text={segment.text}
                 fullText={displayedText}
+                cwd={effectiveCwd}
+                hostRef={hostRef}
+                environmentId={environmentId}
                 streaming={segment.isLast && (runActive || isDraining)}
                 interrupted={segment.isLast && run.status === "interrupted"}
                 showFooter={segment.isLast}
                 credentials={credentials}
                 spacesById={spacesById}
                 onWriteReplyToNote={segment.isLast ? onWriteReplyToNote : undefined}
+                modelId={segment.isLast ? run.model : undefined}
                 modelBadge={segment.isLast ? resolvedModelBadge : undefined}
                 fork={segment.isLast ? resolvedFork : undefined}
               />
@@ -603,7 +617,9 @@ function SilanRunFailureNotice({
       >
         <span data-silan-int-tag="">
           <PauseIcon aria-hidden="true" className="size-3 shrink-0" strokeWidth={1.8} />
-          <strong>{gt("Interrupted", { $context: "silan status" })}</strong>
+          <strong className="font-medium text-foreground">
+            {gt("Interrupted", { $context: "silan status" })}
+          </strong>
           <span>· {gt("kept what was written")}</span>
         </span>
         {failure.actions.includes("continue") ? (
@@ -707,23 +723,31 @@ function SilanRunFailureNotice({
 function SilanResponseText({
   text,
   fullText,
+  cwd,
+  hostRef,
+  environmentId,
   streaming,
   interrupted = false,
   showFooter = true,
   credentials,
   spacesById,
   onWriteReplyToNote,
+  modelId,
   modelBadge,
   fork,
 }: {
   readonly text: string;
   readonly fullText?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly hostRef: ReturnType<typeof silanTopicPanelRef>;
+  readonly environmentId: EnvironmentId;
   readonly streaming: boolean;
   readonly interrupted?: boolean | undefined;
   readonly showFooter?: boolean | undefined;
   readonly credentials?: ReadonlyArray<SilanCredentialSummary> | undefined;
   readonly spacesById?: ReadonlyMap<SilanSpaceId, { readonly title: string }> | undefined;
   readonly onWriteReplyToNote?: ((markdown: string) => Promise<boolean>) | undefined;
+  readonly modelId?: string | undefined;
   readonly modelBadge?: string | undefined;
   readonly fork?: ReactNode;
 }) {
@@ -736,7 +760,9 @@ function SilanResponseText({
     <div data-silan-reply="" data-interrupted={interrupted ? "true" : undefined}>
       <ChatMarkdown
         text={text}
-        cwd={undefined}
+        cwd={cwd}
+        threadRef={hostRef}
+        environmentId={environmentId}
         isStreaming={streaming}
         parseRawHtml={false}
         embedMedia={false}
@@ -789,8 +815,12 @@ function SilanResponseText({
       {showFooter && (modelBadge || fork || replyPayload.trim().length > 0) ? (
         <div className="mt-1 flex min-h-7 items-center gap-2">
           {modelBadge ? (
-            <span data-silan-mono="" className="text-2xs text-muted-foreground/80">
-              {modelBadge}
+            <span
+              data-silan-mono=""
+              className="inline-flex items-center gap-1 text-2xs text-muted-foreground/80"
+            >
+              {modelId ? <ModelVendorIcon modelId={modelId} className="size-3" /> : null}
+              <span>{modelBadge}</span>
             </span>
           ) : null}
           {replyPayload.trim().length > 0 || fork ? (

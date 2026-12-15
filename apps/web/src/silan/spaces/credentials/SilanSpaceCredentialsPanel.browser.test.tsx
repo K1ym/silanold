@@ -12,10 +12,13 @@ import {
   SilanBotId,
   SilanConversationId,
   SilanPrincipalId,
+  SilanRevision,
   SilanRunId,
   SilanScopeId,
   SilanSpaceId,
+  SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
+import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
 import type { SilanConfigureMcpResult } from "@t3tools/contracts/silan/mcp";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -108,6 +111,7 @@ vi.mock(import("../../../state/use-atom-command"), async (original) => ({
 }));
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { SpaceCredentialsSummaryRow, SpaceNotesSection } from "../SilanSpaceSections";
 import {
   SilanSpaceCredentialsPanel,
   SilanSpaceCredentialsTopbarButton,
@@ -258,16 +262,24 @@ describe("SilanSpaceCredentialsPanel", () => {
     )!;
     expect(trigger).not.toBeNull();
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(trigger.textContent).toContain("2");
+    expect(trigger.textContent).not.toContain("2");
     expect(screen.container.querySelector("[data-silan-space-credentials-dot]")).toBeNull();
     expect(screen.container.querySelector("[data-silan-space-credentials-paper]")).toBeNull();
 
     await userEvent.click(trigger);
 
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(document.body.textContent).not.toContain("Values are write-only");
     await expect.element(page.getByText("GitHub Deploy Token")).toBeVisible();
     await expect.element(page.getByText(/Last used: Release Bot/)).toBeVisible();
     await expect.element(page.getByText("OpenAI Shared Key")).toBeVisible();
+
+    const spaceRow = document.querySelector<HTMLElement>(
+      `[data-silan-space-credential-row="${spaceCred.id}"]`,
+    )!;
+    expect(spaceRow.textContent).toContain("ghp_••••9f2a");
+    expect(spaceRow.textContent).toContain("Auto in space");
+    expect(spaceRow.querySelector("[data-silan-credential-env]")?.textContent).toBe("GITHUB_TOKEN");
 
     // Global credential row is strictly read-only: only "Manage in vault", never Rotate or menu.
     const globalRow = document.querySelector<HTMLElement>(
@@ -472,5 +484,71 @@ describe("SilanSpaceCredentialsPanel", () => {
         },
       },
     });
+  });
+
+  it("renders de-boxed space notes with colorful file-type icons and calm overview credential facts", async () => {
+    const notes: ReadonlyArray<SilanNotePage> = [
+      {
+        id: SilanWorkObjectId.make("note-1"),
+        environmentId: ENV_ID,
+        ownerScope: SCOPE_ID,
+        spaceId: SPACE_RELEASE,
+        revision: SilanRevision.make(1),
+        title: "Release checklist",
+        fields: { kind: "document", schema: [], values: {}, views: [] },
+        createdBy: { actor: "silan", principalId: PRINCIPAL_ID },
+        updatedBy: { actor: "silan", principalId: PRINCIPAL_ID },
+        createdAt: IsoDateTime.make("2026-12-01T00:00:00.000Z"),
+        updatedAt: IsoDateTime.make("2026-12-04T00:00:00.000Z"),
+        archivedAt: null,
+      },
+      {
+        id: SilanWorkObjectId.make("note-2"),
+        environmentId: ENV_ID,
+        ownerScope: SCOPE_ID,
+        spaceId: SPACE_RELEASE,
+        revision: SilanRevision.make(1),
+        title: "release-worker.ts",
+        fields: { kind: "document", schema: [], values: {}, views: [] },
+        createdBy: { actor: "user", principalId: PRINCIPAL_ID },
+        updatedBy: { actor: "user", principalId: PRINCIPAL_ID },
+        createdAt: IsoDateTime.make("2026-12-01T00:00:00.000Z"),
+        updatedAt: IsoDateTime.make("2026-12-04T00:00:00.000Z"),
+        archivedAt: null,
+      },
+    ] as unknown as ReadonlyArray<SilanNotePage>;
+
+    await using screen = await render(
+      <div className="p-4">
+        <SpaceNotesSection
+          spaceId={SPACE_RELEASE}
+          spaceNotes={notes}
+          unlinkedNotes={[]}
+          onCreateNote={vi.fn()}
+          onOpenNote={vi.fn()}
+          onLinkNote={vi.fn()}
+        />
+        <SpaceCredentialsSummaryRow
+          spaceDedicatedCount={1}
+          spaceCredentialNames={["GitHub Deploy Token"]}
+          expiringSoonCount={0}
+          pendingRequestCount={0}
+          onOpenCredentials={vi.fn()}
+          onOpenPendingRequests={vi.fn()}
+        />
+      </div>,
+      { router: `/spaces/${SPACE_RELEASE}` },
+    );
+
+    await expect.element(page.getByText("Release checklist")).toBeVisible();
+    await expect.element(page.getByText("release-worker.ts")).toBeVisible();
+    // Each note row renders a colorful file-type SVG icon.
+    const noteButtons = screen.container.querySelectorAll(".group\\/note button");
+    expect(noteButtons.length).toBeGreaterThanOrEqual(2);
+    expect(noteButtons[0]?.querySelector("svg")).not.toBeNull();
+
+    const summary = screen.container.querySelector("[data-silan-space-credentials-summary]")!;
+    expect(summary.textContent).toContain("Dedicated credentials · GitHub Deploy Token");
+    expect(summary.querySelector(".bg-silan-ochre")).toBeNull();
   });
 });

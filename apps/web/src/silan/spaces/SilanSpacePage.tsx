@@ -529,6 +529,16 @@ export function SilanSpacePage({
     />
   );
 
+  const credentialAttentionCount =
+    spacePendingCredentialRequests.length +
+    spaceCredentials.partition.expiringSoonCount +
+    spaceCredentials.partition.expiredCount;
+  const hasCredentialAttention =
+    spacePendingCredentialRequests.length > 0 || spaceCredentials.partition.hasAttention;
+  const spaceActiveCredentialNames = spaceCredentials.partition.spaceActive.map(
+    (item) => item.credential.name,
+  );
+
   return (
     <>
       <SidebarInset
@@ -537,287 +547,313 @@ export function SilanSpacePage({
         className="flex h-dvh min-h-0 flex-col overflow-hidden"
       >
         <WorkspacePageHeader electron={isElectron}>
-          <div className="[-webkit-app-region:no-drag] ms-auto flex shrink-0 items-center gap-1">
-            {/* Keep the topbar quiet unless this space has a pending credential request. */}
-            {spaceCredentials.available && spacePendingCredentialRequests.length > 0 ? (
-              <SilanSpaceCredentialsTopbarButton
-                open={credentialsOpen}
-                panelId={credentialsPanelId}
-                activeTotal={spacePendingCredentialRequests.length}
-                hasAttention={true}
-                onToggle={() => setCredentialsOpen((prev) => !prev)}
-              />
-            ) : null}
-            <Menu>
-              <MenuTrigger
-                render={<Button size="icon-sm" variant="ghost" aria-label={gt("Space options")} />}
-              >
-                <EllipsisIcon className="size-4" />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={() => setEditMetaOpen(true)}>
-                  <PencilIcon className="size-3.5" />
-                  <T>Edit name & goal…</T>
-                </MenuItem>
-                <MenuItem onClick={() => void updateSpaceMeta(space.id, { pinned: !space.pinned })}>
-                  <PinIcon className="size-3.5" />
-                  {space.pinned ? <T>Unpin space</T> : <T>Pin space</T>}
-                </MenuItem>
-                {spaceCredentials.available ? (
-                  <>
-                    <MenuSeparator />
-                    <MenuItem onClick={() => setCredentialsOpen((prev) => !prev)}>
-                      <KeyRoundIcon className="size-3.5" />
-                      {credentialsOpen ? (
-                        <T>Hide space credentials</T>
-                      ) : (
-                        <T>View space credentials</T>
-                      )}
-                    </MenuItem>
-                    <MenuItem onClick={openCredentialsVault}>
-                      <ArrowUpRightIcon className="size-3.5" />
-                      <T>Manage in vault</T>
-                    </MenuItem>
-                  </>
-                ) : null}
-              </MenuPopup>
-            </Menu>
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                <T>Space</T>
+              </span>
+              <span className="opacity-60">/</span>
+              <span className="truncate font-medium text-foreground">{space.title}</span>
+            </div>
+
+            <div className="[-webkit-app-region:no-drag] flex shrink-0 items-center gap-1">
+              {spaceCredentials.available && hasCredentialAttention ? (
+                <SilanSpaceCredentialsTopbarButton
+                  open={credentialsOpen}
+                  panelId={credentialsPanelId}
+                  activeTotal={credentialAttentionCount}
+                  hasAttention={true}
+                  onToggle={() => setCredentialsOpen((prev) => !prev)}
+                />
+              ) : null}
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button size="icon-sm" variant="ghost" aria-label={gt("Space options")} />
+                  }
+                >
+                  <EllipsisIcon className="size-4" />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem onClick={() => setEditMetaOpen(true)}>
+                    <PencilIcon className="size-3.5" />
+                    <T>Edit name & goal…</T>
+                  </MenuItem>
+                  <MenuItem
+                    onClick={() => void updateSpaceMeta(space.id, { pinned: !space.pinned })}
+                  >
+                    <PinIcon className="size-3.5" />
+                    {space.pinned ? <T>Unpin space</T> : <T>Pin space</T>}
+                  </MenuItem>
+                  {spaceCredentials.available ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem onClick={() => setCredentialsOpen((prev) => !prev)}>
+                        <KeyRoundIcon className="size-3.5" />
+                        {credentialsOpen ? (
+                          <T>Hide space credentials</T>
+                        ) : (
+                          <T>View space credentials</T>
+                        )}
+                      </MenuItem>
+                      <MenuItem onClick={openCredentialsVault}>
+                        <ArrowUpRightIcon className="size-3.5" />
+                        <T>Manage in vault</T>
+                      </MenuItem>
+                    </>
+                  ) : null}
+                </MenuPopup>
+              </Menu>
+            </div>
           </div>
         </WorkspacePageHeader>
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="mx-auto w-full max-w-180 space-y-5 px-4 pt-4 pb-6 sm:space-y-6 sm:px-6 sm:pt-7 sm:pb-10">
-            <SilanSpaceHeaderAndProgress
-              space={space}
-              spaceRingState={spaceRingState}
-              onUpdateGoal={async (id, goal) => {
-                await updateSpaceMeta(id, { goal });
-              }}
-              onSetStatus={async (id, status) => {
-                await setSpaceStatus(id, status);
-              }}
-              onSaveProgress={async (id, draft) => {
-                await updateSpaceProgress(id, draft);
-              }}
-            />
-
-            {resolvedMounts.length > 0 ? (
-              <SilanSpaceMountStrip
-                environmentId={environmentId}
-                resolvedMounts={resolvedMounts}
-                onOpenMountDialog={() => setMountDialogOpen(true)}
+          <div className="px-5 pt-5 pb-8 sm:px-10 sm:pt-7 sm:pb-10 lg:px-14">
+            <div className="mx-auto w-full max-w-160 space-y-6">
+              <SilanSpaceHeaderAndProgress
+                space={space}
+                spaceRingState={spaceRingState}
+                onUpdateGoal={async (id, goal) => {
+                  await updateSpaceMeta(id, { goal });
+                }}
+                onSetStatus={async (id, status) => {
+                  await setSpaceStatus(id, status);
+                }}
+                onSaveProgress={async (id, draft) => {
+                  await updateSpaceProgress(id, draft);
+                }}
               />
-            ) : null}
 
-            <nav
-              aria-label={gt("Space sections")}
-              data-silan-space-tabs=""
-              data-h-scroll-fade=""
-              className="flex items-center gap-4 overflow-x-auto border-b border-border/75 text-xs whitespace-nowrap sm:gap-5"
-            >
-              {tabs.map((tabItem) => {
-                const selected = activeTab === tabItem.id;
-                return (
-                  <button
-                    key={tabItem.id}
-                    type="button"
-                    onClick={() => setActiveTab(tabItem.id)}
-                    className={cn(
-                      "-mb-px shrink-0 cursor-pointer border-b-2 pb-2.5 font-medium transition-colors",
-                      selected
-                        ? "border-primary text-foreground"
-                        : "border-transparent text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {tabItem.label}
-                  </button>
-                );
-              })}
-            </nav>
+              {resolvedMounts.length > 0 ? (
+                <SilanSpaceMountStrip
+                  environmentId={environmentId}
+                  resolvedMounts={resolvedMounts}
+                  onOpenMountDialog={() => setMountDialogOpen(true)}
+                />
+              ) : null}
 
-            {activeTab === "overview" ? (
-              <div className="space-y-7">
-                {workSupported && (spaceWorks.length > 0 || resolvedMounts.length > 0) ? (
-                  <SilanSpaceCommandMetrics metrics={commandMetrics} />
-                ) : null}
+              {spaceCredentials.available ? (
+                <SpaceCredentialsSummaryRow
+                  spaceDedicatedCount={spaceCredentials.partition.spaceActive.length}
+                  spaceCredentialNames={spaceActiveCredentialNames}
+                  expiringSoonCount={
+                    spaceCredentials.partition.expiringSoonCount +
+                    spaceCredentials.partition.expiredCount
+                  }
+                  pendingRequestCount={spacePendingCredentialRequests.length}
+                  onOpenCredentials={() => setCredentialsOpen(true)}
+                  onOpenPendingRequests={() => setCredentialsOpen(true)}
+                />
+              ) : null}
 
-                {workSupported ? (
-                  <SilanSpaceGitTopology
-                    environmentId={environmentId}
-                    mounts={topologyMounts}
-                    works={spaceWorks}
-                    runningValidationWorkIds={runningValidationWorkIds}
-                    nowMs={shellNow.getTime()}
-                    selectedFilterKey={selectedTopologyFilterKey}
-                    onSelectFilterKey={(nextKey) => {
-                      setSelectedTopologyFilterKey(nextKey);
-                      setFocusedTopologyWorkId(null);
-                    }}
-                    onReviewWork={(workId) => {
-                      setSelectedTopologyFilterKey(workId);
-                      setFocusedTopologyWorkId(workId);
-                    }}
-                    onWorksChanged={() => spaceWorksQuery.refresh()}
-                  />
-                ) : null}
+              <nav
+                aria-label={gt("Space sections")}
+                data-silan-space-tabs=""
+                data-h-scroll-fade=""
+                className="flex items-center gap-4 overflow-x-auto border-b border-border/65 text-xs whitespace-nowrap sm:gap-5"
+              >
+                {tabs.map((tabItem) => {
+                  const selected = activeTab === tabItem.id;
+                  return (
+                    <button
+                      key={tabItem.id}
+                      type="button"
+                      onClick={() => setActiveTab(tabItem.id)}
+                      className={cn(
+                        "-mb-px shrink-0 cursor-pointer border-b-2 pb-2.5 transition-colors",
+                        selected
+                          ? "border-foreground font-medium text-foreground"
+                          : "border-transparent font-normal text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {tabItem.label}
+                    </button>
+                  );
+                })}
+              </nav>
 
-                {workSupported ? (
-                  <SilanSpaceLiveWorksSection
-                    environmentId={environmentId}
-                    spaceId={space.id}
-                    partition={liveWorksPartition}
-                    botsById={botsById}
-                    selectedTopologyFilterKey={selectedTopologyFilterKey}
-                    focusedWorkId={focusedTopologyWorkId}
-                    onClearTopologyFilter={() => {
-                      setSelectedTopologyFilterKey(null);
-                      setFocusedTopologyWorkId(null);
-                    }}
-                    onOpenTopic={openTopic}
-                    onOpenInboxForSpace={openInboxForSpace}
-                    onWorksChanged={() => spaceWorksQuery.refresh()}
-                  />
-                ) : null}
+              {activeTab === "overview" ? (
+                <div className="space-y-7">
+                  {workSupported && spaceWorks.length > 0 ? (
+                    <>
+                      <SilanSpaceCommandMetrics metrics={commandMetrics} />
 
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  <SpaceTopicsSection
-                    spaceId={space.id}
-                    spaceTopics={spaceTopics}
-                    looseTopics={looseTopics}
-                    limit={5}
-                    onFocusComposer={focusSpaceComposer}
-                    onOpenTopic={openTopic}
-                    onAssignConversation={(convId, targetSpaceId) =>
-                      void assignConversationToSpace(convId, targetSpaceId)
-                    }
-                  />
-                  <SpaceNotesSection
-                    spaceId={space.id}
-                    spaceNotes={spaceNotes}
-                    unlinkedNotes={unlinkedNotes}
-                    limit={5}
-                    onCreateNote={() => void handleCreateSpaceNote()}
-                    onOpenNote={(pageId) =>
-                      void openSilanNote(navigate, {
-                        environmentId,
-                        explicitEnvironmentId: search.environmentId,
-                        pageId,
-                      })
-                    }
-                    onLinkNote={(page, targetSpaceId) => void handleLinkNote(page, targetSpaceId)}
-                  />
+                      <SilanSpaceGitTopology
+                        environmentId={environmentId}
+                        mounts={topologyMounts}
+                        works={spaceWorks}
+                        runningValidationWorkIds={runningValidationWorkIds}
+                        nowMs={shellNow.getTime()}
+                        selectedFilterKey={selectedTopologyFilterKey}
+                        onSelectFilterKey={(nextKey) => {
+                          setSelectedTopologyFilterKey(nextKey);
+                          setFocusedTopologyWorkId(null);
+                        }}
+                        onReviewWork={(workId) => {
+                          setSelectedTopologyFilterKey(workId);
+                          setFocusedTopologyWorkId(workId);
+                        }}
+                        onWorksChanged={() => spaceWorksQuery.refresh()}
+                      />
+
+                      <SilanSpaceLiveWorksSection
+                        environmentId={environmentId}
+                        spaceId={space.id}
+                        partition={liveWorksPartition}
+                        botsById={botsById}
+                        selectedTopologyFilterKey={selectedTopologyFilterKey}
+                        focusedWorkId={focusedTopologyWorkId}
+                        onClearTopologyFilter={() => {
+                          setSelectedTopologyFilterKey(null);
+                          setFocusedTopologyWorkId(null);
+                        }}
+                        onOpenTopic={openTopic}
+                        onOpenInboxForSpace={openInboxForSpace}
+                        onWorksChanged={() => spaceWorksQuery.refresh()}
+                      />
+                    </>
+                  ) : null}
+
+                  <div className="grid grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+                    <div className="min-w-0 space-y-6">
+                      <SpaceTopicsSection
+                        spaceId={space.id}
+                        spaceTopics={spaceTopics}
+                        looseTopics={looseTopics}
+                        limit={5}
+                        onFocusComposer={focusSpaceComposer}
+                        onOpenTopic={openTopic}
+                        onAssignConversation={(convId, targetSpaceId) =>
+                          void assignConversationToSpace(convId, targetSpaceId)
+                        }
+                      />
+                      {renderCompanionsAndMounts()}
+                    </div>
+
+                    <div className="min-w-0 space-y-6">
+                      <SpaceNotesSection
+                        spaceId={space.id}
+                        spaceNotes={spaceNotes}
+                        unlinkedNotes={unlinkedNotes}
+                        limit={8}
+                        onCreateNote={() => void handleCreateSpaceNote()}
+                        onOpenNote={(pageId) =>
+                          void openSilanNote(navigate, {
+                            environmentId,
+                            explicitEnvironmentId: search.environmentId,
+                            pageId,
+                          })
+                        }
+                        onLinkNote={(page, targetSpaceId) =>
+                          void handleLinkNote(page, targetSpaceId)
+                        }
+                      />
+                    </div>
+                  </div>
                 </div>
-
-                {renderCompanionsAndMounts()}
-
-                {spaceCredentials.available ? (
-                  <SpaceCredentialsSummaryRow
-                    spaceDedicatedCount={spaceCredentials.partition.spaceActive.length}
-                    pendingRequestCount={spacePendingCredentialRequests.length}
-                    onOpenCredentials={() => setCredentialsOpen(true)}
-                    onOpenPendingRequests={() => setCredentialsOpen(true)}
-                  />
-                ) : null}
-              </div>
-            ) : activeTab === "topics" ? (
-              <SpaceTopicsSection
-                spaceId={space.id}
-                spaceTopics={spaceTopics}
-                looseTopics={looseTopics}
-                onFocusComposer={focusSpaceComposer}
-                onOpenTopic={openTopic}
-                onAssignConversation={(convId, targetSpaceId) =>
-                  void assignConversationToSpace(convId, targetSpaceId)
-                }
-              />
-            ) : activeTab === "notes" ? (
-              <SpaceNotesSection
-                spaceId={space.id}
-                spaceNotes={spaceNotes}
-                unlinkedNotes={unlinkedNotes}
-                onCreateNote={() => void handleCreateSpaceNote()}
-                onOpenNote={(pageId) =>
-                  void openSilanNote(navigate, {
-                    environmentId,
-                    explicitEnvironmentId: search.environmentId,
-                    pageId,
-                  })
-                }
-                onLinkNote={(page, targetSpaceId) => void handleLinkNote(page, targetSpaceId)}
-              />
-            ) : activeTab === "companions" ? (
-              renderCompanionsAndMounts()
-            ) : SILAN_SPACE_WORKFLOWS_ENABLED ? (
-              <SpaceWorkflowsSection workflows={space.workflows} />
-            ) : null}
+              ) : activeTab === "topics" ? (
+                <SpaceTopicsSection
+                  spaceId={space.id}
+                  spaceTopics={spaceTopics}
+                  looseTopics={looseTopics}
+                  onFocusComposer={focusSpaceComposer}
+                  onOpenTopic={openTopic}
+                  onAssignConversation={(convId, targetSpaceId) =>
+                    void assignConversationToSpace(convId, targetSpaceId)
+                  }
+                />
+              ) : activeTab === "notes" ? (
+                <SpaceNotesSection
+                  spaceId={space.id}
+                  spaceNotes={spaceNotes}
+                  unlinkedNotes={unlinkedNotes}
+                  onCreateNote={() => void handleCreateSpaceNote()}
+                  onOpenNote={(pageId) =>
+                    void openSilanNote(navigate, {
+                      environmentId,
+                      explicitEnvironmentId: search.environmentId,
+                      pageId,
+                    })
+                  }
+                  onLinkNote={(page, targetSpaceId) => void handleLinkNote(page, targetSpaceId)}
+                />
+              ) : activeTab === "companions" ? (
+                renderCompanionsAndMounts()
+              ) : SILAN_SPACE_WORKFLOWS_ENABLED ? (
+                <SpaceWorkflowsSection workflows={space.workflows} />
+              ) : null}
+            </div>
           </div>
         </ScrollArea>
 
         <div
           data-silan-space-composer-bar=""
-          className="shrink-0 bg-background px-3 pt-1.5 pb-3 sm:px-6 sm:pt-2 sm:pb-5"
+          className="shrink-0 bg-background px-5 pt-1.5 pb-4 sm:px-10 sm:pt-2 sm:pb-5 lg:px-14"
         >
-          <SilanComposer
-            environmentId={environmentId}
-            explicitEnvironmentId={search.environmentId}
-            conversationId={null}
-            draftSpaceId={space.id}
-            draftMountId={
-              effectiveMount && !effectiveMount.mount.missing ? effectiveMount.mount.id : null
-            }
-            conversation={null}
-            modelConfigured={selection.status === "ready" && selection.modelConfigured}
-            noteReference={null}
-            notes={allNotes}
-            memories={allMemories}
-            onOpenNotes={() =>
-              void navigate({
-                to: "/notes",
-                search: silanEnvironmentSearch(search.environmentId),
-              })
-            }
-            onNewTopic={focusSpaceComposer}
-            canSave={canSaveMessage}
-            onCreated={async (createdId) => {
-              openTopic(createdId);
-            }}
-            onConflict={() => {}}
-            onDenied={() => {}}
-            pinEnvironment={async () => {}}
-            trailingStartSlot={
-              delegationMountState.kind === "multiple" ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <button
-                        type="button"
-                        data-silan-pill-chip=""
-                        aria-label={gt("Target mount: {mount}", {
-                          mount: effectiveMount?.title ?? gt("Choose mount"),
-                        })}
-                      />
-                    }
-                  >
-                    <FolderGit2Icon aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span className="max-w-14 truncate sm:max-w-28">
-                      {effectiveMount?.title ?? gt("Choose mount")}
-                    </span>
-                    <ChevronDownIcon aria-hidden="true" className="size-3 opacity-70" />
-                  </MenuTrigger>
-                  <MenuPopup align="end" side="top">
-                    {resolvedMounts.map((m) => (
-                      <MenuItem key={m.mount.id} onClick={() => setSelectedMountId(m.mount.id)}>
-                        <span>{m.title}</span>
-                        {m.mount.id === effectiveMountId ? (
-                          <CheckIcon className="ms-auto size-3.5" />
-                        ) : null}
-                      </MenuItem>
-                    ))}
-                  </MenuPopup>
-                </Menu>
-              ) : undefined
-            }
-          />
+          <div className="mx-auto w-full max-w-160">
+            <SilanComposer
+              environmentId={environmentId}
+              explicitEnvironmentId={search.environmentId}
+              conversationId={null}
+              draftSpaceId={space.id}
+              draftMountId={
+                effectiveMount && !effectiveMount.mount.missing ? effectiveMount.mount.id : null
+              }
+              conversation={null}
+              modelConfigured={selection.status === "ready" && selection.modelConfigured}
+              noteReference={null}
+              notes={allNotes}
+              memories={allMemories}
+              onOpenNotes={() =>
+                void navigate({
+                  to: "/notes",
+                  search: silanEnvironmentSearch(search.environmentId),
+                })
+              }
+              onNewTopic={focusSpaceComposer}
+              canSave={canSaveMessage}
+              onCreated={async (createdId) => {
+                openTopic(createdId);
+              }}
+              onConflict={() => {}}
+              onDenied={() => {}}
+              pinEnvironment={async () => {}}
+              trailingStartSlot={
+                delegationMountState.kind === "multiple" ? (
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <button
+                          type="button"
+                          data-silan-pill-chip=""
+                          aria-label={gt("Target mount: {mount}", {
+                            mount: effectiveMount?.title ?? gt("Choose mount"),
+                          })}
+                        />
+                      }
+                    >
+                      <FolderGit2Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                      <span className="max-w-14 truncate sm:max-w-28">
+                        {effectiveMount?.title ?? gt("Choose mount")}
+                      </span>
+                      <ChevronDownIcon aria-hidden="true" className="size-3 opacity-70" />
+                    </MenuTrigger>
+                    <MenuPopup align="end" side="top">
+                      {resolvedMounts.map((m) => (
+                        <MenuItem key={m.mount.id} onClick={() => setSelectedMountId(m.mount.id)}>
+                          <span>{m.title}</span>
+                          {m.mount.id === effectiveMountId ? (
+                            <CheckIcon className="ms-auto size-3.5" />
+                          ) : null}
+                        </MenuItem>
+                      ))}
+                    </MenuPopup>
+                  </Menu>
+                ) : undefined
+              }
+            />
+          </div>
         </div>
 
         {mountDialogOpen ? (

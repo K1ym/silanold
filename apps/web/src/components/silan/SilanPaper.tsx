@@ -23,8 +23,8 @@ export function SilanPaper({
       data-silan-paper-width={width}
       className={cn(
         "w-full min-w-0",
-        width === "note" && "mx-auto px-6 py-8 sm:px-10 sm:py-10",
-        width === "detail" && "mx-auto px-6 py-8 sm:px-10 lg:px-14 lg:py-10",
+        width === "note" && "mx-auto px-5 py-8 sm:px-10 md:px-14 sm:py-10",
+        width === "detail" && "mx-auto px-5 py-8 sm:px-10 md:px-14 lg:px-16 lg:py-10",
         width === "panel" && "px-5 py-4",
         width === "embedded" && "pt-2 pb-10",
         className,
@@ -61,7 +61,9 @@ export function SilanPaperHeader({
       data-silan-paper-header=""
       className={cn(
         "relative overflow-hidden bg-background text-foreground",
-        compact ? "px-5 pt-6 pb-4 pe-12" : "px-6 pt-10 pb-7 sm:px-10 lg:px-14 lg:pt-12 lg:pb-8",
+        compact
+          ? "px-5 pt-6 pb-4 pe-12"
+          : "px-5 pt-10 pb-7 sm:px-10 md:px-14 lg:px-16 lg:pt-12 lg:pb-8",
         className,
       )}
     >

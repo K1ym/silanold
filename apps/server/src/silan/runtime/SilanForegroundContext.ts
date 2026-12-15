@@ -172,15 +172,58 @@ function sortAvailableCredentials(rows: ReadonlyArray<SilanCredentialSummary>) {
     }));
 }
 
-export function buildActorBotSystemAppendix(profile: RunActorBotProfile): string {
+const ACTOR_BOT_SKILL_NOTE_MAX_BYTES = 1_600;
+
+function formatActorBotSkillNoteDigest(
+  skillNoteSections?: ReadonlyArray<Pick<UnifiedMemoryStore.SilanNoteSectionDetail, "markdown">>,
+): string | undefined {
+  if (!skillNoteSections || skillNoteSections.length === 0) return undefined;
+  const full = skillNoteSections
+    .map((section) => section.markdown.trim())
+    .filter((markdown) => markdown.length > 0)
+    .join("\n\n")
+    .trim();
+  if (!full) return undefined;
+  if (bytes(full) <= ACTOR_BOT_SKILL_NOTE_MAX_BYTES) return full;
+  const headBudget = Math.floor(ACTOR_BOT_SKILL_NOTE_MAX_BYTES * 0.35);
+  const tailBudget = ACTOR_BOT_SKILL_NOTE_MAX_BYTES - headBudget - 16;
+  const head = utf8Prefix(full, headBudget).trimEnd();
+  const lines = full.split("\n");
+  const tailLines: string[] = [];
+  let usedTail = 0;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!;
+    const cost = bytes(line) + 1;
+    if (usedTail + cost > tailBudget) break;
+    tailLines.unshift(line);
+    usedTail += cost;
+  }
+  const tail = tailLines.join("\n").trimStart();
+  return tail.length > 0 ? `${head}\n…\n${tail}` : utf8Prefix(full, ACTOR_BOT_SKILL_NOTE_MAX_BYTES);
+}
+
+export function buildActorBotSystemAppendix(
+  profile: RunActorBotProfile,
+  skillNoteSections?: ReadonlyArray<Pick<UnifiedMemoryStore.SilanNoteSectionDetail, "markdown">>,
+): string {
   const lines = [
     "\n\n## Active Partner Role",
-    `You are replying directly as the Silan partner "${profile.bot.name}".`,
+    `You are replying directly as the Silan partner "${profile.bot.name}" (botId: ${profile.bot.id}).`,
     `Role summary: ${utf8Prefix(profile.bot.summary, 240)}`,
   ];
   const instructions = utf8Prefix(profile.bot.instructions.trim(), 2000);
   if (instructions.length > 0) {
     lines.push(`Role instructions:\n${instructions}`);
+  }
+  const skillDigest = formatActorBotSkillNoteDigest(skillNoteSections);
+  if (skillDigest !== undefined) {
+    const noteLabel = profile.bot.skillNoteId ? ` (${profile.bot.skillNoteId})` : "";
+    lines.push(`Specialty & learned skill notes${noteLabel}:\n${skillDigest}`);
+  }
+  if (profile.bot.defaultRunner.kind === "codingCli") {
+    lines.push(
+      `When the user asks for repository file edits, command execution, or multi-file coding work beyond direct chat advice, call proposeWork with botId "${profile.bot.id}" to delegate execution to your coding workspace.`,
+    );
   }
   lines.push(
     "Reply directly in first person as this partner. Stay strictly within your visible space/memory scope and available tools; do not claim to recruit partners, request credentials, or change global working rules.",
@@ -538,12 +581,21 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
             ? yield* loadSilanWorkLedger(sql, initial, conversation.spaceId ?? undefined)
             : undefined;
         let actorBotProfile: RunActorBotProfile | undefined;
+        let actorSkillNoteSections:
+          | ReadonlyArray<UnifiedMemoryStore.SilanNoteSectionDetail>
+          | undefined;
         let botMemoryActor: BotMemoryActor | undefined;
         let disclosure: DisclosureContext;
         let upcomingItems: ReadonlyArray<UpcomingItem>;
         if (initial.actorBot) {
           actorBotProfile = yield* service
-            .loadRunActorBot(job, initial, initial.actorBot.botId, conversation.spaceId ?? null)
+            .loadRunActorBot(
+              job,
+              initial,
+              initial.actorBot.botId,
+              conversation.spaceId ?? null,
+              conversation.kind,
+            )
             .pipe(
               Effect.catchTags({
                 SilanAccessDeniedError: () => Effect.fail("accessChanged" as const),
@@ -557,6 +609,7 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
             spaceId: conversation.spaceId ?? null,
             query: contextBasis.input,
           });
+          actorSkillNoteSections = botBundle.skillNoteSections;
           botMemoryActor = botBundle.access.actor;
           disclosure = disclosureFromBotBundle(botBundle);
           upcomingItems = yield* memoryTemporal.listUpcoming(owner, {
@@ -643,6 +696,7 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
           contextBasis,
           conversation,
           actorBotProfile,
+          actorSkillNoteSections,
           botMemoryActor,
           disclosure,
           upcomingItems,
@@ -670,14 +724,15 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
       .listRunCredentials(job, run, conversation.spaceId ?? null)
       .pipe(Effect.catchTags({ SilanCredentialError: () => Effect.succeed([]) }));
     if (run.actorBot) {
-      const [currentSpace, botCredentialRows] = finalizing
-        ? [undefined, [] as ReadonlyArray<SilanCredentialSummary>]
+      const [currentSpace, botCredentialRows, availableExecutors] = finalizing
+        ? [undefined, [] as ReadonlyArray<SilanCredentialSummary>, []]
         : yield* Effect.all(
             [
               conversation.spaceId
                 ? service.getRunSpace(job, run, conversation.spaceId)
                 : Effect.undefined,
               listContextCredentials,
+              service.listAvailableWorkExecutors(),
             ],
             { concurrency: "unbounded" },
           ).pipe(
@@ -695,7 +750,7 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
         nowSurface: undefined,
         currentSpace,
         availableCredentials: [],
-        hasAvailableExecutors: false,
+        hasAvailableExecutors: availableExecutors.length > 0,
         webSearchCredential: selectWebSearchCredential(botCredentialRows, "bot"),
       };
     }

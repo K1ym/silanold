@@ -79,6 +79,7 @@ export function SilanEnvironmentView({
   allBots,
   runnerOverrides,
   activeGroup,
+  workspaceRoot,
   embeddedInPanel = false,
   onWriteReplyToNote,
 }: {
@@ -113,6 +114,7 @@ export function SilanEnvironmentView({
   readonly allBots: ReadonlyArray<import("@t3tools/contracts/silan/bots").SilanBotRosterEntry>;
   readonly runnerOverrides?: ReadonlyArray<SilanBotRunnerOverride> | undefined;
   readonly activeGroup: import("@t3tools/contracts/silan/bots").SilanBotGroup | null;
+  readonly workspaceRoot?: string | undefined;
   readonly embeddedInPanel?: boolean | undefined;
   readonly onWriteReplyToNote?: ((markdown: string) => Promise<boolean>) | undefined;
 }) {
@@ -345,6 +347,7 @@ export function SilanEnvironmentView({
               }
               editingMessageId={editingMessageId}
               onEditingMessageIdChange={setEditingMessageId}
+              workspaceRoot={workspaceRoot}
             />
           )}
           {status === "ready" || status === "offline" ? (
@@ -354,8 +357,10 @@ export function SilanEnvironmentView({
               data-workspace-focus-default={showNewTopicStage ? "" : undefined}
               style={
                 {
-                  paddingInlineStart: "calc(1rem + var(--chat-lane-inset-start, 0px))",
-                  paddingInlineEnd: "calc(1rem + var(--chat-lane-inset-end, 0px))",
+                  paddingInlineStart:
+                    "calc(var(--silan-stage-px, 1rem) + var(--chat-lane-inset-start, 0px))",
+                  paddingInlineEnd:
+                    "calc(var(--silan-stage-px, 1rem) + var(--chat-lane-inset-end, 0px))",
                 } as CSSProperties
               }
               className={cn(
@@ -365,12 +370,7 @@ export function SilanEnvironmentView({
                   : "shrink-0 pb-4 sm:pb-6",
               )}
             >
-              <div
-                className={cn(
-                  "mx-auto w-full",
-                  showNewTopicStage ? "max-w-(--silan-stage-max-w)" : "max-w-180",
-                )}
-              >
+              <div className="mx-auto w-full max-w-(--silan-stage-max-w)">
                 {showNewTopicStage ? <NewTopicHeader compact={forceDetailsPopover} /> : null}
                 {(streamError === "failed" || runError === "failed") && status === "ready" ? (
                   <div
@@ -444,7 +444,7 @@ export function SilanEnvironmentView({
                         })
                   }
                   placeholderOverride={embeddedInPanel ? "" : undefined}
-                  maxWidthClass={showNewTopicStage || embeddedInPanel ? "max-w-none" : "max-w-180"}
+                  maxWidthClass="max-w-none"
                   openPopover={composerPopover}
                   onOpenPopoverChange={setComposerPopover}
                   onRequestEditLastMessage={() => {

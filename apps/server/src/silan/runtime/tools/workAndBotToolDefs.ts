@@ -440,6 +440,39 @@ export const workAndBotToolEntries = [
   },
 ] as const satisfies ReadonlyArray<SilanToolInventoryEntry>;
 
+export const appendBotSkillNoteToolEntry = {
+  name: "appendBotSkillNote",
+  access: "write",
+  description:
+    "Append one concise, durable lesson or working preference (single line, up to 200 chars) to a Bot's specialty skill note (专长与笔记) when the user explicitly teaches, corrects, or asks a Bot to remember a working habit. Automatically deduplicates repeated lessons and stamps Bot attribution. Omit botId when replying directly as the active partner; pass botId from availableBots when coordinating as Silan.",
+  parameters: {
+    type: "object",
+    properties: {
+      botId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 128,
+        description:
+          "Target Bot ID from availableBots. Omit when replying directly as the active partner.",
+      },
+      lesson: {
+        type: "string",
+        minLength: 1,
+        maxLength: 400,
+        description: "Concise single-line lesson or rule to remember in the Bot's skill note.",
+      },
+    },
+    required: ["lesson"],
+    additionalProperties: false,
+  },
+} as const satisfies SilanToolInventoryEntry;
+
+export const appendBotSkillNoteTool: SilanModelToolDefinition = {
+  name: appendBotSkillNoteToolEntry.name,
+  description: appendBotSkillNoteToolEntry.description,
+  parameters: appendBotSkillNoteToolEntry.parameters,
+};
+
 export const workFollowUpTools = new Set<string>([
   ...workGitAndValidationToolEntries.map(({ name }) => name),
   "startWork",

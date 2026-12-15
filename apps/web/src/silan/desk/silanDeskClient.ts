@@ -53,17 +53,34 @@ export function isLegacyDeskSearch(
   return false;
 }
 
+export function isDeskPreviewSearch(
+  searchStr?: string | undefined,
+  search?: { readonly desk?: unknown; readonly legacy?: unknown } | undefined,
+): boolean {
+  if (isLegacyDeskSearch(searchStr, search)) {
+    return false;
+  }
+  if (search && (search.desk === "1" || search.desk === 1)) {
+    return true;
+  }
+  if (typeof searchStr === "string" && searchStr.length > 0) {
+    const query = searchStr.startsWith("?") ? searchStr.slice(1) : searchStr;
+    return new URLSearchParams(query).get("desk") === "1";
+  }
+  return false;
+}
+
 export function isSilanDeskFullscreenLocation(
   pathname: string,
   searchStr?: string | undefined,
-  search?: { readonly legacy?: unknown } | undefined,
+  search?: { readonly desk?: unknown; readonly legacy?: unknown } | undefined,
 ): boolean {
   const normalized =
     pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
   if (!SILAN_DESK_FULLSCREEN_PATHS.has(normalized)) {
     return false;
   }
-  return !isLegacyDeskSearch(searchStr, search);
+  return isDeskPreviewSearch(searchStr, search);
 }
 
 export interface SilanDeskBootstrapPayload {

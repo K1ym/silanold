@@ -664,7 +664,11 @@ export function makeBotTemplates(
         yield* shared.validateReadyRunner(input.defaultRunner);
         return input.defaultRunner;
       }
-      const picked = yield* shared.selectDefaultBotRunner(template.runnerPreference.drivers);
+      const picked = yield* shared.selectDefaultBotRunner(template.runnerPreference.drivers, {
+        allowSilanModelFallback:
+          template.defaultAccess === "readOnly" &&
+          !(input.memberships && input.memberships.length > 0),
+      });
       if (!picked) return yield* fail("providerUnavailable");
       return picked;
     });
@@ -832,7 +836,11 @@ export function makeBotTemplates(
     if (!template) return yield* fail("templateNotFound");
     const owner = yield* authorize;
     if (input.defaultRunner === undefined) {
-      const picked = yield* shared.selectDefaultBotRunner(template.runnerPreference.drivers);
+      const picked = yield* shared.selectDefaultBotRunner(template.runnerPreference.drivers, {
+        allowSilanModelFallback:
+          template.defaultAccess === "readOnly" &&
+          !(input.memberships && input.memberships.length > 0),
+      });
       if (!picked) {
         const locale = input.locale ?? "zh";
         const card = yield* buildCodingProviderSetupCard(owner, {

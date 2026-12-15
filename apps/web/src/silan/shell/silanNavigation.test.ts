@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { resolveAppModalLeaveAction } from "../../components/sidebar/mainAppLocation";
 import {
+  isSilanNowSilentKind,
   resolveSilanCollapsedHomeAction,
   resolveSilanRailSettingsAction,
   resolveSilanReturnToChatTarget,
@@ -77,9 +78,22 @@ describe("silanNavigation", () => {
     });
   });
 
-  it("opens Now popover on collapsed rail only when already on a chat route, else returns to chat", () => {
+  it("treats idle, routine work, and completed items as silent Now states and only surfaces blockers/offline/reminders", () => {
+    expect(isSilanNowSilentKind("idle")).toBe(true);
+    expect(isSilanNowSilentKind("work")).toBe(true);
+    expect(isSilanNowSilentKind("done")).toBe(true);
+    expect(isSilanNowSilentKind("wait")).toBe(false);
+    expect(isSilanNowSilentKind("err")).toBe(false);
+    expect(isSilanNowSilentKind("off")).toBe(false);
+    expect(isSilanNowSilentKind("reminder")).toBe(false);
+  });
+
+  it("opens Now popover on collapsed rail when an alert is active on chat route, expands sidebar when silent, else returns to chat", () => {
     expect(resolveSilanCollapsedHomeAction(true)).toBe("popover");
-    expect(resolveSilanCollapsedHomeAction(false)).toBe("returnToChat");
+    expect(resolveSilanCollapsedHomeAction(true, true)).toBe("popover");
+    expect(resolveSilanCollapsedHomeAction(true, false)).toBe("expandSidebar");
+    expect(resolveSilanCollapsedHomeAction(false, true)).toBe("returnToChat");
+    expect(resolveSilanCollapsedHomeAction(false, false)).toBe("returnToChat");
   });
 
   it("closes Settings instead of resetting when clicking the already-active Settings rail icon", () => {
@@ -88,7 +102,6 @@ describe("silanNavigation", () => {
   });
 
   it("leaves app modal pages without leaving Settings entries in Back history", () => {
-    // Returning to the pre-modal page steps back before it and re-pushes to drop forward modal stops.
     expect(
       resolveAppModalLeaveAction({
         currentIndex: 2,
@@ -98,7 +111,6 @@ describe("silanNavigation", () => {
       }),
     ).toEqual({ kind: "goBackThenNavigate", delta: -2 });
 
-    // Never steps back past initialHistoryIndex.
     expect(
       resolveAppModalLeaveAction({
         currentIndex: 1,
@@ -108,7 +120,6 @@ describe("silanNavigation", () => {
       }),
     ).toEqual({ kind: "navigate", replace: true });
 
-    // Leaving for a different page after 1 modal entry replaces that modal entry in place.
     expect(
       resolveAppModalLeaveAction({
         currentIndex: 2,
@@ -118,7 +129,6 @@ describe("silanNavigation", () => {
       }),
     ).toEqual({ kind: "navigate", replace: true });
 
-    // Leaving for a different page after multiple modal entries rewinds to returnIndex then pushes.
     expect(
       resolveAppModalLeaveAction({
         currentIndex: 4,
@@ -128,7 +138,6 @@ describe("silanNavigation", () => {
       }),
     ).toEqual({ kind: "goBackThenNavigate", delta: -3 });
 
-    // Even when returnIndex === initialIndex, rewinding to returnIndex stays inside this document.
     expect(
       resolveAppModalLeaveAction({
         currentIndex: 2,
@@ -138,7 +147,6 @@ describe("silanNavigation", () => {
       }),
     ).toEqual({ kind: "goBackThenNavigate", delta: -2 });
 
-    // Direct entry into Settings with no recorded returnIndex replaces in place.
     expect(
       resolveAppModalLeaveAction({
         currentIndex: 0,

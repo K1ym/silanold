@@ -19,8 +19,10 @@ import {
   SilanScopeId,
   SilanSpaceId,
   SilanSpaceMountId,
+  SilanWorkObjectId,
   type SilanConversation,
 } from "@t3tools/contracts/silan/domain";
+import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
 import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -38,6 +40,8 @@ const SCOPE_ID = SilanScopeId.make("owner:local");
 const REV_1 = SilanRevision.make(1);
 const REV_2 = SilanRevision.make(2);
 
+const emptyPendingSpaces = new Map<SilanWorkObjectId, SilanSpaceId | null>();
+
 const mockState = {
   environmentId: ENV_ID as EnvironmentId | null,
   explicitEnvironmentId: undefined as EnvironmentId | undefined,
@@ -50,6 +54,11 @@ const mockState = {
   envThreads: [] as SilanSidebarThreadInput[],
   conversations: [] as SilanConversation[],
   spaceEntries: [] as SilanSpaceEntry[],
+  noteSummaries: new Map<SilanWorkObjectId, SilanNotePage>(),
+  notesSnapshot: {
+    summaries: new Map<SilanWorkObjectId, SilanNotePage>(),
+    pendingSpaces: emptyPendingSpaces,
+  },
   botRoster: null as SilanGetBotRosterResult | null,
   botRosterLoading: false,
   waitingCount: 0,
@@ -80,6 +89,7 @@ function setup(overrides: Partial<typeof mockState> = {}) {
     envThreads: [],
     conversations: [],
     spaceEntries: [],
+    noteSummaries: new Map(),
     botRoster: {
       bots: [],
       categories: [],
@@ -103,6 +113,10 @@ function setup(overrides: Partial<typeof mockState> = {}) {
     nowState: { kind: "idle" },
     ...overrides,
   });
+  mockState.notesSnapshot = {
+    summaries: mockState.noteSummaries,
+    pendingSpaces: emptyPendingSpaces,
+  };
 }
 
 vi.mock(import("../../state/environments"), async (original) => {
@@ -124,6 +138,13 @@ vi.mock(import("../../state/silan"), () => {
   const trueAtom = Atom.make(true);
   const falseAtom = Atom.make(false);
   const okListAtom = Atom.make(AsyncResult.success({ entries: [], nextCursor: null }));
+  const emptyWorkspace = { pages: {} };
+  const mockNotesEditor = {
+    subscribe: () => () => undefined,
+    getState: () => emptyWorkspace,
+    getSnapshot: () => mockState.notesSnapshot,
+    list: () => Promise.resolve(),
+  };
   const makeCmd = (label: string) => ({
     label,
     permissionAtom: () => trueAtom,
@@ -149,6 +170,7 @@ vi.mock(import("../../state/silan"), () => {
       setConversationSpace: makeCmd("silan.setConversationSpace"),
       notes: {
         mutate: makeCmd("silan.notes.mutate"),
+        editor: () => mockNotesEditor,
       },
       approveWork: makeCmd("silan.approveWork"),
       revokeWork: makeCmd("silan.revokeWork"),
@@ -236,7 +258,7 @@ import { silanAppShell } from "./SilanShell";
 import { SilanSidebarList } from "./SilanSidebarList";
 
 describe("SilanSidebarList", () => {
-  it("shows empty states with inline creation entries for Spaces and Bots and routes bot creation via the + menu", async () => {
+  it("hides Pinned when empty, renders compact Companions header with + creation menu, and routes bot creation", async () => {
     setup();
     await using screen = await render(
       <SidebarProvider defaultOpen>
@@ -245,13 +267,11 @@ describe("SilanSidebarList", () => {
       { router: "/silan" },
     );
 
+    expect(screen.container.querySelector("[data-silan-sidebar-pinned]")).toBeNull();
     expect(screen.container.querySelector("[data-silan-no-spaces]")).not.toBeNull();
-    expect(screen.container.querySelector("[data-silan-no-bots]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-silan-sidebar-companions]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-silan-no-bots]")).toBeNull();
     expect(screen.container.textContent).not.toContain("Casual chats stay here");
-
-    await userEvent.click(screen.getByRole("button", { name: "Add bot or group" }));
-    await clickPopupItem(page.getByRole("menuitem", { name: "New category" }));
-    await expect.element(screen.getByPlaceholder("Category name")).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Add bot or group" }));
     await clickPopupItem(page.getByRole("menuitem", { name: "Draft a Bot…" }));
@@ -259,10 +279,12 @@ describe("SilanSidebarList", () => {
     expect(screen.router?.state.location.search).toEqual({ flow: "draft" });
   });
 
-  it("expands a space row to show active tasks, routes to /spaces/$spaceId, and lists loose Other topics", async () => {
+  it("expands a space row to show active tasks and space-bound notes/databases, routes to /notes and /spaces/$spaceId, and pins Personal & recent topics", async () => {
     const projId = ProjectId.make("proj-eremion");
     const looseConvId = SilanConversationId.make("conv-loose");
     const spaceId = SilanSpaceId.make("space-eremion");
+    const noteId = SilanWorkObjectId.make("note-release-plan");
+    const author = { principalId: SilanPrincipalId.make("owner-1"), actor: "client" as const };
     setup({
       projects: [
         {
@@ -274,6 +296,28 @@ describe("SilanSidebarList", () => {
           updatedAt: "2026-11-20T00:00:00.000Z",
         },
       ],
+      noteSummaries: new Map([
+        [
+          noteId,
+          {
+            id: noteId,
+            kind: "note",
+            environmentId: ENV_ID,
+            ownerScope: SCOPE_ID,
+            spaceId,
+            revision: REV_1,
+            lifecycle: "active",
+            readOnly: false,
+            title: "Release Checklist",
+            createdAt: "2026-11-24T13:00:00.000Z",
+            updatedAt: "2026-11-24T15:00:00.000Z",
+            createdBy: author,
+            updatedBy: author,
+            participants: [author],
+            fields: { kind: "database" },
+          },
+        ],
+      ]),
       spaceEntries: [
         {
           id: spaceId,
@@ -388,6 +432,14 @@ describe("SilanSidebarList", () => {
     const childBtn = screen.getByRole("button", { name: /Fix paste handler/ });
     await expect.element(childBtn).toBeVisible();
 
+    const spaceNoteBtn = screen.getByRole("button", { name: "Release Checklist" });
+    await expect.element(spaceNoteBtn).toBeVisible();
+    expect(spaceNoteBtn.element().getAttribute("data-note-kind")).toBe("database");
+
+    await userEvent.click(spaceNoteBtn);
+    expect(screen.router?.state.location.pathname).toBe("/notes");
+    expect(screen.router?.state.location.search).toEqual({ pageId: noteId });
+
     await userEvent.click(childBtn);
     expect(screen.router?.state.location.pathname).toBe("/env-local/thread-paste");
 
@@ -395,7 +447,7 @@ describe("SilanSidebarList", () => {
     expect(screen.router?.state.location.pathname).toBe(`/spaces/${spaceId}`);
   });
 
-  it("navigates to Bot and Group pages, toggles category collapse, and shows busy Bots in the collapsed rail", async () => {
+  it("consolidates Bots and standalone Groups into a single collapsible Companions section and shows busy Bots in the collapsed rail", async () => {
     await page.viewport(1280, 800);
     const catId = SilanBotCategoryId.make("cat-dev");
     const engId = SilanBotId.make("bot-eng");
@@ -519,45 +571,26 @@ describe("SilanSidebarList", () => {
       { router: `/bots/${engId}` },
     );
 
-    // Selected 3px cobalt bar marker on Engineer row
+    const companionsSection = screen.container.querySelector("[data-silan-sidebar-companions]");
+    expect(companionsSection).not.toBeNull();
     expect(
-      screen.container.querySelector(`[data-silan-bot-row="${engId}"][data-selected]`),
+      companionsSection?.querySelector(`[data-silan-bot-row="${engId}"][data-selected]`),
     ).not.toBeNull();
+    expect(companionsSection?.querySelector(`[data-silan-group-row="${grpId}"]`)).not.toBeNull();
+    expect(companionsSection?.querySelector(`[data-silan-bot-row="${tmpId}"]`)).not.toBeNull();
 
-    // Temporary bot "Keep" button opens /bots/$botId?dialog=keep
     await userEvent.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.router?.state.location.pathname).toBe(`/bots/${tmpId}`);
     expect(screen.router?.state.location.search).toEqual({ dialog: "keep" });
 
-    // Permanent group renders in its own Groups section, not under Helping out
-    const groupsSection = screen.container.querySelector("[data-silan-sidebar-groups]");
-    const helpingSection = screen.container.querySelector('section[aria-label="Temporary"]');
-    expect(groupsSection?.querySelector(`[data-silan-group-row="${grpId}"]`)).not.toBeNull();
-    expect(helpingSection?.querySelector(`[data-silan-group-row="${grpId}"]`)).toBeNull();
-    expect(helpingSection?.querySelector(`[data-silan-bot-row="${tmpId}"]`)).not.toBeNull();
-
-    // Group row navigates to /groups/$groupId
     await userEvent.click(screen.getByRole("button", { name: /^Migration crew/ }));
     expect(screen.router?.state.location.pathname).toBe(`/groups/${grpId}`);
 
-    // Clicking category header dispatches setCollapsed mutation
-    await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
-    expect(commandCalls).toContainEqual(
-      expect.objectContaining({
-        label: "silan.mutateBotCategory",
-        payload: expect.objectContaining({
-          input: expect.objectContaining({
-            change: expect.objectContaining({
-              action: "setCollapsed",
-              categoryId: catId,
-              collapsed: true,
-            }),
-          }),
-        }),
-      }),
-    );
+    const companionsToggle = screen.getByRole("button", { name: /^Companions/ });
+    await expect.element(companionsToggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(companionsToggle);
+    await expect.element(companionsToggle).toHaveAttribute("aria-expanded", "false");
 
-    // Collapsed rail renders busy Engineer woodblock avatar button
     await using railScreen = await render(
       <SidebarProvider defaultOpen={false}>{silanAppShell.rail}</SidebarProvider>,
       { router: "/silan" },

@@ -4,6 +4,7 @@ import {
   ProviderOptionSelectionValue,
 } from "@t3tools/contracts";
 import {
+  SilanBotId,
   SilanBotProjectRole,
   SilanBotTemplateId,
   SilanBotTenancy,
@@ -35,6 +36,7 @@ import type { CurrentSpaceContext } from "../../context/SilanContext.ts";
 import type {
   SilanCreateFromTemplateRunResult,
   SilanProposeFromRunResult,
+  SilanRecordBotSkillLessonResult,
 } from "../../execution/SilanBotService.ts";
 import type { SilanGrantMemoriesToBotResult } from "../../memory/SilanMemoryStore.ts";
 import type { WorkGitAndValidationToolActions } from "./workGitAndValidationTools.ts";
@@ -98,6 +100,13 @@ const ProposeBotArguments = Schema.Struct({
   ),
 });
 const decodeProposeBot = Schema.decodeUnknownResult(ProposeBotArguments, {
+  onExcessProperty: "error",
+});
+const AppendBotSkillNoteArguments = Schema.Struct({
+  botId: Schema.optionalKey(SilanBotId),
+  lesson: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+});
+const decodeAppendBotSkillNote = Schema.decodeUnknownResult(AppendBotSkillNoteArguments, {
   onExcessProperty: "error",
 });
 const isWorkOptions = Schema.is(
@@ -240,6 +249,9 @@ export interface WorkAndBotToolActions {
   readonly proposeBot: (
     input: typeof ProposeBotArguments.Type,
   ) => Effect.Effect<SilanProposeFromRunResult, SilanBotRpcError>;
+  readonly appendBotSkillNote?: (
+    input: typeof AppendBotSkillNoteArguments.Type,
+  ) => Effect.Effect<SilanRecordBotSkillLessonResult, SilanBotRpcError>;
   readonly startWork: (
     input: typeof WorkStartArguments.Type,
   ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
@@ -770,6 +782,43 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
         kind: "tool",
         tool: "readWorkFile",
         ...(fileTarget === undefined ? {} : { target: fileTarget }),
+      },
+    );
+  }
+  if (call.toolName === "appendBotSkillNote") {
+    const input = decodeAppendBotSkillNote(call.arguments);
+    if (Result.isFailure(input) || !/\S/u.test(input.success.lesson)) {
+      return respond({ error: "invalidArguments" });
+    }
+    if (!actions.appendBotSkillNote) return respond({ error: "unavailable" });
+    const lessonTarget = summarizeSilanToolTarget(input.success.lesson);
+    const result = yield* Effect.result(actions.appendBotSkillNote(input.success));
+    if (Result.isFailure(result)) {
+      const error = result.failure;
+      return respond(
+        { error: error._tag === "SilanBotError" ? error.reason : error._tag },
+        undefined,
+        false,
+        lessonTarget,
+      );
+    }
+    const recorded = result.success;
+    const resolvedTarget = summarizeSilanToolTarget(recorded.botName) ?? lessonTarget;
+    return respond(
+      {
+        botId: recorded.botId,
+        botName: recorded.botName,
+        skillNoteId: recorded.skillNoteId,
+        lesson: recorded.lesson,
+        appended: recorded.appended,
+        duplicate: recorded.duplicate,
+        noteRevision: recorded.noteRevision,
+      },
+      {
+        kind: "tool",
+        tool: "appendBotSkillNote",
+        ...(resolvedTarget !== undefined ? { target: resolvedTarget } : {}),
+        ...(recorded.appended ? { mutating: true as const } : {}),
       },
     );
   }

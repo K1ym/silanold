@@ -257,16 +257,25 @@ export function BotSkillsAndNotesTab({
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
-          {gt("A real Silan Note embedded here · you, Silan, and this Bot can all append lessons")}
-        </span>
+    <section
+      data-testid="bot-living-skill-note"
+      aria-label={gt("Rules & learned skills")}
+      className="flex flex-col gap-3.5"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/70 pb-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="text-sm leading-5.5 font-medium tracking-tight text-foreground">
+            {gt("Rules & learned skills")}
+          </h2>
+          <span className="text-xs font-normal text-muted-foreground">
+            {gt("Preserved across engines")}
+          </span>
+        </div>
         {bot.skillNoteId ? (
           <button
             type="button"
             onClick={handleOpenInNotes}
-            className="inline-flex cursor-pointer items-center gap-1 font-medium text-primary hover:underline"
+            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline"
           >
             {gt("Open in Notes")}
             <ArrowUpRightIcon className="size-3.5" />
@@ -274,7 +283,7 @@ export function BotSkillsAndNotesTab({
         ) : (
           <Button
             size="xs"
-            variant="outline"
+            variant="ghost"
             disabled={submitting}
             onClick={() => void handleEnsureNote()}
           >
@@ -288,7 +297,7 @@ export function BotSkillsAndNotesTab({
         <div
           data-silan-bot-mist=""
           data-testid="bot-standing-instructions"
-          className="flex flex-col gap-2.5 rounded-xl p-4"
+          className="flex flex-col gap-2.5 rounded-lg px-3.5 py-3"
         >
           <div className="text-xs font-medium text-muted-foreground">
             {gt("Standing instructions")}
@@ -329,7 +338,7 @@ export function BotSkillsAndNotesTab({
         <div
           data-silan-bot-mist=""
           data-testid="bot-standing-instructions"
-          className="group rounded-xl p-4"
+          className="group rounded-lg px-3.5 py-2.5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-medium text-muted-foreground">
@@ -359,7 +368,9 @@ export function BotSkillsAndNotesTab({
               </Button>
             </div>
           </div>
-          <p className="mt-1.5 whitespace-pre-wrap text-sm text-foreground">{bot.instructions}</p>
+          <p className="mt-1 text-sm leading-6 font-normal whitespace-pre-wrap text-foreground">
+            {bot.instructions}
+          </p>
         </div>
       ) : (
         <div className="flex justify-start">
@@ -379,15 +390,15 @@ export function BotSkillsAndNotesTab({
       )}
 
       {noteQuery.isPending && blocks.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{gt("Loading skill note…")}</p>
+        <p className="py-1 text-xs text-muted-foreground">{gt("Loading skill note…")}</p>
       ) : blocks.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+        <p className="py-1 text-xs leading-5 text-muted-foreground">
           {gt(
             "No skill entries recorded yet. Add working rules below, or let this Bot jot lessons down as it finishes tasks.",
           )}
-        </div>
+        </p>
       ) : (
-        <div className="flex flex-col gap-3 rounded-xl border border-border bg-background p-5">
+        <div className="flex flex-col divide-y divide-border/60">
           {blocks.map((block) => {
             const text = extractSkillNoteBlockPlainText(block.data);
             if (!text && block.data.kind !== "divider") return null;
@@ -410,7 +421,7 @@ export function BotSkillsAndNotesTab({
                 data-silan-note-origin={
                   isBotAuthored ? "bot" : isSilanAuthored ? "silan" : undefined
                 }
-                className="group flex items-start justify-between gap-2 py-0.5 text-sm leading-relaxed text-foreground"
+                className="group flex items-start justify-between gap-2 py-2.5 text-sm leading-6 font-normal text-foreground"
               >
                 <div className="min-w-0 flex-1">
                   {isEditingBlock ? (
@@ -462,19 +473,19 @@ export function BotSkillsAndNotesTab({
                   ) : (
                     <p
                       data-silan-display={isHeading ? "" : undefined}
-                      className={cn(isHeading ? "text-base font-medium" : "")}
+                      className={cn(isHeading ? "text-sm leading-5.5 font-medium" : "")}
                     >
-                      {block.data.kind === "bullet" ? `· ${text}` : text}
+                      {text}
                     </p>
                   )}
                   {isBotAuthored ? (
-                    <p className="mt-0.5 text-2xs text-muted-foreground">
+                    <span className="mt-1 inline-flex items-center rounded-sm bg-silan-mist px-1.5 py-0.5 text-2xs font-medium text-primary">
                       {gt("Learned by the Bot")}
-                    </p>
+                    </span>
                   ) : isSilanAuthored ? (
-                    <p className="mt-0.5 text-2xs text-warning-foreground">
+                    <span className="mt-1 inline-flex items-center rounded-sm bg-silan-mist px-1.5 py-0.5 text-2xs font-normal text-muted-foreground">
                       {gt("Added by Silan")}
-                    </p>
+                    </span>
                   ) : null}
                 </div>
 
@@ -515,8 +526,9 @@ export function BotSkillsAndNotesTab({
         </p>
       ) : null}
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 pt-0.5">
         <Input
+          size="sm"
           value={newRuleText}
           onChange={(event) => setNewRuleText(event.target.value)}
           onKeyDown={(event) => {
@@ -536,7 +548,7 @@ export function BotSkillsAndNotesTab({
         />
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           disabled={submitting || newRuleText.trim().length === 0}
           onClick={() => void handleAddRuleBlock()}
         >
@@ -544,6 +556,6 @@ export function BotSkillsAndNotesTab({
           {gt("Add note")}
         </Button>
       </div>
-    </div>
+    </section>
   );
 }

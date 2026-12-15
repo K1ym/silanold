@@ -247,7 +247,11 @@ export function splitWorkStepCommand(text: string): {
 }
 
 export function resolveWorkProviderDriverKind(instanceId: string): ProviderDriverKind | null {
-  const normalized = instanceId.startsWith("acpRegistry_") ? "acpRegistry" : instanceId;
+  const trimmed = instanceId.trim();
+  const normalized =
+    trimmed.startsWith("acpRegistry_") || trimmed === "acpRegistry"
+      ? "acpRegistry"
+      : (trimmed.split(/[-:]/u, 1)[0] ?? trimmed);
   switch (normalized) {
     case "codex":
       return ProviderDriverKind.make("codex");
@@ -266,6 +270,10 @@ export function resolveWorkProviderDriverKind(instanceId: string): ProviderDrive
       return ProviderDriverKind.make("kiro");
     case "pi":
       return ProviderDriverKind.make("pi");
+    case "muse":
+      return ProviderDriverKind.make("muse");
+    case "fx":
+      return ProviderDriverKind.make("fx");
     case "acpRegistry":
       return ProviderDriverKind.make("acpRegistry");
     default:
@@ -336,9 +344,10 @@ export function partitionConversationWorks(
 }
 
 export function formatWorkRunnerName(instanceId: string): string {
-  const normalized = instanceId.startsWith("acpRegistry_")
-    ? instanceId.slice("acpRegistry_".length)
-    : instanceId;
+  const trimmed = instanceId.trim();
+  const normalized = trimmed.startsWith("acpRegistry_")
+    ? trimmed.slice("acpRegistry_".length)
+    : (trimmed.split(/[-:]/u, 1)[0] ?? trimmed);
   switch (normalized) {
     case "codex":
       return "Codex";
@@ -357,6 +366,10 @@ export function formatWorkRunnerName(instanceId: string): string {
       return "Kiro";
     case "pi":
       return "Pi";
+    case "muse":
+      return "Muse Code";
+    case "fx":
+      return "fx";
     case "devReplay":
       // oxlint-disable-next-line t3code/no-untranslated-copy -- dev runner proper noun
       return "Replay";

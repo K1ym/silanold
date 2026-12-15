@@ -691,7 +691,7 @@ export function AddEnvironmentDialog({
                   "Pair this computer again over another address, such as its Tailscale name. It joins the existing routes instead of adding a duplicate.",
                 )
               : gt(
-                  "Works locally without signing in. Signing in just lets your devices find each other automatically.",
+                  "Sign in with the same account to reconnect across desktop, web, and mobile, or connect directly with a pairing code.",
                 )}
           </DialogDescription>
         </DialogHeader>

@@ -1,10 +1,9 @@
-import {
-  formatSilanChineseCount,
-  type SilanSidebarBotRow,
-  type SilanSidebarBotSubtitle,
-  type SilanSidebarGroupRow,
+import type {
+  SilanSidebarBotRow,
+  SilanSidebarBotSubtitle,
+  SilanSidebarGroupRow,
 } from "@t3tools/client-runtime/state/silan";
-import type { SilanBotCategoryId, SilanBotId } from "@t3tools/contracts/silan/bots";
+import type { SilanBotId } from "@t3tools/contracts/silan/bots";
 import { useGT } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
 import type { ReactElement } from "react";
@@ -36,29 +35,18 @@ function IconBtnTooltip({
   );
 }
 
-function formatBotSubtitle(
-  subtitle: SilanSidebarBotSubtitle,
+function formatBotCompactStatus(
+  subtitle: SilanSidebarBotSubtitle | null,
   gt: ReturnType<typeof useGT>,
-): { readonly text: string; readonly tone: "muted" | "ochre" | "brick" } {
+): { readonly text: string; readonly tone: "muted" | "ochre" | "brick" } | null {
+  if (!subtitle) return null;
   switch (subtitle.kind) {
-    case "activity": {
-      const text =
-        subtitle.projectTitle && !subtitle.headline.includes(subtitle.projectTitle)
-          ? gt("{headline} in {project}", {
-              headline: subtitle.headline,
-              project: subtitle.projectTitle,
-              $context: "silan sidebar bot live activity in project",
-            })
-          : subtitle.headline;
-      return { text, tone: subtitle.tone };
-    }
+    case "activity":
+      return { text: subtitle.headline, tone: subtitle.tone };
     case "hold":
       switch (subtitle.reason) {
         case "manual":
-          return {
-            text: gt("Paused", { $context: "silan bot hold badge" }),
-            tone: "muted",
-          };
+          return { text: gt("Paused", { $context: "silan bot hold badge" }), tone: "muted" };
         case "consecutiveFailures":
           return {
             text: gt("Paused after failures", { $context: "silan bot hold badge" }),
@@ -77,73 +65,20 @@ function formatBotSubtitle(
       }
       break;
     case "temporaryOrigin":
-      if (subtitle.retiringSoon) {
-        return {
-          text: gt("Task finished, retires tomorrow", {
-            $context: "silan temporary bot retiring subtitle",
-          }),
-          tone: "muted",
-        };
-      }
-      if (subtitle.text) {
-        return { text: subtitle.text, tone: "muted" };
-      }
-      return {
-        text:
-          subtitle.source === "ownerCreated"
-            ? gt("Created by you", { $context: "silan bot source" })
-            : gt("Drafted by Silan", { $context: "silan bot source" }),
-        tone: "muted",
-      };
+      return null;
   }
-}
-
-function formatGroupSubtitle(
-  group: SilanSidebarGroupRow,
-  isChinese: boolean,
-  gt: ReturnType<typeof useGT>,
-): { readonly text: string; readonly tone: "muted" | "ochre" | "brick" } {
-  if (group.subtitle.kind === "activity") {
-    return { text: group.subtitle.headline, tone: group.subtitle.tone };
-  }
-  const { leadKind, leadBotName, memberCount, goal } = group.subtitle;
-  if (leadKind === "bot" && leadBotName) {
-    return {
-      text: gt("{lead} leads · {count} members", {
-        lead: leadBotName,
-        count: memberCount,
-        $context: "silan sidebar group lead summary",
-      }),
-      tone: "muted",
-    };
-  }
-  if (goal) {
-    return { text: goal, tone: "muted" };
-  }
-  const countText = isChinese ? formatSilanChineseCount(memberCount) : String(memberCount);
-  return {
-    text: gt("{count, plural, one {# member} other {{countText} members}}", {
-      count: memberCount,
-      countText,
-      $context: "silan sidebar group member count",
-    }),
-    tone: "muted",
-  };
 }
 
 export type SidebarBotMutationKind =
   | { readonly type: "stop" }
   | { readonly type: "pin" }
   | { readonly type: "pauseResume" }
-  | { readonly type: "moveCategory"; readonly categoryId: SilanBotCategoryId | null }
   | { readonly type: "remove" };
 
 export function SidebarBotRow({
   bot,
-  isMobile,
   activeCompanion,
   featuredNowBotId,
-  namedCategories,
   pendingActionKey,
   canMutateBot,
   canStopBot,
@@ -154,13 +89,8 @@ export function SidebarBotRow({
   onBotMutation,
 }: {
   readonly bot: SilanSidebarBotRow;
-  readonly isMobile: boolean;
   readonly activeCompanion: ReturnType<typeof parseActiveSilanCompanionRoute>;
   readonly featuredNowBotId: SilanBotId | null;
-  readonly namedCategories: ReadonlyArray<{
-    readonly id: SilanBotCategoryId;
-    readonly name: string;
-  }>;
   readonly pendingActionKey: string | null;
   readonly canMutateBot: boolean;
   readonly canStopBot: boolean;
@@ -177,53 +107,49 @@ export function SidebarBotRow({
   const gt = useGT();
   const isSelected = activeCompanion?.kind === "bot" && activeCompanion.botId === bot.id;
   const isNowLinked = !isSelected && featuredNowBotId === bot.id;
-  const formattedSubtitle = bot.subtitle ? formatBotSubtitle(bot.subtitle, gt) : null;
-  const twoLine = formattedSubtitle !== null;
+  const statusNote = formatBotCompactStatus(bot.subtitle, gt);
   const isTemporary = bot.tenancy === "temporary";
+
+  const tooltipText = statusNote
+    ? `${bot.name} · ${statusNote.text}`
+    : bot.summary
+      ? `${bot.runnerLabel} · ${bot.summary}`
+      : null;
 
   const rowButton = (
     <button
       type="button"
       aria-current={isSelected ? "page" : undefined}
       onClick={() => onGoToBot(bot.id)}
-      className={cn(
-        "flex min-w-0 flex-1 cursor-pointer items-center rounded-lg text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        isMobile ? "gap-2.5 py-1" : "gap-3 py-1.5",
-      )}
+      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      <SilanCompanionAvatar
-        avatar={bot.avatar}
-        diameterPx={isMobile ? 22 : 28}
-        state={bot.ringState}
-      />
-      <span className="flex min-w-0 flex-1 flex-col justify-center">
+      <SilanCompanionAvatar avatar={bot.avatar} diameterPx={18} state={bot.ringState} />
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate text-xs leading-5",
+          isSelected
+            ? "font-medium text-foreground"
+            : bot.ringState !== "idle"
+              ? "text-foreground"
+              : "text-muted-foreground group-hover/row:text-foreground",
+        )}
+      >
+        {bot.name}
+      </span>
+      {statusNote ? (
         <span
           className={cn(
-            "truncate text-sm leading-5",
-            isSelected
-              ? "font-medium text-foreground"
-              : twoLine || bot.ringState !== "idle"
-                ? "text-foreground"
-                : "text-muted-foreground group-hover/row:text-foreground",
+            "max-w-22 shrink-0 truncate text-2xs leading-4 group-hover/row:hidden",
+            statusNote.tone === "ochre"
+              ? "text-silan-ochre-foreground"
+              : statusNote.tone === "brick"
+                ? "text-destructive"
+                : "text-muted-foreground",
           )}
         >
-          {bot.name}
+          {statusNote.text}
         </span>
-        {formattedSubtitle ? (
-          <span
-            className={cn(
-              "truncate text-xs leading-4",
-              formattedSubtitle.tone === "ochre"
-                ? "text-silan-ochre-foreground"
-                : formattedSubtitle.tone === "brick"
-                  ? "text-destructive"
-                  : "text-muted-foreground",
-            )}
-          >
-            {formattedSubtitle.text}
-          </span>
-        ) : null}
-      </span>
+      ) : null}
     </button>
   );
 
@@ -233,25 +159,17 @@ export function SidebarBotRow({
       data-silan-bot-row={bot.id}
       data-selected={isSelected ? "" : undefined}
       data-now-linked={isNowLinked ? "" : undefined}
-      className={cn(
-        "group/row relative flex items-center gap-1 px-3 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
-        twoLine && !isMobile ? "min-h-13.5" : "min-h-(--silan-row-h)",
-      )}
+      className="group/row relative flex min-h-7.5 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
     >
-      {!twoLine && bot.summary ? (
+      {tooltipText ? (
         <Tooltip>
           <TooltipTrigger render={rowButton} />
-          <TooltipPopup side="right">{`${bot.runnerLabel} · ${bot.summary}`}</TooltipPopup>
+          <TooltipPopup side="right">{tooltipText}</TooltipPopup>
         </Tooltip>
       ) : (
         rowButton
       )}
-      <div className="flex shrink-0 items-center gap-1.5 text-xs">
-        {!twoLine ? (
-          <span className="hidden text-muted-foreground group-hover/row:inline">
-            {bot.runnerLabel}
-          </span>
-        ) : null}
+      <div className="flex shrink-0 items-center gap-1 text-xs">
         {isTemporary ? (
           <InlineButton onClick={() => onGoToBot(bot.id, "keep")}>
             {gt("Keep", { $context: "silan keep temporary bot" })}
@@ -303,37 +221,6 @@ export function SidebarBotRow({
                     : gt("Pause", { $context: "silan bot menu pause" })}
                 </MenuItem>
               ) : null}
-              {canMutateBot && bot.tenancy === "permanent" && namedCategories.length > 0 ? (
-                <>
-                  {namedCategories
-                    .filter((cat) => cat.id !== bot.categoryId)
-                    .map((cat) => (
-                      <MenuItem
-                        key={cat.id}
-                        onClick={() =>
-                          void onBotMutation(`move:${bot.id}:${cat.id}`, bot, {
-                            type: "moveCategory",
-                            categoryId: cat.id,
-                          })
-                        }
-                      >
-                        {gt("Move to {category}", { category: cat.name })}
-                      </MenuItem>
-                    ))}
-                  {bot.categoryId !== null ? (
-                    <MenuItem
-                      onClick={() =>
-                        void onBotMutation(`move:${bot.id}:none`, bot, {
-                          type: "moveCategory",
-                          categoryId: null,
-                        })
-                      }
-                    >
-                      {gt("Remove from category")}
-                    </MenuItem>
-                  ) : null}
-                </>
-              ) : null}
               <MenuItem onClick={() => onGoToBot(bot.id, "rename")}>{gt("Rename")}</MenuItem>
               {canMutateBot ? (
                 <>
@@ -356,7 +243,6 @@ export function SidebarBotRow({
 
 export function SidebarGroupRow({
   group,
-  isChinese,
   activeCompanion,
   groupMetaById,
   groupBadgeWord,
@@ -368,7 +254,6 @@ export function SidebarGroupRow({
   onArchiveGroup,
 }: {
   readonly group: SilanSidebarGroupRow;
-  readonly isChinese: boolean;
   readonly activeCompanion: ReturnType<typeof parseActiveSilanCompanionRoute>;
   readonly groupMetaById: ReadonlyMap<
     string,
@@ -390,7 +275,6 @@ export function SidebarGroupRow({
 }) {
   const gt = useGT();
   const isSelected = activeCompanion?.kind === "group" && activeCompanion.groupId === group.id;
-  const sub = formatGroupSubtitle(group, isChinese, gt);
   const meta = groupMetaById.get(group.id);
   const count =
     meta?.participantCount ??
@@ -401,45 +285,31 @@ export function SidebarGroupRow({
       data-silan-row=""
       data-silan-group-row={group.id}
       data-selected={isSelected ? "" : undefined}
-      className="group/row relative flex min-h-14 items-center gap-1 px-3 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+      className="group/row relative flex min-h-7.5 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
     >
       <button
         type="button"
         aria-current={isSelected ? "page" : undefined}
         onClick={() => onGoToGroup(group.id)}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg py-1.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <SilanGroupAvatar
           front={group.frontAvatar}
           back={group.backAvatar}
           state={group.ringState}
         />
-        <span className="flex min-w-0 flex-1 flex-col justify-center">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span
-              className={cn(
-                "truncate text-sm leading-5 text-foreground",
-                isSelected && "font-medium",
-              )}
-            >
-              {group.title}
-            </span>
-            <span className="shrink-0 text-2xs leading-4 text-muted-foreground tabular-nums">
-              {count !== undefined ? `${groupBadgeWord} · ${count}` : groupBadgeWord}
-            </span>
-          </span>
-          <span
-            className={cn(
-              "truncate text-xs leading-4",
-              sub.tone === "ochre"
-                ? "text-silan-ochre-foreground"
-                : sub.tone === "brick"
-                  ? "text-destructive"
-                  : "text-muted-foreground",
-            )}
-          >
-            {sub.text}
-          </span>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-xs leading-5",
+            isSelected
+              ? "font-medium text-foreground"
+              : "text-muted-foreground group-hover/row:text-foreground",
+          )}
+        >
+          {group.title}
+        </span>
+        <span className="shrink-0 text-2xs leading-4 text-muted-foreground tabular-nums group-hover/row:hidden">
+          {count !== undefined ? `${groupBadgeWord} · ${count}` : groupBadgeWord}
         </span>
       </button>
       <span className={rowHoverRevealClass}>

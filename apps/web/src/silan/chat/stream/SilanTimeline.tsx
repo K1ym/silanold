@@ -117,6 +117,7 @@ export function SilanTimeline({
   more,
   editingMessageId,
   onEditingMessageIdChange,
+  workspaceRoot,
 }: {
   readonly environmentId: EnvironmentId;
   readonly explicitEnvironmentId?: EnvironmentId | undefined;
@@ -153,6 +154,7 @@ export function SilanTimeline({
   } | null;
   readonly editingMessageId?: SilanMessageId | null | undefined;
   readonly onEditingMessageIdChange?: ((messageId: SilanMessageId | null) => void) | undefined;
+  readonly workspaceRoot?: string | undefined;
 }) {
   const gt = useGT();
   const router = useRouter();
@@ -416,13 +418,15 @@ export function SilanTimeline({
           ref={contentRef}
           style={
             {
-              paddingInlineStart: "calc(1rem + var(--chat-lane-inset-start, 0px))",
-              paddingInlineEnd: "calc(1rem + var(--chat-lane-inset-end, 0px))",
+              paddingInlineStart:
+                "calc(var(--silan-stage-px, 1rem) + var(--chat-lane-inset-start, 0px))",
+              paddingInlineEnd:
+                "calc(var(--silan-stage-px, 1rem) + var(--chat-lane-inset-end, 0px))",
             } as CSSProperties
           }
-          className="min-h-full py-6"
+          className="min-h-full py-6 sm:py-8"
         >
-          <div className="mx-auto flex min-h-full w-full max-w-180 flex-col gap-6">
+          <div className="mx-auto flex min-h-full w-full max-w-(--silan-stage-max-w) flex-col gap-6">
             {more ? (
               <SilanTimelineLoadMore
                 command="messages"
@@ -465,6 +469,8 @@ export function SilanTimeline({
                   conversations={conversations}
                   message={message}
                   runActorBot={messageRun?.actorBot}
+                  runModel={messageRun?.model}
+                  workspaceRoot={workspaceRoot}
                   isContinuationTurn={isCoordinatorContinuationTurn(message, messageRun)}
                   continuationReturnedCount={wavePlacement.continuationReturnedCountByMessageId.get(
                     message.id,

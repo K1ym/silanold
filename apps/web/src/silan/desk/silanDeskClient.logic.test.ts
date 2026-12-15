@@ -10,6 +10,7 @@ import { validateSilanInboxSearch } from "../inbox/silanInbox.logic";
 import {
   SILAN_DESK_ENDPOINTS,
   isControlCommandText,
+  isDeskPreviewSearch,
   isLegacyDeskSearch,
   isSilanDeskFullscreenLocation,
   normalizeBootstrapPayload,
@@ -177,12 +178,20 @@ describe("silanDeskClient SSE framing and incremental turn merger", () => {
     expect(isLegacyDeskSearch("?tab=about&legacy=1")).toBe(true);
     expect(isLegacyDeskSearch("?legacy=0", { legacy: "0" })).toBe(false);
 
+    expect(isDeskPreviewSearch("")).toBe(false);
+    expect(isDeskPreviewSearch("?desk=1")).toBe(true);
+    expect(isDeskPreviewSearch("?tab=about&desk=1")).toBe(true);
+    expect(isDeskPreviewSearch("?desk=0", { desk: "0" })).toBe(false);
+    expect(isDeskPreviewSearch("?desk=1&legacy=1", { desk: "1", legacy: "1" })).toBe(false);
+
     for (const deskPath of ["/", "/silan", "/her", "/notes", "/inbox", "/her/"]) {
-      expect(isSilanDeskFullscreenLocation(deskPath, "")).toBe(true);
+      expect(isSilanDeskFullscreenLocation(deskPath, "")).toBe(false);
       expect(isSilanDeskFullscreenLocation(deskPath, "?legacy=1", { legacy: "1" })).toBe(false);
+      expect(isSilanDeskFullscreenLocation(deskPath, "?desk=1", { desk: "1" })).toBe(true);
     }
     for (const shellPath of ["/settings", "/settings/general", "/welcome", "/env-1/thread-1"]) {
       expect(isSilanDeskFullscreenLocation(shellPath, "")).toBe(false);
+      expect(isSilanDeskFullscreenLocation(shellPath, "?desk=1", { desk: "1" })).toBe(false);
     }
 
     expect(isControlCommandText(" 停 ")).toBe(true);

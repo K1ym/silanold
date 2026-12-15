@@ -9,24 +9,14 @@ import {
 } from "@t3tools/contracts/silan/bots";
 import type { SilanSpaceId } from "@t3tools/contracts/silan/domain";
 import { SilanCommandId } from "@t3tools/contracts/silan/protocol";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import {
-  EllipsisIcon,
-  NotebookPenIcon,
-  PauseIcon,
-  PlayIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import { ScrollArea } from "../../components/ui/scroll-area";
 import { SidebarInset, useSidebarInsetBackground } from "../../components/ui/sidebar";
-import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { isElectron } from "../../env";
 import { randomUUID } from "../../lib/utils";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
@@ -44,17 +34,21 @@ import {
   useSilanBotWorkspace,
 } from "./botOperations";
 import {
+  botPermissionTierToGovernancePatch,
   clearBotDetailDialogSearch,
   isTemporaryBotSpaceLocked,
   resolveBotDetailDialogState,
   resolveBotDirectDispatchReadiness,
   resolveBotJoinedSpaces,
   resolveBotLaunchTarget,
+  shouldUseLightDirectBotChat,
   type BotDetailDialog,
   type BotDetailSearch,
   type BotDetailTab,
+  type BotPermissionTier,
 } from "./botState.logic";
 import {
+  BotDetailTopbar,
   BotDirectComposerFooter,
   BotMasthead,
   BotPageStatusShell,
@@ -124,18 +118,12 @@ export function SilanBotPage({
   };
   const providerEntries = deriveProviderInstanceEntries(rawProviders);
   const resolvedBot = workspace.roster?.bots.find((candidate) => candidate.id === botId) ?? null;
-  const lightChat = useBotLightDirectChat({ environmentId, bot: resolvedBot });
-
-  const mutateBot = useAtomCommand(silanBots.mutateBot, { reportFailure: false });
-  const setSpaceGovernance = useAtomCommand(silanBots.setSpaceGovernance, {
-    reportFailure: false,
-  });
-  const launchBotThread = useAtomCommand(silanBots.launchBotThread, { reportFailure: false });
-  const stopBot = useAtomCommand(silanBots.stopBot, { reportFailure: false });
 
   const activeTab: BotDetailTab = search.tab ?? "chat";
   const [selectedThreadKey, setSelectedThreadKey] = useState<string>("");
   const [preferredSpaceId, setPreferredSpaceId] = useState<SilanSpaceId | null>(null);
+  const [governanceSpaceId, setGovernanceSpaceId] = useState<SilanSpaceId | null>(null);
+  const [updatingGovernance, setUpdatingGovernance] = useState<boolean>(false);
   const [composerText, setComposerText] = useState<string>("");
   const [composerError, setComposerError] = useState<string | null>(null);
   const [sending, setSending] = useState<boolean>(false);
@@ -151,6 +139,49 @@ export function SilanBotPage({
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [customizeProposalOpen, setCustomizeProposalOpen] = useState<boolean>(false);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const preLaunchTarget = resolvedBot
+    ? resolveBotLaunchTarget({
+        bot: resolvedBot,
+        spaces,
+        preferredSpaceId,
+        fallbackProjectId: mountableProjects[0]?.projectId ?? null,
+      })
+    : ({ kind: "none" } as const);
+  const preDirectAssignments = resolvedBot
+    ? (workspace.roster?.threadAssignments ?? [])
+        .filter((a) => a.botId === resolvedBot.id && a.groupId === null)
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+    : [];
+  const preDefaultDirectKey = preDirectAssignments[0]?.threadId ?? NEW_THREAD_SENTINEL;
+  const preEffectiveKey =
+    selectedThreadKey &&
+    (selectedThreadKey === NEW_THREAD_SENTINEL ||
+      preDirectAssignments.some((a) => a.threadId === selectedThreadKey))
+      ? selectedThreadKey
+      : preDefaultDirectKey;
+  const preHasActiveDirect =
+    preEffectiveKey !== NEW_THREAD_SENTINEL &&
+    preDirectAssignments.some((a) => a.threadId === preEffectiveKey);
+  const lightDirectEnabled =
+    resolvedBot !== null &&
+    shouldUseLightDirectBotChat({
+      botRunnerKind: resolvedBot.defaultRunner.kind,
+      hasActiveDirectAssignment: preHasActiveDirect,
+      launchTarget: preLaunchTarget,
+    });
+  const lightChat = useBotLightDirectChat({
+    environmentId,
+    bot: resolvedBot,
+    enabled: lightDirectEnabled,
+  });
+
+  const mutateBot = useAtomCommand(silanBots.mutateBot, { reportFailure: false });
+  const setSpaceGovernance = useAtomCommand(silanBots.setSpaceGovernance, {
+    reportFailure: false,
+  });
+  const launchBotThread = useAtomCommand(silanBots.launchBotThread, { reportFailure: false });
+  const stopBot = useAtomCommand(silanBots.stopBot, { reportFailure: false });
 
   // Kept alive behind Settings: URL-driven dialogs must not portal over it.
   const { background } = useSidebarInsetBackground();
@@ -218,7 +249,6 @@ export function SilanBotPage({
     );
   }
 
-  const botsById = new Map((roster?.bots ?? []).map((item) => [item.id, item] as const));
   const categories = roster?.categories ?? [];
   const groupsById = new Map((roster?.groups ?? []).map((item) => [item.id, item] as const));
   const projectNamesById = new Map<ProjectId, string>();
@@ -321,6 +351,12 @@ export function SilanBotPage({
     });
   };
 
+  const activeGovernanceSpace =
+    joinedSpaces.find((s) => s.spaceId === governanceSpaceId) ??
+    joinedSpaces.find((s) => s.spaceId === preferredSpaceId) ??
+    joinedSpaces[0] ??
+    null;
+
   const handleQuickJoinSpace = async (spaceId: SilanSpaceId) => {
     setPageError(null);
     const res = await setSpaceGovernance({
@@ -334,10 +370,52 @@ export function SilanBotPage({
             botId: bot.id,
             role: "member",
             access: "workspaceWrite",
+            maxHelpers: 0,
           },
         ],
       },
     });
+    const err = extractBotCommandErrorMessage(res, gt);
+    if (err !== null) setPageError(err);
+  };
+
+  const handleSelectPermissionTier = async (tier: BotPermissionTier) => {
+    if (updatingGovernance) return;
+    const targetSpaceId =
+      activeGovernanceSpace?.spaceId ?? (!spaceLocked ? (unjoinedSpaces[0]?.id ?? null) : null);
+    if (!targetSpaceId) return;
+    const patch = botPermissionTierToGovernancePatch(tier);
+    if (
+      activeGovernanceSpace &&
+      activeGovernanceSpace.spaceId === targetSpaceId &&
+      activeGovernanceSpace.role === patch.role &&
+      activeGovernanceSpace.access === patch.access &&
+      activeGovernanceSpace.maxHelpers === patch.maxHelpers
+    ) {
+      return;
+    }
+    setUpdatingGovernance(true);
+    setPageError(null);
+    const res = await setSpaceGovernance({
+      environmentId,
+      input: {
+        commandId: SilanCommandId.make(randomUUID()),
+        spaceId: targetSpaceId,
+        memberships: [
+          {
+            operation: "upsert",
+            botId: bot.id,
+            role: patch.role,
+            access: patch.access,
+            maxHelpers: patch.maxHelpers,
+            ...(activeGovernanceSpace?.spaceId === targetSpaceId
+              ? { whoCanAssign: activeGovernanceSpace.whoCanAssign }
+              : {}),
+          },
+        ],
+      },
+    });
+    setUpdatingGovernance(false);
     const err = extractBotCommandErrorMessage(res, gt);
     if (err !== null) setPageError(err);
   };
@@ -556,20 +634,14 @@ export function SilanBotPage({
       return;
     }
 
-    if (launchTarget.kind === "pureResearchOnly") {
+    if (launchTarget.kind === "pureResearchOnly" || launchTarget.kind === "none") {
+      const err = await lightChat.sendMessage(trimmed);
       setSending(false);
-      setComposerError(
-        gt(
-          '"{space}" has no mount yet. Add a mount to assign direct tasks here, or chat together with Silan in the space.',
-          { space: launchTarget.spaceTitle },
-        ),
-      );
-      return;
-    }
-
-    if (launchTarget.kind === "none") {
-      setSending(false);
-      setComposerError(gt("Add this Bot to a space with a mount before assigning a direct task."));
+      if (err !== null) {
+        setComposerError(err);
+        return;
+      }
+      setComposerText("");
       return;
     }
 
@@ -611,12 +683,10 @@ export function SilanBotPage({
   const categoryName = categories.find((c) => c.id === bot.categoryId)?.name ?? null;
   const sourceBadge = formatBotSourceBadge(bot, gt);
   const combinedSourcePill = categoryName ? `${sourceBadge} · ${categoryName}` : sourceBadge;
-  const reportsToLabel =
-    bot.reportsTo.kind === "silan" ? "Silan" : (botsById.get(bot.reportsTo.botId)?.name ?? "Silan");
   const isPausedOrHeld = bot.holds.length > 0 || bot.lifecycle === "paused";
   const isActivelyRunning = bot.activity.state === "thinking" || bot.activity.state === "working";
-  const tasksBadgeCount =
-    activeAssignments.length > 0 ? activeAssignments.length : botAssignments.length;
+  const showUnifiedNotePage = activeTab === "chat" || activeTab === "skills";
+  const primaryJoinedSpace = joinedSpaces[0] ?? null;
 
   const activeDirectSpaceMeta = activeDirectAssignment
     ? resolveAssignmentSpaceAndMount(activeDirectAssignment, spaces, projectNamesById)
@@ -628,186 +698,61 @@ export function SilanBotPage({
       data-testid="silan-bot-profile-page"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <WorkspacePageHeader electron={isElectron}>
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            <Link
-              to="/bots"
-              search={{ environmentId }}
-              className="hover:text-foreground hover:underline"
-            >
-              {gt("Bot")}
-            </Link>
-            <span className="opacity-60">/</span>
-            <span className="truncate font-medium text-foreground">{bot.name}</span>
-          </div>
-          {bot.lifecycle !== "proposed" ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    size="icon-sm"
-                    variant="ghost-muted"
-                    aria-label={gt("More Bot actions")}
-                  />
-                }
-              >
-                <EllipsisIcon className="size-4" />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                {isPausedOrHeld ? (
-                  <MenuItem onClick={() => void handleResumeBot()}>
-                    <PlayIcon className="size-4" />
-                    {gt("Resume", { $context: "silan bot delegation" })}
-                  </MenuItem>
-                ) : (
-                  <MenuItem onClick={() => void handlePauseBot()}>
-                    <PauseIcon className="size-4" />
-                    {gt("Pause", { $context: "silan bot delegation" })}
-                  </MenuItem>
-                )}
-                {bot.tenancy === "temporary" ? (
-                  <MenuItem onClick={() => handleDetailDialogOpenChange("keep", true)}>
-                    <PlusIcon className="size-4" />
-                    {gt("Keep as permanent…")}
-                  </MenuItem>
-                ) : null}
-                <MenuItem onClick={() => handleDetailDialogOpenChange("rename", true)}>
-                  <NotebookPenIcon className="size-4" />
-                  {gt("Rename…")}
-                </MenuItem>
-                <MenuSeparator />
-                <MenuItem variant="destructive" onClick={() => setRemoveDialogOpen(true)}>
-                  <Trash2Icon className="size-4" />
-                  {gt("Remove Bot…")}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          ) : null}
-        </div>
-      </WorkspacePageHeader>
+      <BotDetailTopbar
+        electron={isElectron}
+        environmentId={environmentId}
+        explicitEnvironmentId={search.environmentId}
+        bot={bot}
+        primaryJoinedSpace={primaryJoinedSpace}
+        showUnifiedNotePage={showUnifiedNotePage}
+        isPausedOrHeld={isPausedOrHeld}
+        onBackToNote={() => setTab("chat")}
+        onResumeBot={handleResumeBot}
+        onPauseBot={handlePauseBot}
+        onOpenAccessTab={() => setTab("access")}
+        onOpenGroupDialog={() => setGroupDialogOpen(true)}
+        onOpenKeepDialog={() => handleDetailDialogOpenChange("keep", true)}
+        onOpenRenameDialog={() => handleDetailDialogOpenChange("rename", true)}
+        onOpenRemoveDialog={() => setRemoveDialogOpen(true)}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <ScrollArea className="min-h-0 flex-1">
-          <div className="relative flex flex-col pt-3 pb-6">
-            <BotMasthead
-              environmentId={environmentId}
-              explicitEnvironmentId={search.environmentId}
-              bot={bot}
-              combinedSourcePill={combinedSourcePill}
-              reportsToLabel={reportsToLabel}
-              providerEntries={providerEntries}
-              silanModel={silanModelConfig}
-              updatingRunner={updatingRunner}
-              runnerNotice={runnerNotice}
-              runnerUnavailableError={runnerUnavailableError}
-              isActivelyRunning={isActivelyRunning || lightChat.activeRun !== null}
-              isPausedOrHeld={isPausedOrHeld}
-              joinedSpaces={joinedSpaces}
-              unjoinedSpaces={unjoinedSpaces}
-              spaceLocked={spaceLocked}
-              botDecisions={botDecisions}
-              pageError={pageError}
-              onUpdateRunner={handleUpdateRunner}
-              onOpenKeepDialog={() => handleDetailDialogOpenChange("keep", true)}
-              onRejectProposal={handleRejectProposal}
-              onCustomizeProposal={() => setCustomizeProposalOpen(true)}
-              onAcceptProposal={handleAcceptProposal}
-              onStopRunningWork={handleStopRunningWork}
-              onAssignTask={() => {
-                setSelectedThreadKey(NEW_THREAD_SENTINEL);
-                if (activeTab !== "chat") {
-                  setTab("chat");
-                }
-                setTimeout(() => composerRef.current?.focus(), 0);
-              }}
-              onOpenGroupDialog={() => setGroupDialogOpen(true)}
-              onQuickJoinSpace={handleQuickJoinSpace}
-              onOpenAccessTab={() => setTab("access")}
-              onResumeBot={handleResumeBot}
-            />
+          <div className="px-5 pt-5 pb-8 sm:px-10 sm:pt-7 lg:px-14">
+            <div data-silan-bot-lane="" className="mx-auto flex w-full max-w-160 flex-col gap-7">
+              <BotMasthead
+                environmentId={environmentId}
+                explicitEnvironmentId={search.environmentId}
+                bot={bot}
+                combinedSourcePill={combinedSourcePill}
+                providerEntries={providerEntries}
+                silanModel={silanModelConfig}
+                updatingRunner={updatingRunner}
+                updatingGovernance={updatingGovernance}
+                runnerNotice={runnerNotice}
+                runnerUnavailableError={runnerUnavailableError}
+                isActivelyRunning={isActivelyRunning || lightChat.activeRun !== null}
+                isPausedOrHeld={isPausedOrHeld}
+                joinedSpaces={joinedSpaces}
+                unjoinedSpaces={unjoinedSpaces}
+                activeGovernanceSpace={activeGovernanceSpace}
+                spaceLocked={spaceLocked}
+                botDecisions={botDecisions}
+                pageError={pageError}
+                onSelectGovernanceSpace={setGovernanceSpaceId}
+                onSelectPermissionTier={handleSelectPermissionTier}
+                onUpdateRunner={handleUpdateRunner}
+                onOpenKeepDialog={() => handleDetailDialogOpenChange("keep", true)}
+                onRejectProposal={handleRejectProposal}
+                onCustomizeProposal={() => setCustomizeProposalOpen(true)}
+                onAcceptProposal={handleAcceptProposal}
+                onStopRunningWork={handleStopRunningWork}
+                onQuickJoinSpace={handleQuickJoinSpace}
+                onOpenAccessTab={() => setTab("access")}
+                onResumeBot={handleResumeBot}
+              />
 
-            <div className="border-b border-border">
-              <div data-silan-bot-lane="">
-                <nav
-                  role="tablist"
-                  aria-label={gt("Bot sections")}
-                  data-h-scroll-fade=""
-                  className="flex items-center gap-6 overflow-x-auto"
-                >
-                  {(
-                    [
-                      { id: "chat", label: gt("Chat", { $context: "silan bot tab label" }) },
-                      {
-                        id: "tasks",
-                        label:
-                          tasksBadgeCount > 0
-                            ? gt("Active work · {count}", { count: tasksBadgeCount })
-                            : gt("Active work", { $context: "silan bot tab label" }),
-                      },
-                      { id: "skills", label: gt("Skills & notes") },
-                      { id: "access", label: gt("Spaces & access") },
-                    ] as const
-                  ).map((tab) => {
-                    const selected = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        data-silan-bot-tab=""
-                        data-active={selected ? "true" : undefined}
-                        onClick={() => setTab(tab.id)}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            </div>
-
-            <div data-silan-bot-lane="" className="pt-5">
-              {activeTab === "chat" ? (
-                <BotDirectChatTab
-                  botName={bot.name}
-                  isLightBot={lightChat.isLightBot}
-                  directAssignments={directAssignments}
-                  effectiveThreadKey={effectiveThreadKey}
-                  activeDirectAssignment={activeDirectAssignment}
-                  mountedJoinedSpaces={mountedJoinedSpaces}
-                  launchTarget={launchTarget}
-                  dispatchReadiness={dispatchReadiness}
-                  shellsByThreadId={shellsByThreadId}
-                  onSelectThreadKey={setSelectedThreadKey}
-                  onSelectPreferredSpaceId={setPreferredSpaceId}
-                  messagesNode={
-                    lightChat.isLightBot ? (
-                      <BotLightDirectMessagesView
-                        environmentId={environmentId}
-                        conversationId={lightChat.directConversationId}
-                        bot={bot}
-                        messages={lightChat.messages}
-                        runs={lightChat.runs}
-                      />
-                    ) : activeDirectAssignment ? (
-                      <BotDirectThreadMessagesView
-                        environmentId={environmentId}
-                        threadId={activeDirectAssignment.threadId}
-                        turnItems={buildBotAssignmentTurnItems(activeDirectAssignment, bot)}
-                        bot={bot}
-                        spaceTitle={activeDirectSpaceMeta?.spaceTitle ?? null}
-                        mountLabel={activeDirectSpaceMeta?.mountLabel ?? null}
-                        branch={
-                          shellsByThreadId.get(activeDirectAssignment.threadId)?.branch ?? null
-                        }
-                        cwd={projectRootsById.get(activeDirectAssignment.projectId)}
-                      />
-                    ) : null
-                  }
-                />
-              ) : activeTab === "tasks" ? (
+              {activeTab === "tasks" ? (
                 <BotTasksTab
                   environmentId={environmentId}
                   activeAssignments={activeAssignments}
@@ -817,13 +762,7 @@ export function SilanBotPage({
                   spaces={spaces}
                   projectNamesById={projectNamesById}
                 />
-              ) : activeTab === "skills" ? (
-                <BotSkillsAndNotesTab
-                  environmentId={environmentId}
-                  explicitEnvironmentId={search.environmentId}
-                  bot={bot}
-                />
-              ) : (
+              ) : activeTab === "access" ? (
                 <BotSpacesAndPermissionsTab
                   environmentId={environmentId}
                   bot={bot}
@@ -839,12 +778,70 @@ export function SilanBotPage({
                   onPauseBot={handlePauseBot}
                   onOpenKeepDialog={() => handleDetailDialogOpenChange("keep", true)}
                 />
+              ) : (
+                <>
+                  <BotSkillsAndNotesTab
+                    environmentId={environmentId}
+                    explicitEnvironmentId={search.environmentId}
+                    bot={bot}
+                  />
+
+                  {activeAssignments.length > 0 ? (
+                    <BotTasksTab
+                      environmentId={environmentId}
+                      activeAssignments={activeAssignments}
+                      recentAssignments={[]}
+                      shellsByThreadId={shellsByThreadId}
+                      groupsById={groupsById}
+                      spaces={spaces}
+                      projectNamesById={projectNamesById}
+                    />
+                  ) : null}
+
+                  <BotDirectChatTab
+                    botName={bot.name}
+                    isLightBot={lightChat.isLightBot}
+                    directAssignments={directAssignments}
+                    effectiveThreadKey={effectiveThreadKey}
+                    activeDirectAssignment={activeDirectAssignment}
+                    mountedJoinedSpaces={mountedJoinedSpaces}
+                    launchTarget={launchTarget}
+                    dispatchReadiness={dispatchReadiness}
+                    shellsByThreadId={shellsByThreadId}
+                    onSelectThreadKey={setSelectedThreadKey}
+                    onSelectPreferredSpaceId={setPreferredSpaceId}
+                    messagesNode={
+                      lightChat.isLightBot ? (
+                        <BotLightDirectMessagesView
+                          environmentId={environmentId}
+                          conversationId={lightChat.directConversationId}
+                          bot={bot}
+                          messages={lightChat.messages}
+                          runs={lightChat.runs}
+                        />
+                      ) : activeDirectAssignment ? (
+                        <BotDirectThreadMessagesView
+                          environmentId={environmentId}
+                          threadId={activeDirectAssignment.threadId}
+                          turnItems={buildBotAssignmentTurnItems(activeDirectAssignment, bot)}
+                          bot={bot}
+                          spaceTitle={activeDirectSpaceMeta?.spaceTitle ?? null}
+                          mountLabel={activeDirectSpaceMeta?.mountLabel ?? null}
+                          branch={
+                            shellsByThreadId.get(activeDirectAssignment.threadId)?.branch ?? null
+                          }
+                          cwd={projectRootsById.get(activeDirectAssignment.projectId)}
+                        />
+                      ) : null
+                    }
+                  />
+                </>
               )}
             </div>
           </div>
         </ScrollArea>
 
-        {activeTab === "chat" && bot.lifecycle !== "proposed" ? (
+        {showUnifiedNotePage && bot.lifecycle !== "proposed" ? (
           <BotDirectComposerFooter
             explicitEnvironmentId={search.environmentId}
             botName={bot.name}

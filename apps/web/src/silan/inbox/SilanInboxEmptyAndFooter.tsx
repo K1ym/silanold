@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { SILAN_FLOWER_PATH } from "@t3tools/client-runtime/state/silan";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SilanCredentialRequestRecord } from "@t3tools/contracts/silan/credentials";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
@@ -16,28 +15,6 @@ const emptyRosterAtom = Atom.make(
 const emptyWorksAtom = Atom.make<ReadonlyArray<SilanWork>>([]);
 const emptyCredentialRequestsAtom = Atom.make<ReadonlyArray<SilanCredentialRequestRecord>>([]);
 
-function SilanInboxCalmFlower() {
-  return (
-    <svg
-      viewBox="-1 -1 2 2"
-      aria-hidden="true"
-      data-silan-inb-calm-flower=""
-      className="pointer-events-none absolute -right-13.5 -bottom-13.5 size-52.5 overflow-visible select-none"
-    >
-      <path d={SILAN_FLOWER_PATH} fill="currentColor" />
-      <path
-        d={SILAN_FLOWER_PATH}
-        fill="none"
-        stroke="var(--color-silan-ochre)"
-        strokeWidth={1.1}
-        vectorEffect="non-scaling-stroke"
-        opacity={0.55}
-        transform="translate(-0.04 -0.04)"
-      />
-    </svg>
-  );
-}
-
 export function SilanInboxCalmEmptyState({
   completedTodayCount,
   onOpenCompletedToday,
@@ -50,11 +27,10 @@ export function SilanInboxCalmEmptyState({
   const gt = useGT();
   return (
     <div data-silan-inb-calm="" data-testid="silan-inbox-calm-empty">
-      <SilanInboxCalmFlower />
-      <h1 data-silan-display="" className="text-2xl font-medium tracking-tight text-foreground">
+      <h1 className="text-lg leading-7 font-medium tracking-tight text-foreground sm:text-xl">
         {gt("Nothing pending")}
       </h1>
-      <p className="max-w-110 text-sm leading-relaxed text-muted-foreground">
+      <p className="max-w-115 text-sm leading-6 text-muted-foreground">
         {completedTodayCount > 0
           ? gt(
               "All {count} items from today are handled. New approvals, proposals, or reviews will appear here and in Now.",

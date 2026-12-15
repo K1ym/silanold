@@ -15,7 +15,11 @@ import {
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts";
-import type { SilanBotAccessLevel, SilanBotThreadRole } from "@t3tools/contracts/silan/bots";
+import type {
+  SilanBotAccessLevel,
+  SilanBotId,
+  SilanBotThreadRole,
+} from "@t3tools/contracts/silan/bots";
 import { SilanRevision, type SilanRunId } from "@t3tools/contracts/silan/domain";
 import { silanWorkThreadId } from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -753,6 +757,66 @@ export function makeWorkStart({
           }),
         );
         yield* follow(owner, work, row, runId, notify, notifyBot);
+      }
+      const trimmedRepairNote = repairNote?.trim();
+      if (bots && trimmedRepairNote && trimmedRepairNote.length > 0) {
+        yield* Effect.gen(function* () {
+          let targetBotId: SilanBotId | undefined = work.botId;
+          if (targetBotId === undefined) {
+            const threadIdentity = yield* bots.readBotThreadIdentity(
+              owner.environmentId,
+              delegation.threadId,
+            );
+            targetBotId = threadIdentity?.botId;
+          }
+          if (targetBotId === undefined && work.spaceId !== undefined) {
+            const [spaceGov] = yield* sql<{ readonly leadBotId: SilanBotId | null }>`
+              SELECT lead_bot_id AS leadBotId FROM silan_space_governance
+              WHERE environment_id = ${owner.environmentId}
+                AND owner_scope = ${owner.ownerScope}
+                AND space_id = ${work.spaceId}
+                AND lead_kind = 'bot'
+                AND lead_bot_id IS NOT NULL
+              LIMIT 1
+            `;
+            if (spaceGov?.leadBotId) targetBotId = spaceGov.leadBotId;
+          }
+          if (targetBotId === undefined) {
+            const projectId =
+              work.projectId ??
+              (work.resource.kind === "projectWorktree" ? work.resource.projectId : undefined);
+            if (projectId !== undefined) {
+              const [projGov] = yield* sql<{ readonly leadBotId: SilanBotId | null }>`
+                SELECT lead_bot_id AS leadBotId FROM silan_project_governance
+                WHERE environment_id = ${owner.environmentId}
+                  AND owner_scope = ${owner.ownerScope}
+                  AND project_id = ${projectId}
+                  AND lead_kind = 'bot'
+                  AND lead_bot_id IS NOT NULL
+                LIMIT 1
+              `;
+              if (projGov?.leadBotId) targetBotId = projGov.leadBotId;
+            }
+          }
+          if (targetBotId === undefined) return;
+          yield* bots.recordBotSkillLesson(
+            Effect.succeed(owner),
+            {
+              commandId: CommandId.make(`silan-work:rework-lesson:${input.commandId}`),
+              botId: targetBotId,
+              lesson: trimmedRepairNote,
+              sourceThreadId: delegation.threadId,
+            },
+            (event) =>
+              notifyBot({
+                type: "notesChanged",
+                environmentId: event.environmentId,
+                ownerScope: event.ownerScope,
+                sequence: event.sequence,
+                changes: [event.change],
+              }),
+          );
+        }).pipe(Effect.ignore);
       }
       return {
         ...committed,

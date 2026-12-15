@@ -256,11 +256,7 @@ export function makeConversationStore(
       const decoded = decodeStoredBot(raw);
       if (Option.isNone(decoded)) continue;
       const bot = decoded.value;
-      if (
-        bot.lifecycle !== "active" ||
-        bot.holds.length > 0 ||
-        bot.defaultRunner.kind !== "silanModel"
-      ) {
+      if (bot.lifecycle !== "active" || bot.holds.length > 0) {
         continue;
       }
       if (
@@ -436,6 +432,7 @@ export function makeConversationStore(
     readRunInput: readStore.readRunInputInternal,
     insertCommittedMessage,
     pinMessageClientMetadata,
+    resolveRunActorBot,
   });
 
   const forkConversation = Effect.fn("SilanStore.forkConversation")(

@@ -17,6 +17,7 @@ import {
   formatWorkRunnerName,
   groupWorkEntryItems,
   partitionConversationWorks,
+  resolveWorkProviderDriverKind,
   selectDefaultExpandedWorkId,
   splitWorkStepCommand,
   workApprovalState,
@@ -415,5 +416,11 @@ describe("Work card", () => {
     expect(workAskKeyboardAction({ ...base, key: "Escape", onInteractiveChild: true })).toBeNull();
     expect(formatWorkRunnerName("acpRegistry_devin")).toBe("Devin");
     expect(formatWorkRunnerName("claudeAgent")).toBe("Claude");
+    expect(formatWorkRunnerName("codex-default")).toBe("Codex");
+    expect(formatWorkRunnerName("muse-default")).toBe("Muse Code");
+    expect(resolveWorkProviderDriverKind("codex-default")).toBe("codex");
+    expect(resolveWorkProviderDriverKind("claudeAgent-default")).toBe("claudeAgent");
+    expect(resolveWorkProviderDriverKind("muse-default")).toBe("muse");
+    expect(resolveWorkProviderDriverKind("fx-default")).toBe("fx");
   });
 });

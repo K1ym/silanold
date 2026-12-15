@@ -18,48 +18,26 @@ import { useSidebar } from "../../components/ui/sidebar";
 import { environmentCatalog } from "../../connection/catalog";
 import { randomUUID } from "../../lib/utils";
 import { useEnvironments, useRelayEnvironmentDiscovery } from "../../state/environments";
-import { useEnvironmentQuery } from "../../state/query";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { silan } from "../../state/silan";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { resolveSilanTopicDisplayTitle } from "../spaces/silanSpaces.logic";
-import { useSilanSpacesState } from "../spaces/silanSpacesState";
 import {
   SilanNowErrCard,
   SilanNowWaitCard,
-  SilanNowWorkCard,
   type SilanNowStartStatus,
 } from "./now/SilanNowActiveCards";
-import {
-  SilanNowDoneCard,
-  SilanNowIdleCard,
-  SilanNowOffCard,
-  SilanNowUnconnectedCard,
-} from "./now/SilanNowPassiveCards";
-import { parseActiveSilanSpaceId } from "./silanCompanionNavigation";
+import { SilanNowOffCard, SilanNowUnconnectedCard } from "./now/SilanNowPassiveCards";
 import { resolveSilanMachineDisplayLabel } from "./silanMachineLabel.logic";
-import { useSilanReturnToChat } from "./silanNavigation";
+import { isSilanNowSilentKind } from "./silanNavigation";
 import { SilanNowReminderCard } from "./SilanNowReminderCard";
 import {
   rememberSilanRouteSelection,
   setSilanActivePanel,
-  useSilanRememberedConversationId,
   useSilanShellEnvironmentState,
 } from "./silanShellState";
 import { resolveSilanUnconnectedNowMode } from "./silanUnconnectedSidebar.logic";
 
 const noPermissionAtom = Atom.make(false);
-const emptyConvStateAtom = Atom.make<{
-  readonly conversations: ReadonlyArray<{
-    readonly id: SilanConversationId;
-    readonly title: string | null;
-    readonly spaceId?: string | null | undefined;
-  }>;
-  readonly details: ReadonlyMap<
-    SilanConversationId,
-    { readonly messages: ReadonlyArray<{ readonly content: string }> }
-  >;
-}>({ conversations: [], details: new Map() });
 
 export function SilanNow({
   surface = "sidebar",
@@ -74,7 +52,6 @@ export function SilanNow({
   const { environments } = useEnvironments();
   const {
     now,
-    pathname,
     onSilanRoute,
     explicitEnvironmentId,
     environmentId,
@@ -83,39 +60,6 @@ export function SilanNow({
     botRoster,
     nowState,
   } = useSilanShellEnvironmentState();
-  const { spaces } = useSilanSpacesState(environmentId);
-  const envReady = environmentId !== null && selection.status === "ready";
-  useEnvironmentQuery(
-    envReady && typeof silan.listAtom === "function" ? silan.listAtom(environmentId) : null,
-  );
-  const rememberedConvId = useSilanRememberedConversationId(environmentId ?? ("" as EnvironmentId));
-  const convState = useAtomValue(
-    environmentId === null ? emptyConvStateAtom : silan.stateAtom(environmentId),
-  );
-  const activeSpaceId = parseActiveSilanSpaceId(pathname);
-  const preferredTopicId =
-    activeConversationId ?? (environmentId !== null ? rememberedConvId : undefined);
-  const targetTopic =
-    (preferredTopicId
-      ? convState.conversations.find((c) => c.id === preferredTopicId)
-      : undefined) ??
-    (activeSpaceId
-      ? convState.conversations.find((c) => c.spaceId === activeSpaceId)
-      : undefined) ??
-    convState.conversations[0];
-  const awayTopicRawTitle = targetTopic
-    ? resolveSilanTopicDisplayTitle({
-        title: targetTopic.title,
-        messages: convState.details.get(targetTopic.id)?.messages,
-        fallback: gt("New topic"),
-      })
-    : null;
-  const rememberedTopicTitle = awayTopicRawTitle
-    ? awayTopicRawTitle.startsWith("《") && awayTopicRawTitle.endsWith("》")
-      ? awayTopicRawTitle
-      : `《${awayTopicRawTitle}》`
-    : null;
-  const activeSpaceCount = spaces.filter((s) => s.status === "active").length;
 
   const canApproveWork = useAtomValue(
     environmentId === null ? noPermissionAtom : silan.approveWork.permissionAtom(environmentId),
@@ -161,6 +105,17 @@ export function SilanNow({
   const [startReceipts, setStartReceipts] = useState<Record<string, SilanNowStartStatus>>({});
   const [pairingOpen, setPairingOpen] = useState(false);
   const [pairingError, setPairingError] = useState<string | null>(null);
+
+  const unconnectedMode = resolveSilanUnconnectedNowMode({
+    surfaceGate: resolveSilanSurfaceGate(selection, true),
+    cloudEnabled: hasCloudPublicConfig(),
+    clerkLoaded: cloudAuth.loaded,
+    clerkSignedIn: cloudAuth.signedIn,
+  });
+
+  if (unconnectedMode === "connected" && isSilanNowSilentKind(nowState.kind)) {
+    return null;
+  }
 
   const selectedEnvironment = environments.find((env) => env.environmentId === environmentId);
   const machineLabel = resolveSilanMachineDisplayLabel(
@@ -244,15 +199,6 @@ export function SilanNow({
       return;
     }
     void navigate({ to: "/inbox", search: envSearch });
-  };
-
-  const returnToChat = useSilanReturnToChat();
-
-  const handleIdleClick = () => {
-    void returnToChat({
-      fallbackConversationId: targetTopic?.id,
-      onBeforeNavigate: closeSurfaces,
-    });
   };
 
   const canRunDecisionAction = (action: SilanNowDecisionAction | null): boolean => {
@@ -369,18 +315,12 @@ export function SilanNow({
   };
 
   const lookLabel = gt("View", { $context: "silan now jump action" });
-  const compactDrawer = isMobile && surface === "sidebar";
-  const unconnectedMode = resolveSilanUnconnectedNowMode({
-    surfaceGate: resolveSilanSurfaceGate(selection, true),
-    cloudEnabled: hasCloudPublicConfig(),
-    clerkLoaded: cloudAuth.loaded,
-    clerkSignedIn: cloudAuth.signedIn,
-  });
 
   if (unconnectedMode !== "connected") {
     return (
       <SilanNowUnconnectedCard
         mode={unconnectedMode}
+        surface={surface}
         refreshing={discovery.refreshing}
         pairingOpen={pairingOpen}
         pairingError={pairingError}
@@ -403,23 +343,11 @@ export function SilanNow({
     );
   }
 
-  if (nowState.kind === "idle") {
-    return (
-      <SilanNowIdleCard
-        environmentId={environmentId}
-        onSilanRoute={onSilanRoute}
-        rememberedTopicTitle={rememberedTopicTitle}
-        compactDrawer={compactDrawer}
-        activeSpaceCount={activeSpaceCount}
-        onIdleClick={handleIdleClick}
-      />
-    );
-  }
-
   if (nowState.kind === "off") {
     return (
       <SilanNowOffCard
         environmentId={environmentId}
+        surface={surface}
         machineLabel={machineLabel}
         lastSyncedAt={nowState.lastSyncedAt}
         offlineBusy={pendingKey === "offline-reconnect"}
@@ -436,6 +364,7 @@ export function SilanNow({
       <SilanNowReminderCard
         environmentId={environmentId}
         explicitEnvironmentId={explicitEnvironmentId}
+        surface={surface}
         items={nowState.items}
         now={now}
         onAfterNavigate={closeSurfaces}
@@ -443,44 +372,30 @@ export function SilanNow({
     );
   }
 
-  if (nowState.kind === "done") {
-    return (
-      <SilanNowDoneCard
-        item={nowState.item}
-        lookLabel={lookLabel}
-        onJump={(target) => navigateToTarget(target, environmentId)}
-      />
-    );
-  }
-
-  const itemCount = nowState.items.length;
-  const rawIndex = selectedIndexByKind[nowState.kind] ?? 0;
-  const activeIndex = itemCount > 0 ? Math.min(rawIndex, itemCount - 1) : 0;
-  const setActiveIndex = (next: number) => {
-    setSelectedIndexByKind((previous) => ({
-      ...previous,
-      [nowState.kind]: ((next % itemCount) + itemCount) % itemCount,
-    }));
-  };
-
-  const showStackedLayers = surface === "sidebar" && itemCount > 1;
-  const stackDepth = !showStackedLayers ? 0 : itemCount >= 3 ? 2 : 1;
-
   if (nowState.kind === "wait") {
-    const item = nowState.items[activeIndex]!;
+    const itemCount = nowState.items.length;
+    const rawIndex = selectedIndexByKind.wait ?? 0;
+    const activeIndex = itemCount > 0 ? Math.min(rawIndex, itemCount - 1) : 0;
+    const item = nowState.items[activeIndex];
+    if (!item) return null;
     return (
       <SilanNowWaitCard
         item={item}
         itemCount={itemCount}
         activeIndex={activeIndex}
-        stackDepth={stackDepth}
+        surface={surface}
         busy={pendingKey === item.key}
         failed={failedKey === item.key}
         startStatus={startReceipts[item.key] ?? null}
         primaryReady={canRunDecisionAction(item.primaryAction)}
         secondaryReady={canRunDecisionAction(item.secondaryAction)}
         lookLabel={lookLabel}
-        onSelectIndex={setActiveIndex}
+        onSelectIndex={(next) =>
+          setSelectedIndexByKind((prev) => ({
+            ...prev,
+            wait: ((next % itemCount) + itemCount) % itemCount,
+          }))
+        }
         onExecuteDecision={(key, action) => void executeDecision(key, action)}
         onJump={(target) => navigateToTarget(target, environmentId)}
       />
@@ -488,35 +403,32 @@ export function SilanNow({
   }
 
   if (nowState.kind === "err") {
-    const item = nowState.items[activeIndex]!;
+    const itemCount = nowState.items.length;
+    const rawIndex = selectedIndexByKind.err ?? 0;
+    const activeIndex = itemCount > 0 ? Math.min(rawIndex, itemCount - 1) : 0;
+    const item = nowState.items[activeIndex];
+    if (!item) return null;
     return (
       <SilanNowErrCard
         item={item}
         itemCount={itemCount}
         activeIndex={activeIndex}
-        stackDepth={stackDepth}
+        surface={surface}
         busy={pendingKey === item.key}
         failed={failedKey === item.key}
         canStartWork={canStartWork}
         lookLabel={lookLabel}
-        onSelectIndex={setActiveIndex}
+        onSelectIndex={(next) =>
+          setSelectedIndexByKind((prev) => ({
+            ...prev,
+            err: ((next % itemCount) + itemCount) % itemCount,
+          }))
+        }
         onExecuteRetry={(key, retry) => void executeRetry(key, retry)}
         onJump={(target) => navigateToTarget(target, environmentId)}
       />
     );
   }
 
-  const item = nowState.items[activeIndex]!;
-  return (
-    <SilanNowWorkCard
-      item={item}
-      itemCount={itemCount}
-      activeIndex={activeIndex}
-      stackDepth={stackDepth}
-      startStatus={startReceipts[item.key] ?? null}
-      lookLabel={lookLabel}
-      onSelectIndex={setActiveIndex}
-      onJump={(target) => navigateToTarget(target, environmentId)}
-    />
-  );
+  return null;
 }

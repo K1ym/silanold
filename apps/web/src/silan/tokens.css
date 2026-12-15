@@ -71,9 +71,9 @@
   --silan-type-doc-body-size: 0.9375rem;
   --silan-type-doc-body-lh: 1.625rem;
   --silan-type-prose-size: 0.875rem;
-  --silan-type-prose-lh: 1.4375rem;
+  --silan-type-prose-lh: 1.53125rem;
   --silan-type-pane-prose-size: 0.875rem;
-  --silan-type-pane-prose-lh: 1.375rem;
+  --silan-type-pane-prose-lh: 1.46875rem;
   --silan-type-h2-size: 0.875rem;
   --silan-type-h2-lh: 1.25rem;
   --silan-type-h2-ls: -0.01em;
@@ -104,11 +104,11 @@
   --silan-mist-surface: var(--silan-mist-surface-light);
   --silan-scrim: color-mix(in srgb, var(--silan-ink) 14%, transparent);
   --silan-scrim-strong: color-mix(in srgb, var(--silan-ink) 24%, transparent);
-  --silan-shell-pad: 4px;
-  --silan-shell-gap: 4px;
-  --silan-panel-radius: 10px;
+  --silan-shell-pad: 0px;
+  --silan-shell-gap: 0px;
+  --silan-panel-radius: 0px;
   --silan-drawer-radius: 10px;
-  --silan-side-peek-radius: 10px;
+  --silan-side-peek-radius: 0px;
   --silan-side-peek-w: 456px;
   --silan-rail-width: 44px;
   --silan-rail-pt: 20px;
@@ -125,7 +125,8 @@
   --silan-row-radius: 8px;
   --silan-popover-radius: 14px;
   --silan-topbar-h: 44px;
-  --silan-stage-max-w: 740px;
+  --silan-stage-max-w: 640px;
+  --silan-stage-px: 4rem;
   --silan-greeting-size: var(--silan-type-hero-size);
 
   /* Standard 150ms physical motion foundation (DESIGN.md §5). */
@@ -231,7 +232,7 @@
     --silan-type-doc-body-size: 0.875rem;
     --silan-type-doc-body-lh: 1.5rem;
     --silan-type-prose-size: 0.875rem;
-    --silan-type-prose-lh: 1.4375rem;
+    --silan-type-prose-lh: 1.53125rem;
     --silan-shell-pad: 0px;
     --silan-shell-gap: 0px;
     --silan-panel-radius: 0px;
@@ -250,18 +251,19 @@
     --silan-popover-radius: 14px;
     --silan-topbar-h: 44px;
     --silan-stage-max-w: 100%;
+    --silan-stage-px: 1rem;
     --silan-greeting-size: var(--silan-type-hero-size);
   }
 }
 
-/* Tier 2: Tablet / narrow split window (640px – 959px, e.g. 768px) — 4px outer bezel + 10px paper + 296px floating drawer. */
+/* Tier 2: Tablet / narrow split window (640px – 959px, e.g. 768px) — flat paper + 296px floating drawer. */
 @media (min-width: 640px) and (max-width: 959px) {
   :root {
-    --silan-shell-pad: 4px;
-    --silan-shell-gap: 4px;
-    --silan-panel-radius: 10px;
+    --silan-shell-pad: 0px;
+    --silan-shell-gap: 0px;
+    --silan-panel-radius: 0px;
     --silan-drawer-radius: 12px;
-    --silan-side-peek-radius: 10px;
+    --silan-side-peek-radius: 0px;
     --silan-side-peek-w: 410px;
     --silan-hdr-pt: 14px;
     --silan-hdr-px: 16px;
@@ -274,18 +276,25 @@
     --silan-row-radius: 8px;
     --silan-popover-radius: 14px;
     --silan-topbar-h: 44px;
-    --silan-stage-max-w: 680px;
+    --silan-stage-max-w: 640px;
+    --silan-stage-px: 2.5rem;
     --silan-greeting-size: var(--silan-type-hero-size);
+  }
+}
+
+@media (min-width: 768px) and (max-width: 959px) {
+  :root {
+    --silan-stage-px: 3.5rem;
   }
 }
 
 /* Tier 3: Compact laptop / half-screen split (960px – 1199px, e.g. 1024 / 1132px). */
 @media (min-width: 960px) and (max-width: 1199px) {
   :root {
-    --silan-shell-pad: 4px;
-    --silan-shell-gap: 4px;
-    --silan-panel-radius: 10px;
-    --silan-side-peek-radius: 10px;
+    --silan-shell-pad: 0px;
+    --silan-shell-gap: 0px;
+    --silan-panel-radius: 0px;
+    --silan-side-peek-radius: 0px;
     --silan-side-peek-w: 420px;
     --silan-rail-width: 44px;
     --silan-rail-pt: 20px;
@@ -302,17 +311,24 @@
     --silan-row-radius: 8px;
     --silan-popover-radius: 14px;
     --silan-topbar-h: 44px;
-    --silan-stage-max-w: 700px;
+    --silan-stage-max-w: 640px;
+    --silan-stage-px: 3.5rem;
     --silan-greeting-size: var(--silan-type-hero-size);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1199px) {
+  :root {
+    --silan-stage-px: 4rem;
   }
 }
 
 /* Tier 5: Large desktop (1800px – 2299px, e.g. 1920px). */
 @media (min-width: 1800px) {
   :root {
-    --silan-shell-pad: 5px;
-    --silan-shell-gap: 4px;
-    --silan-panel-radius: 10px;
+    --silan-shell-pad: 0px;
+    --silan-shell-gap: 0px;
+    --silan-panel-radius: 0px;
     --silan-rail-width: 48px;
     --silan-rail-pt: 24px;
     --silan-rail-btn-size: 34px;
@@ -328,7 +344,8 @@
     --silan-row-radius: 8px;
     --silan-popover-radius: 14px;
     --silan-topbar-h: 44px;
-    --silan-stage-max-w: 800px;
+    --silan-stage-max-w: 680px;
+    --silan-stage-px: 4rem;
     --silan-greeting-size: var(--silan-type-hero-size);
   }
 }
@@ -336,9 +353,9 @@
 /* Tier 6: Ultra-wide desktop (>= 2300px, e.g. 2560px). */
 @media (min-width: 2300px) {
   :root {
-    --silan-shell-pad: 5px;
-    --silan-shell-gap: 4px;
-    --silan-panel-radius: 10px;
+    --silan-shell-pad: 0px;
+    --silan-shell-gap: 0px;
+    --silan-panel-radius: 0px;
     --silan-rail-width: 48px;
     --silan-rail-pt: 26px;
     --silan-rail-btn-size: 34px;
@@ -354,30 +371,33 @@
     --silan-row-radius: 8px;
     --silan-popover-radius: 14px;
     --silan-topbar-h: 44px;
-    --silan-stage-max-w: 840px;
+    --silan-stage-max-w: 680px;
+    --silan-stage-px: 4rem;
     --silan-greeting-size: var(--silan-type-hero-size);
   }
 }
 
-/* The primary button keeps the brand cobalt in both modes, and status green is
-   moss; every other theme keeps its own action/success pigments. */
+/* Primary action buttons stay crisp deep ink (#18181b light / #f4f4f5 dark) so the single
+   Quarter Forget-Me-Not mark and official file/vendor SVGs remain the only color accents. */
 html[data-theme-id="silan-white"] {
   --success: var(--silan-moss-600);
   --success-foreground: var(--silan-moss-600);
-  --silan-action: var(--silan-cobalt);
-  --silan-action-foreground: var(--silan-white);
-  --silan-action-hover: color-mix(in srgb, var(--silan-cobalt) 90%, var(--silan-ink));
+  --silan-action: #18181b;
+  --silan-action-foreground: #ffffff;
+  --silan-action-hover: #27272a;
   /* White text on the solid delete fill needs Brick 600 in dark mode too. */
   --silan-danger: var(--silan-brick-600);
-  /* Icon rail sits on the outer tray in nested desktop shell. */
-  --silan-rail: var(--silan-tray);
-  --silan-rail-hover: var(--silan-tray-hover);
-  --silan-rail-on: var(--silan-tray-on);
+  --silan-rail: var(--silan-side-panel);
+  --silan-rail-hover: var(--sidebar-row-hover);
+  --silan-rail-on: var(--sidebar-row-selected);
 
   @variant dark {
-    --silan-rail: var(--silan-tray);
-    --silan-rail-hover: var(--silan-tray-hover);
-    --silan-rail-on: var(--silan-tray-on);
+    --silan-action: #f4f4f5;
+    --silan-action-foreground: #18181b;
+    --silan-action-hover: #e4e4e7;
+    --silan-rail: var(--silan-side-panel);
+    --silan-rail-hover: var(--sidebar-row-hover);
+    --silan-rail-on: var(--sidebar-row-selected);
     --success: var(--silan-moss-400);
     --success-foreground: var(--silan-moss-400);
   }
@@ -425,10 +445,10 @@ html[data-theme-id="silan-white"] {
   }
 }
 
-/* Tablet / narrow split (640px – 959px, 768px): 6px tray bezel + single 12px main paper + top-left [◧] trigger. */
+/* Tablet / narrow split (640px – 959px, 768px): flat main paper + top-left [◧] trigger. */
 @media (min-width: 640px) and (max-width: 959px) {
   [data-silan-nested-shell] {
-    background: var(--silan-tray);
+    background: var(--silan-paper);
     padding: var(--silan-shell-pad);
     --workspace-topbar-height: var(--silan-topbar-h);
     --workspace-controls-top: var(--silan-shell-pad);
@@ -443,18 +463,8 @@ html[data-theme-id="silan-white"] {
     min-height: 0 !important;
     border-radius: var(--silan-panel-radius);
     background: var(--silan-paper);
-    box-shadow: var(--silan-paper-lift);
+    box-shadow: none;
     overflow: hidden;
-  }
-
-  [data-silan-nested-shell] > [data-slot="sidebar-inset"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px var(--silan-paper-border);
-    pointer-events: none;
-    z-index: 25;
   }
 }
 
@@ -483,17 +493,21 @@ html[data-theme-id="silan-white"] {
   }
 }
 
-/* Docked nested rounded shell (>= 960px: 1024 / 1440 / 1920 / 2560). */
+/* Flat two-tier desktop shell (>= 960px: 1024 / 1440 / 1920 / 2560). */
 @media (min-width: 960px) {
   [data-silan-her-narrow-header] {
     display: none;
   }
 
   [data-silan-nested-shell] {
-    background: var(--silan-tray);
+    background: var(--silan-paper);
     padding: var(--silan-shell-pad) var(--silan-shell-pad) var(--silan-shell-pad) 0;
     --workspace-topbar-height: var(--silan-topbar-h);
     --workspace-titlebar-content-left: var(--workspace-gutter-start) !important;
+  }
+
+  [data-silan-nested-shell]:not(:has(> [data-silan-rail])) {
+    --silan-rail-width: 0px;
   }
 
   [data-silan-nested-shell] [data-sidebar-control] [data-sidebar="trigger"] {
@@ -503,7 +517,8 @@ html[data-theme-id="silan-white"] {
   [data-silan-nested-shell] > [data-silan-rail] {
     width: var(--silan-rail-width);
     height: 100%;
-    background: var(--silan-tray);
+    background: var(--silan-side-panel);
+    border-inline-end: 1px solid var(--silan-side-border);
     padding-top: var(--silan-rail-pt);
     padding-bottom: 8px;
   }
@@ -553,17 +568,8 @@ html[data-theme-id="silan-white"] {
     position: relative;
     border-radius: var(--silan-panel-radius);
     background: var(--silan-side-panel);
+    border-inline-end: 1px solid var(--silan-side-border);
     overflow: hidden;
-  }
-
-  [data-silan-nested-shell] [data-slot="sidebar-inner"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px var(--silan-side-border);
-    pointer-events: none;
-    z-index: 25;
   }
 
   [data-silan-nested-shell]
@@ -578,21 +584,11 @@ html[data-theme-id="silan-white"] {
     min-height: 0 !important;
     border-radius: var(--silan-panel-radius);
     background: var(--silan-paper);
-    box-shadow: var(--silan-paper-lift);
+    box-shadow: none;
     overflow: hidden;
     transition:
       transform var(--silan-dur-drawer) var(--silan-ease-drawer),
       opacity var(--silan-dur-enter) ease-out;
-  }
-
-  [data-silan-nested-shell] > [data-slot="sidebar-inset"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px var(--silan-paper-border);
-    pointer-events: none;
-    z-index: 25;
   }
 }
 
@@ -732,7 +728,8 @@ html[data-theme-id="silan-white"] {
 
 [data-silan-nested-shell] > [data-silan-right-paper][data-open="true"] {
   margin-inline-start: var(--silan-shell-gap);
-  box-shadow: var(--silan-paper-lift);
+  border-inline-start: 1px solid var(--silan-paper-border);
+  box-shadow: none;
   opacity: 1;
   transform: none;
 }
@@ -747,16 +744,6 @@ html[data-theme-id="silan-white"] {
     opacity: 0;
     transform: translateX(-28px);
   }
-}
-
-[data-silan-nested-shell] > [data-silan-right-paper][data-open="true"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--silan-paper-border);
-  pointer-events: none;
-  z-index: 25;
 }
 
 [data-silan-nested-shell] > [data-silan-right-paper][data-maximized="true"] {
@@ -1241,7 +1228,7 @@ html[data-theme-id]:not([data-theme-id=""]):not([data-theme-id="silan-white"]) {
 
 [data-silan-thought-prose] blockquote {
   margin: 0;
-  border-inline-start: 2px solid var(--border);
+  border-inline-start: 1.5px solid var(--border);
   padding-inline-start: 10px;
 }
 
@@ -2456,6 +2443,22 @@ button[data-silan-fchip]:hover,
   color: var(--muted-foreground);
 }
 
+[data-silan-chat-pane="side"] {
+  --silan-stage-px: 1rem;
+  --silan-stage-max-w: 100%;
+}
+
+@media (min-width: 640px) and (max-width: 1359px) {
+  [data-silan-nested-shell]:has(> [data-silan-right-paper][data-open="true"])
+    [data-silan-chat-pane="main"] {
+    --silan-stage-px: 2rem;
+  }
+}
+
+:where(div).chat-markdown.chat-markdown {
+  line-height: 1.74;
+}
+
 [data-silan-prose],
 [data-silan-reply] .chat-markdown {
   font-size: var(--silan-type-prose-size);
@@ -2473,9 +2476,113 @@ button[data-silan-fchip]:hover,
   line-height: var(--silan-type-pane-prose-lh);
 }
 
-[data-silan-reply] .chat-markdown :is(h1, h2, h3, h4, h5, h6, strong, thead th),
-[data-silan-prose] .chat-markdown :is(h1, h2, h3, h4, h5, h6, strong, thead th) {
+/* Dual-weight (400/500) book-grade markdown hierarchy, neutral quotes, and frameless 1px tables.
+   Doubled class beats unlayered .chat-markdown rules loaded after tokens.css. */
+.chat-markdown.chat-markdown
+  :is(h1, h2, h3, h4, h5, h6, strong, b, thead th, a[data-footnote-ref], a[data-footnote-backref]),
+[data-silan-reply] .chat-markdown :is(h1, h2, h3, h4, h5, h6, strong, b, thead th),
+[data-silan-prose] .chat-markdown :is(h1, h2, h3, h4, h5, h6, strong, b, thead th) {
   font-weight: var(--silan-font-weight-medium);
+}
+
+.chat-markdown.chat-markdown :is(strong, b) {
+  color: var(--foreground);
+}
+
+.chat-markdown.chat-markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--foreground);
+}
+
+.chat-markdown.chat-markdown h1 {
+  font-size: 1.25rem;
+  line-height: 1.36;
+  letter-spacing: -0.02em;
+  margin: 1.625rem 0 0.75rem;
+}
+
+.chat-markdown.chat-markdown h2 {
+  font-size: 1.09375rem;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+  margin: 1.4375rem 0 0.6875rem;
+}
+
+.chat-markdown.chat-markdown h3 {
+  font-size: 0.96875rem;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  margin: 1.25rem 0 0.5625rem;
+}
+
+.chat-markdown.chat-markdown h4 {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  margin: 1.125rem 0 0.5rem;
+}
+
+.chat-markdown.chat-markdown :is(h5, h6) {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  margin: 1rem 0 0.5rem;
+}
+
+.chat-markdown.chat-markdown h6 {
+  color: var(--muted-foreground);
+}
+
+.chat-markdown.chat-markdown > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+.chat-markdown.chat-markdown :is(h1, h2, h3, h4, h5) + :is(h2, h3, h4, h5, h6) {
+  margin-top: 0.625rem;
+}
+
+.chat-markdown.chat-markdown blockquote {
+  border-inline-start: 1.5px solid var(--border);
+  padding-inline-start: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.chat-markdown.chat-markdown .chat-markdown-table-container {
+  position: relative;
+  margin: 0.875rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.chat-markdown.chat-markdown table {
+  width: 100%;
+  border: 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-markdown.chat-markdown :is(th, td) {
+  border-top: 0;
+  border-inline: 0;
+  padding: 0.5rem 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-markdown.chat-markdown :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.chat-markdown.chat-markdown :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.chat-markdown.chat-markdown thead th {
+  border-bottom: 1px solid var(--border);
+  padding-block: 0.5rem;
+  color: var(--foreground);
+}
+
+.chat-markdown.chat-markdown tbody td {
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 [data-silan-paper-title] {
@@ -2536,10 +2643,19 @@ button[data-silan-fchip]:hover,
   padding-inline-start: 12px;
 }
 
-[data-silan-paper-quote="ochre"] {
-  border-inline-start: 2px solid var(--color-silan-ochre);
+[data-silan-note-table-icon] {
+  color: #0d9488;
 }
 
+.dark [data-silan-note-table-icon] {
+  color: #2dd4bf;
+}
+
+[data-silan-quote] {
+  border-inline-start: 1.5px solid var(--border);
+}
+
+[data-silan-paper-quote="ochre"],
 [data-silan-paper-quote="neutral"] {
   border-inline-start: 2px solid var(--border);
 }

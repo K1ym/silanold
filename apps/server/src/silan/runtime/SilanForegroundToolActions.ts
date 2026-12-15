@@ -6,6 +6,7 @@ import {
   type SilanSpaceId,
   type SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
+import { SilanBotError } from "@t3tools/contracts/silan/bots";
 import type { SilanMemoryScope } from "@t3tools/contracts/silan/memory";
 import { SilanAccessDeniedError, SilanValidationError } from "@t3tools/contracts/silan/protocol";
 import { SilanWorkError } from "@t3tools/contracts/silan/work";
@@ -163,8 +164,17 @@ export function buildForegroundToolActions(
       const content = recalledResults.get(id);
       return content === undefined ? undefined : { content };
     },
-    proposeWork: (input) =>
-      service.proposeRunWork(job, run, commandId, input).pipe(
+    proposeWork: (input) => {
+      if (actorBotProfile) {
+        if (
+          actorBotProfile.bot.defaultRunner.kind !== "codingCli" ||
+          (input.botId !== undefined && input.botId !== actorBotProfile.bot.id)
+        ) {
+          return Effect.fail(new SilanWorkError({ reason: "invalidScope" }));
+        }
+      }
+      const effectiveInput = actorBotProfile ? { ...input, botId: actorBotProfile.bot.id } : input;
+      return service.proposeRunWork(job, run, commandId, effectiveInput).pipe(
         Effect.tap((proposed) =>
           Effect.sync(() => {
             markHasRunProposedWork();
@@ -184,7 +194,8 @@ export function buildForegroundToolActions(
             }
           }),
         ),
-      ),
+      );
+    },
     currentSpace,
     hasUsedWebSearch,
     ...(webSearchCredential
@@ -224,6 +235,24 @@ export function buildForegroundToolActions(
     listBotTemplates: () => service.listRunBotTemplates(job, run),
     createBotFromTemplate: (input) => service.createRunBotFromTemplate(job, run, commandId, input),
     proposeBot: (input) => service.proposeRunBot(job, run, commandId, input),
+    appendBotSkillNote: (input) => {
+      if (actorBotProfile) {
+        if (input.botId !== undefined && input.botId !== actorBotProfile.bot.id) {
+          return Effect.fail(new SilanBotError({ reason: "invalidTransition" }));
+        }
+        return service.recordRunBotSkillLesson(job, run, commandId, {
+          botId: actorBotProfile.bot.id,
+          lesson: input.lesson,
+        });
+      }
+      if (input.botId === undefined) {
+        return Effect.fail(new SilanBotError({ reason: "notFound" }));
+      }
+      return service.recordRunBotSkillLesson(job, run, commandId, {
+        botId: input.botId,
+        lesson: input.lesson,
+      });
+    },
     startWork: (input) => service.startRunWork(job, run, commandId, input),
     checkWork: (workId) => service.checkRunWork(job, run, workId),
     listAvailableExecutors: () => service.listAvailableWorkExecutors(),

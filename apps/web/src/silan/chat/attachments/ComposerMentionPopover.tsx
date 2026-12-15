@@ -1,10 +1,12 @@
 import { useGT } from "gt-react";
-import { BookOpenIcon, CornerDownLeftIcon, FileTextIcon, SlashIcon } from "lucide-react";
+import { BookOpenIcon, CornerDownLeftIcon, SlashIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { useRenderedAppearance } from "../../../hooks/useTheme";
 import { cn } from "../../../lib/utils";
 import { detectSilanComposerTrigger } from "../../../components/silan/SilanConversation.logic";
 import { SilanCompanionAvatar } from "../../silanAvatars";
+import { SilanNoteVisualGlyph } from "../stream/SilanEntityChip";
 import type { ComposerMenuOption } from "../types";
 import type { ComposerMentionGroup } from "./composerMentions.logic";
 
@@ -60,6 +62,7 @@ export function ComposerMentionPopover({
   readonly onChoose: (option: ComposerMenuOption) => void;
 }) {
   const gt = useGT();
+  const resolvedTheme = useRenderedAppearance();
   const optionRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
   const [snapshot, setSnapshot] = useState<RenderedMenuSnapshot | null>(() =>
     open && activeTrigger && menuOptions.length > 0
@@ -119,7 +122,7 @@ export function ComposerMentionPopover({
       {option.kind === "bot" ? (
         <SilanCompanionAvatar avatar={option.avatar} state="idle" diameterPx={16} />
       ) : option.kind === "note" ? (
-        <FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+        <SilanNoteVisualGlyph label={option.label} theme={resolvedTheme} className="size-3.5" />
       ) : option.kind === "memory" ? (
         <BookOpenIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
       ) : (

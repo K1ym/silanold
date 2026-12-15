@@ -34,13 +34,15 @@ const emptyRunTextAtom = Atom.make<string>("");
 export function useBotLightDirectChat({
   environmentId,
   bot,
+  enabled,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly bot: SilanBotRosterEntry | null;
+  readonly enabled?: boolean;
 }) {
   const gt = useGT();
   const isLightBot =
-    environmentId !== null && bot !== null && bot.defaultRunner.kind === "silanModel";
+    environmentId !== null && bot !== null && (enabled ?? bot.defaultRunner.kind === "silanModel");
   const [ensuredConvByBot, setEnsuredConvByBot] = useState<{
     readonly botId: string;
     readonly conversationId: SilanConversationId;
@@ -172,11 +174,11 @@ function BotLightDirectReplyRow({
     conversationId ? silan.runText(environmentId)(conversationId)(run.id) : emptyRunTextAtom,
   );
   return (
-    <div className="flex max-w-170 items-start gap-3">
+    <div className="flex max-w-160 items-start gap-2.5">
       <SilanBotAvatar
         seed={bot.avatar.seed}
         state={isStreaming ? "thinking" : deriveBotAvatarRingState(bot)}
-        size={30}
+        size={24}
         alt={bot.name}
       />
       <div className="min-w-0 flex-1 space-y-1.5">
@@ -210,9 +212,9 @@ export function BotLightDirectMessagesView({
   const gt = useGT();
   if (messages.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+      <p className="py-2 text-xs text-muted-foreground">
         {gt("Send a message below to chat directly with {name}.", { name: bot.name })}
-      </div>
+      </p>
     );
   }
 
@@ -225,7 +227,7 @@ export function BotLightDirectMessagesView({
             <div
               data-silan-bot-mist=""
               data-silan-prose=""
-              className="ml-auto max-w-135 rounded-2xl rounded-br-xs px-4 py-2.5 text-foreground"
+              className="ml-auto max-w-130 rounded-xl px-3.5 py-2 text-foreground"
             >
               <p className="whitespace-pre-wrap">{message.content}</p>
             </div>

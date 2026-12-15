@@ -66,8 +66,10 @@ try {
     await page.locator('[data-silan-onboarding="setup"]').waitFor({ timeout: STEP_TIMEOUT_MS });
     step = "entering the Silan main shell from onboarding";
     await page.locator("[data-silan-onboarding-browse]").click({ timeout: STEP_TIMEOUT_MS });
-    step = "waiting for the Silan navigation rail";
-    await page.locator("nav[data-silan-rail]").waitFor({ timeout: STEP_TIMEOUT_MS });
+    step = "waiting for the Silan navigation sidebar or collapsed rail";
+    await page
+      .locator("[data-silan-sidebar], nav[data-silan-rail]")
+      .waitFor({ timeout: STEP_TIMEOUT_MS });
     step = "waiting for the live Silan desk or sidebar";
     await page
       .locator("[data-silan-desk-app], div[data-silan-sidebar-list]")

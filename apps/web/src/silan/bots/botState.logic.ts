@@ -818,6 +818,49 @@ export function buildSkillNoteBlockDeleteMutation(input: {
   };
 }
 
+export type BotPermissionTier = "readOnlyAdvisor" | "isolatedBranch" | "leadCoordinator";
+
+export function resolveBotPermissionTier(
+  space: Pick<ResolvedBotJoinedSpace, "role" | "access">,
+): BotPermissionTier {
+  if (space.access === "readOnly" || space.role === "reviewer") {
+    return "readOnlyAdvisor";
+  }
+  if (space.role === "lead") {
+    return "leadCoordinator";
+  }
+  return "isolatedBranch";
+}
+
+export function botPermissionTierToGovernancePatch(tier: BotPermissionTier): {
+  readonly role: SilanBotProjectRole;
+  readonly access: SilanBotAccessLevel;
+  readonly maxHelpers: number;
+} {
+  switch (tier) {
+    case "readOnlyAdvisor":
+      return { role: "reviewer", access: "readOnly", maxHelpers: 0 };
+    case "isolatedBranch":
+      return { role: "member", access: "workspaceWrite", maxHelpers: 0 };
+    case "leadCoordinator":
+      return { role: "lead", access: "workspaceWrite", maxHelpers: 3 };
+  }
+}
+
+export function shouldUseLightDirectBotChat(input: {
+  readonly botRunnerKind: SilanBotRunner["kind"];
+  readonly hasActiveDirectAssignment: boolean;
+  readonly launchTarget: ResolvedBotLaunchTarget;
+}): boolean {
+  if (input.botRunnerKind === "silanModel") {
+    return true;
+  }
+  if (input.hasActiveDirectAssignment) {
+    return false;
+  }
+  return input.launchTarget.kind === "pureResearchOnly" || input.launchTarget.kind === "none";
+}
+
 export type BotDirectDispatchReadiness =
   | { readonly kind: "ready" }
   | {

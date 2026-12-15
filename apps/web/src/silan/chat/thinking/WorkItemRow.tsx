@@ -7,14 +7,15 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CircleIcon,
-  FileTextIcon,
   GitBranchIcon,
   PanelRightIcon,
   SquareIcon,
 } from "lucide-react";
 
+import { PierreEntryIcon } from "../../../components/chat/PierreEntryIcon";
 import { ProviderInstanceIcon } from "../../../components/chat/ProviderInstanceIcon";
 import { PullRequestGlyph } from "../../../components/pullRequest/pullRequestIcons";
+import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import {
   resolveWorkGateStatus,
   shortGitSha,
@@ -22,6 +23,7 @@ import {
 import { InlineButton } from "../../../components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../../components/ui/tooltip";
 import { useNowSecond } from "../../../hooks/useNowSecond";
+import { useRenderedAppearance } from "../../../hooks/useTheme";
 import { cn } from "../../../lib/utils";
 import { silanTopicPanelRef, useRightPanelStore } from "../../../rightPanelStore";
 import { SilanCompanionAvatar } from "../../silanAvatars";
@@ -199,6 +201,7 @@ export function WorkItemRow({
   readonly onUndoQueued?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const resolvedTheme = useRenderedAppearance();
   const delegation = work.delegation;
   const start = delegation ? Date.parse(delegation.startedAt ?? delegation.requestedAt) : null;
   const changedFiles =
@@ -268,6 +271,8 @@ export function WorkItemRow({
                   size="compact"
                   iconClassName="size-3"
                 />
+              ) : selectedModel ? (
+                <ModelVendorIcon modelId={selectedModel} className="size-3" />
               ) : null}
               <span>{[runnerName, selectedModel].filter(Boolean).join(" · ")}</span>
             </span>
@@ -403,16 +408,29 @@ export function WorkItemRow({
             >
               {displayTitle}
             </span>
+            {driverKind && runnerName ? (
+              <ProviderInstanceIcon
+                driverKind={driverKind}
+                displayName={runnerName}
+                badgeContent="none"
+                size="compact"
+                iconClassName="size-3.5"
+              />
+            ) : selectedModel ? (
+              <ModelVendorIcon modelId={selectedModel} className="size-3.5" />
+            ) : null}
             {inlineFiles.map((filePath) => (
               <span
                 key={filePath}
                 data-silan-fchip=""
                 data-silan-mono=""
-                className="inline-flex h-5.5 max-w-40 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-foreground"
+                className="inline-flex h-5.5 max-w-40 shrink-0 items-center gap-1.25 rounded-md px-2 text-xs text-foreground"
               >
-                <FileTextIcon
-                  aria-hidden="true"
-                  className="size-3 shrink-0 text-muted-foreground"
+                <PierreEntryIcon
+                  pathValue={filePath}
+                  kind="file"
+                  theme={resolvedTheme}
+                  className="size-3.5 shrink-0"
                 />
                 <span className="truncate">{extractWorkFileBasename(filePath)}</span>
               </span>
@@ -494,11 +512,11 @@ export function WorkItemRow({
             {displayTitle}
           </span>
         </button>
-        {runnerName || durationNode ? (
+        {runnerName || selectedModel || durationNode ? (
           <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
-            {runnerName ? (
+            {runnerName || selectedModel ? (
               <span className="inline-flex items-center gap-1">
-                {driverKind ? (
+                {driverKind && runnerName ? (
                   <ProviderInstanceIcon
                     driverKind={driverKind}
                     displayName={runnerName}
@@ -506,11 +524,15 @@ export function WorkItemRow({
                     size="compact"
                     iconClassName="size-3"
                   />
+                ) : selectedModel ? (
+                  <ModelVendorIcon modelId={selectedModel} className="size-3" />
                 ) : null}
-                <span>{runnerName}</span>
+                <span>{runnerName ?? selectedModel}</span>
               </span>
             ) : null}
-            {runnerName && durationNode ? <span aria-hidden="true">·</span> : null}
+            {(runnerName || selectedModel) && durationNode ? (
+              <span aria-hidden="true">·</span>
+            ) : null}
             {durationNode ? <span data-silan-mono="">{durationNode}</span> : null}
           </span>
         ) : null}
@@ -630,9 +652,11 @@ export function WorkItemRow({
                           />
                         }
                       >
-                        <FileTextIcon
-                          aria-hidden="true"
-                          className="size-3 shrink-0 text-muted-foreground"
+                        <PierreEntryIcon
+                          pathValue={filePath}
+                          kind="file"
+                          theme={resolvedTheme}
+                          className="size-3.5 shrink-0"
                         />
                         <span className="truncate">{extractWorkFileBasename(filePath)}</span>
                       </TooltipTrigger>

@@ -1,10 +1,8 @@
 import {
   formatSilanRunnerName,
   type SilanNowDecisionAction,
-  type SilanNowDoneFact,
   type SilanNowErrorFact,
   type SilanNowWaitFact,
-  type SilanNowWorkFact,
 } from "@t3tools/client-runtime/state/silan";
 import type { SilanDelegationAskRule } from "@t3tools/contracts/silan/delegation";
 import type { useGT } from "gt-react";
@@ -114,38 +112,6 @@ export function formatErrorFact(fact: SilanNowErrorFact, gt: ReturnType<typeof u
       return gt("It may have touched files outside the workspace.");
     case "executionFailed":
       return gt("Stopped after an execution error.");
-  }
-}
-
-export function formatWorkFact(fact: SilanNowWorkFact, gt: ReturnType<typeof useGT>): string {
-  switch (fact.kind) {
-    case "step":
-      return fact.testsTotal && fact.testsTotal > 0
-        ? `${fact.text} · ${fact.testsPassed ?? 0}/${fact.testsTotal}`
-        : fact.text;
-    case "tests":
-      return gt("Tests {passed}/{total} passed", { passed: fact.passed, total: fact.total });
-    case "files":
-      return gt("{count, plural, one {# file} other {# files}}", { count: fact.count });
-    case "runner":
-      return fact.name;
-    case "queued":
-      return gt("Queued to start", { $context: "silan now working fact" });
-    case "active":
-      return gt("In progress", { $context: "silan now working fact" });
-  }
-}
-
-export function formatDoneFact(fact: SilanNowDoneFact, gt: ReturnType<typeof useGT>): string {
-  switch (fact.kind) {
-    case "tests":
-      return gt("Tests {passed}/{total} passed", { passed: fact.passed, total: fact.total });
-    case "checks":
-      return gt("{passed}/{total} checks passed", { passed: fact.passed, total: fact.total });
-    case "files":
-      return gt("{count, plural, one {# file} other {# files}}", { count: fact.count });
-    case "completed":
-      return gt("Finished today", { $context: "silan now done fact" });
   }
 }
 

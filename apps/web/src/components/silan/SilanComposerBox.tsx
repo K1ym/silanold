@@ -119,7 +119,7 @@ export function SilanComposerBox({
   const isSendDisabled = disabled || sendDisabled;
 
   return (
-    <div data-silan-composer-root="">
+    <div data-silan-composer-root="" className="mx-auto w-full max-w-(--silan-stage-max-w)">
       <form
         ref={formRef}
         data-silan-composer=""

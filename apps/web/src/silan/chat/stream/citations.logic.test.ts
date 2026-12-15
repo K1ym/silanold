@@ -19,6 +19,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   CITATION_GROUP_COLLAPSE_LIMIT,
   partitionCitationGroupEntities,
+  resolveSilanNoteIconEntry,
   resolveTurnCitations,
 } from "./citations.logic";
 
@@ -286,5 +287,23 @@ describe("resolveTurnCitations", () => {
     expect(entities.filter((entity) => entity.kind === "note").map((e) => e.objectId)).toEqual([
       pinnedNoteId,
     ]);
+  });
+
+  it("maps explicit file extensions, table-shaped notes, and prose notes to distinct visual icons", () => {
+    expect(resolveSilanNoteIconEntry("SilanTimeline.tsx:42")).toEqual({
+      kind: "file",
+      pathValue: "SilanTimeline.tsx",
+    });
+    expect(resolveSilanNoteIconEntry("《Q4-revenue.csv》")).toEqual({
+      kind: "file",
+      pathValue: "Q4-revenue.csv",
+    });
+    expect(resolveSilanNoteIconEntry("《Q4 预算台账》")).toEqual({
+      kind: "noteTable",
+    });
+    expect(resolveSilanNoteIconEntry("《发版核对指南》")).toEqual({
+      kind: "noteDoc",
+      pathValue: "note.md",
+    });
   });
 });

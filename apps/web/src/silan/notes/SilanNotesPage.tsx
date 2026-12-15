@@ -20,6 +20,7 @@ import { silan } from "../../state/silan";
 import { openSilanNote } from "../shell/silanNavigation";
 import { SilanEmptyIllustration } from "../silanEmptyIllustration";
 import { resolveSilanNotesUrlSync } from "./silanNotes.logic";
+import "./silanNotes.css";
 
 const SilanNotesPanel = lazy(() => import("../../components/silan/SilanNotesPanel"));
 const noCapability = Atom.make(false);
@@ -115,7 +116,10 @@ export function SilanNotesPage({ search }: { readonly search: SilanNotesSearch }
               <h1 className="min-w-0 truncate text-sm font-medium">{gt("Notes")}</h1>
             </WorkspacePageHeader>
             <div className="flex flex-1 items-center justify-center overflow-auto scrollbar-gutter-both">
-              <SilanPaper width="note" className="flex flex-col items-center gap-4 text-center">
+              <SilanPaper
+                width="note"
+                className="mx-auto flex w-full max-w-165 flex-col items-center gap-4 px-6 text-center sm:px-12 lg:px-16"
+              >
                 <SilanEmptyIllustration
                   id={selection.status === "offline" ? "offline" : "no-notes"}
                   maxWidthPx={180}

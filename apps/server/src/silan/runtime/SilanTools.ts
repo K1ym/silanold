@@ -40,6 +40,8 @@ import {
   type SilanToolInventoryEntry,
 } from "./tools/shared.ts";
 import {
+  appendBotSkillNoteTool,
+  appendBotSkillNoteToolEntry,
   proposeMcpWriteTool,
   workAndBotToolEntries,
   workFollowUpTools,
@@ -88,12 +90,14 @@ export const SILAN_TOOLS: ReadonlyArray<SilanModelToolDefinition> = toolInventor
 
 const toolAccess = new Map<string, SilanToolAccess>([
   ...toolInventory.map(({ name, access }): readonly [string, SilanToolAccess] => [name, access]),
+  [appendBotSkillNoteToolEntry.name, appendBotSkillNoteToolEntry.access],
   [webSearchToolEntry.name, webSearchToolEntry.access],
 ]);
 
 export interface SilanToolActorRole {
   readonly kind: "bot";
   readonly canWriteNotes: boolean;
+  readonly canProposeSelfWork?: boolean | undefined;
 }
 
 const BOT_FORBIDDEN_TOOLS = new Set<string>([
@@ -114,6 +118,7 @@ const BOT_FORBIDDEN_TOOLS = new Set<string>([
 
 export function isToolAllowedForActor(toolName: string, actorRole?: SilanToolActorRole): boolean {
   if (!actorRole) return true;
+  if (toolName === "proposeWork" && actorRole.canProposeSelfWork === true) return true;
   if (BOT_FORBIDDEN_TOOLS.has(toolName)) return false;
   if (
     !actorRole.canWriteNotes &&
@@ -132,6 +137,7 @@ export interface SilanToolVisibilityState {
   readonly hasVisibleCredentials?: boolean | undefined;
   readonly hasWorkCapability?: boolean | undefined;
   readonly hasWebSearchCredential?: boolean | undefined;
+  readonly hasActiveBots?: boolean | undefined;
   readonly actorRole?: SilanToolActorRole | undefined;
 }
 
@@ -154,13 +160,20 @@ export function selectSilanTools(
     if (!state.hasEditableNote && noteWriteTools.has(tool.name)) return false;
     return true;
   });
+  const extraTools: SilanModelToolDefinition[] = [];
+  if (
+    state.hasActiveBots === true &&
+    isToolAllowedForActor(appendBotSkillNoteTool.name, state.actorRole)
+  ) {
+    extraTools.push(appendBotSkillNoteTool);
+  }
   if (
     state.hasWebSearchCredential === true &&
     isToolAllowedForActor(webSearchTool.name, state.actorRole)
   ) {
-    return [...baseTools, webSearchTool];
+    extraTools.push(webSearchTool);
   }
-  return baseTools;
+  return extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;
 }
 
 export function isReadOnlySilanTool(call: SilanModelToolCall) {

@@ -31,6 +31,7 @@ import {
   resolveSpaceActiveTab,
   resolveSpaceDelegationMountState,
   resolveSpaceDialogFromSearch,
+  resolveSpaceNoteIconPath,
   resolveSpacePageLoadState,
   shortenSilanDisplayPath,
   shouldSubmitSpaceTitleOnKeyDown,
@@ -39,6 +40,7 @@ import {
   stageCreateSpaceLocalFolder,
   validateSpaceRouteSearch,
 } from "./silanSpaces.logic";
+import { hasSpecificPierreIconForFileName } from "../../pierre-icons";
 import { getSilanSpaceMonogram } from "./silanSpacesQuery";
 
 const envId = EnvironmentId.make("env-space-test");
@@ -804,5 +806,23 @@ describe("silanSpaces.logic", () => {
       "mnt-only",
     );
     expect(resolveSilanConversationMount([], "mnt-relay")).toBeNull();
+  });
+
+  it("maps space notes, tables, and file-named entries to specific colorful file-icon paths", () => {
+    expect(
+      resolveSpaceNoteIconPath("release-worker.ts", "document", hasSpecificPierreIconForFileName),
+    ).toBe("release-worker.ts");
+    expect(
+      resolveSpaceNoteIconPath("logo-mark.svg", "document", hasSpecificPierreIconForFileName),
+    ).toBe("logo-mark.svg");
+    expect(
+      resolveSpaceNoteIconPath("Release checklist", "document", hasSpecificPierreIconForFileName),
+    ).toBe("Release checklist.md");
+    expect(
+      resolveSpaceNoteIconPath("Silan 1.0", "document", hasSpecificPierreIconForFileName),
+    ).toBe("Silan 1.0.md");
+    expect(
+      resolveSpaceNoteIconPath("Rollout tracker", "database", hasSpecificPierreIconForFileName),
+    ).toBe("Rollout tracker.csv");
   });
 });

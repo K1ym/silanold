@@ -739,6 +739,31 @@ export function makeBotGovernance(
         }
         const owner = yield* authorize;
         yield* shared.publishActivityForBot(owner, committed.result.decision.botId, notify, null);
+        if (
+          input.decision !== "approve" &&
+          input.reason !== undefined &&
+          input.reason.trim().length > 0
+        ) {
+          yield* prompts
+            .recordBotSkillLesson(
+              Effect.succeed(owner),
+              {
+                commandId: CommandId.make(`silan-bot:decision-lesson:${input.commandId}`),
+                botId: committed.result.decision.botId,
+                lesson: input.reason,
+                sourceThreadId: committed.result.decision.threadId,
+              },
+              (event) =>
+                notify({
+                  type: "notesChanged",
+                  environmentId: event.environmentId,
+                  ownerScope: event.ownerScope,
+                  sequence: event.sequence,
+                  changes: [event.change],
+                }),
+            )
+            .pipe(Effect.ignore);
+        }
       }
       return committed.result;
     },

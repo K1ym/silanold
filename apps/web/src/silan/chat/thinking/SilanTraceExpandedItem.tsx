@@ -24,14 +24,22 @@ import {
   WrenchIcon,
 } from "lucide-react";
 
+import { PierreEntryIcon } from "../../../components/chat/PierreEntryIcon";
+import { ProviderInstanceIcon } from "../../../components/chat/ProviderInstanceIcon";
 import { InlineButton } from "../../../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../../components/ui/popover";
+import { useRenderedAppearance } from "../../../hooks/useTheme";
 import { cn } from "../../../lib/utils";
+import { hasSpecificPierreIconForFileName } from "../../../pierre-icons";
 import { useRightPanelStore } from "../../../rightPanelStore";
 import type { ChatFileAttachment } from "../../../types";
 import { SilanCompanionAvatar } from "../../silanAvatars";
 import { SilanSpaceSeal } from "../../spaces/SilanSpaceSeal";
-import type { SilanCitationEntity, SilanEntityPauseState } from "../stream/SilanEntityChip";
+import {
+  SilanNoteVisualGlyph,
+  type SilanCitationEntity,
+  type SilanEntityPauseState,
+} from "../stream/SilanEntityChip";
 import { SilanThoughtMarkdown } from "./SilanThoughtMarkdown";
 import { PAGINATED_DOC_EXT_RE } from "./silanTraceToolMap.logic";
 import type {
@@ -39,6 +47,7 @@ import type {
   SilanTracePillTarget,
   SilanTraceVerbKind,
 } from "./SilanTurnTrace.logic";
+import { formatWorkRunnerName, resolveWorkProviderDriverKind } from "./WorkApproval.logic";
 
 export function formatSilanTraceVerb(
   verb: SilanTraceVerbKind,
@@ -173,6 +182,7 @@ export function SilanTraceExpandedItem({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const resolvedTheme = useRenderedAppearance();
 
   const findMatchingAttachment = (rawPath: string): ChatFileAttachment | undefined => {
     if (!fileAttachments || fileAttachments.length === 0) return undefined;
@@ -197,7 +207,7 @@ export function SilanTraceExpandedItem({
               )
             }
           >
-            <FileTextIcon aria-hidden="true" className="size-3 shrink-0" />
+            <SilanNoteVisualGlyph label={displayLabel} theme={resolvedTheme} className="size-3.5" />
             <span className="max-w-52 truncate">{displayLabel}</span>
             <ArrowUpRightIcon aria-hidden="true" className="size-3 shrink-0 opacity-75" />
           </button>
@@ -298,7 +308,10 @@ export function SilanTraceExpandedItem({
                 </span>
               </div>
               <div className="px-3 py-2.5 text-xs leading-4.5">
-                <blockquote className="border-s-2 border-silan-ochre ps-2 text-foreground wrap-anywhere">
+                <blockquote
+                  data-silan-quote=""
+                  className="ps-2.5 text-muted-foreground wrap-anywhere"
+                >
                   {source.quote}
                 </blockquote>
                 {source.fromTopicTitle ||
@@ -365,7 +378,8 @@ export function SilanTraceExpandedItem({
           matchedAttachment !== undefined || (hasWorkspaceProject && !pill.isMaterialAttachment);
         const inlineDrawerKey = `file-inline:${itemKey}`;
         const isOpen = openInlineKeys.has(inlineDrawerKey);
-        const FileIcon = PAGINATED_DOC_EXT_RE.test(pill.path) ? FileTextIcon : FileCodeIcon;
+        const FallbackFileIcon = PAGINATED_DOC_EXT_RE.test(pill.path) ? FileTextIcon : FileCodeIcon;
+        const hasColoredIcon = hasSpecificPierreIconForFileName(pill.path);
         return (
           <button
             type="button"
@@ -387,7 +401,16 @@ export function SilanTraceExpandedItem({
               onToggleInlineDrawer(inlineDrawerKey);
             }}
           >
-            <FileIcon aria-hidden="true" className="size-3 shrink-0" />
+            {hasColoredIcon ? (
+              <PierreEntryIcon
+                pathValue={pill.path}
+                kind="file"
+                theme={resolvedTheme}
+                className="size-3.5 shrink-0"
+              />
+            ) : (
+              <FallbackFileIcon aria-hidden="true" className="size-3 shrink-0" />
+            )}
             <span className="max-w-72 truncate">{pill.label}</span>
             {canOpenInFilePanel ? (
               <ArrowUpRightIcon aria-hidden="true" className="size-3 shrink-0 opacity-75" />
@@ -407,6 +430,12 @@ export function SilanTraceExpandedItem({
         const matchedWork = pill.workId
           ? anchoredWorks?.find((w) => w.id === pill.workId)
           : anchoredWorks?.[0];
+        const botDriverKind = pill.runnerInstanceId
+          ? resolveWorkProviderDriverKind(pill.runnerInstanceId)
+          : null;
+        const botRunnerName = pill.runnerInstanceId
+          ? formatWorkRunnerName(pill.runnerInstanceId)
+          : null;
         return (
           <button
             type="button"
@@ -445,6 +474,15 @@ export function SilanTraceExpandedItem({
               diameterPx={16}
             />
             <span className="max-w-56 truncate">{pill.label}</span>
+            {botDriverKind && botRunnerName ? (
+              <ProviderInstanceIcon
+                driverKind={botDriverKind}
+                displayName={botRunnerName}
+                badgeContent="none"
+                size="compact"
+                iconClassName="size-3"
+              />
+            ) : null}
             <ArrowUpRightIcon aria-hidden="true" className="size-3 shrink-0 opacity-75" />
           </button>
         );
@@ -593,8 +631,15 @@ export function SilanTraceExpandedItem({
                 className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-start text-foreground hover:bg-silan-row"
                 onClick={() => onOpenNotes(page.id, page.title.trim() || undefined)}
               >
-                <span className="min-w-0 truncate">
-                  {page.title.trim() ? `《${page.title.trim()}》` : gt("Untitled note")}
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <SilanNoteVisualGlyph
+                    label={page.title}
+                    theme={resolvedTheme}
+                    className="size-3.5"
+                  />
+                  <span className="min-w-0 truncate">
+                    {page.title.trim() ? `《${page.title.trim()}》` : gt("Untitled note")}
+                  </span>
                 </span>
                 <ArrowUpRightIcon
                   aria-hidden="true"

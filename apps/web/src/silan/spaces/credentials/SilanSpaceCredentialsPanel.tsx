@@ -157,11 +157,11 @@ export function SilanSpaceCredentialsTopbarButton({
 }) {
   const gt = useGT();
   const label =
-    activeTotal > 0
+    hasAttention && activeTotal > 0
       ? gt("Credentials ({count})", { count: activeTotal })
       : gt("Credentials", { $context: "silan space credentials panel" });
   const tooltipText = hasAttention
-    ? gt("Includes expiring or expired temporary credentials")
+    ? gt("Credentials awaiting confirmation or expiring soon")
     : gt("View credentials available in this space");
 
   return (
@@ -182,7 +182,7 @@ export function SilanSpaceCredentialsTopbarButton({
             <span className="hidden sm:inline">
               <T context="silan space credentials panel">Credentials</T>
             </span>
-            {activeTotal > 0 ? (
+            {hasAttention && activeTotal > 0 ? (
               <span className="font-normal text-muted-foreground tabular-nums">{activeTotal}</span>
             ) : null}
             {hasAttention ? (
@@ -518,17 +518,15 @@ export function SilanSpaceCredentialsPanel({
             </div>
           </div>
         ) : isError ? (
-          <div
-            role="alert"
-            className="space-y-2.5 rounded-xl border-l-2 border-silan-danger bg-silan-mist px-3.5 py-3 text-xs"
-          >
-            <div className="font-medium text-foreground">
-              <T>Could not reach credentials service on this computer</T>
+          <div role="alert" className="space-y-2 rounded-lg bg-silan-mist px-3.5 py-3 text-xs">
+            <div className="flex items-center gap-2 font-medium text-foreground">
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-silan-danger" />
+              <T>Could not reach credentials service on this device</T>
             </div>
             <p className="leading-4.5 text-muted-foreground">
               <T>
-                The credential list failed to load and nothing was written. Check that the service
-                is running and try again.
+                The credential list failed to load and nothing was written. Check the connection and
+                try again.
               </T>
             </p>
             <div>
@@ -540,21 +538,14 @@ export function SilanSpaceCredentialsPanel({
         ) : isEmpty ? (
           <div
             data-silan-space-credentials-empty=""
-            className="flex flex-col items-start gap-2.5 py-7"
+            className="flex flex-col items-start gap-2.5 py-6"
           >
-            <div
-              aria-hidden="true"
-              className="inline-flex size-8.5 items-center justify-center rounded-lg bg-silan-mist text-muted-foreground"
-            >
-              <KeyRoundIcon className="size-4" strokeWidth={1.5} />
-            </div>
             <div className="text-sm font-medium text-foreground">
-              <T>No credentials available in this space</T>
+              <T>No credentials bound to this space</T>
             </div>
-            <p className="max-w-[340px] text-xs leading-4.75 text-muted-foreground">
+            <p className="max-w-[340px] text-xs leading-5 text-muted-foreground">
               <T>
-                Credentials added here are limited to this space by default. Values stay in a
-                restricted folder on this computer, write-only, and never enter chat or sync.
+                Credentials added here apply only to this space and stay on the connected device.
               </T>
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -577,75 +568,54 @@ export function SilanSpaceCredentialsPanel({
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-3">
-              <span className="min-w-0 text-xs leading-4.5 text-muted-foreground">
-                <T>Values are write-only and injected into process memory only at runtime.</T>
-              </span>
-              {canCreate ? (
-                <div className="shrink-0">
+            {showIssueStrip ? (
+              <div
+                role="status"
+                data-silan-space-credentials-issue-strip=""
+                className="rounded-lg bg-silan-mist px-3 py-2.5 text-xs leading-4.5 text-muted-foreground"
+              >
+                <div className="flex items-center gap-2 font-medium text-foreground">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-silan-ochre"
+                  />
+                  <span>{issueStripTitle}</span>
+                </div>
+                <p className="mt-0.5 ps-3.5">
+                  <T>Tasks relying on them will pause once expired. Re-add or rotate in place.</T>
+                </p>
+              </div>
+            ) : null}
+
+            <section className="space-y-1" aria-label={gt("Space credentials")}>
+              <div className="flex items-center justify-between gap-2 border-b border-border/75 pb-1.5">
+                <div className="flex items-baseline gap-2">
+                  <h3 className="text-xs font-medium text-foreground">
+                    <T>This space</T>
+                  </h3>
+                  <span className="text-2xs text-muted-foreground">
+                    <T>Only available here</T>
+                  </span>
+                </div>
+                {canCreate ? (
                   <Button
                     type="button"
-                    variant="default"
-                    size="sm"
+                    variant="secondary"
+                    size="xs"
                     disabled={pendingMutation}
                     onClick={() => setCreateDialog({ initialDraft: null })}
                   >
                     <PlusIcon className="size-3.5" aria-hidden="true" />
                     <T>Add credential</T>
                   </Button>
-                </div>
-              ) : null}
-            </div>
-
-            {showIssueStrip ? (
-              <div
-                role="status"
-                data-silan-space-credentials-issue-strip=""
-                className="relative rounded-xl bg-silan-mist py-2.5 pr-3 pl-3.5 text-xs leading-4.5 text-muted-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-r-full before:bg-silan-ochre"
-              >
-                <div className="font-medium text-foreground">{issueStripTitle}</div>
-                <p className="mt-0.5">
-                  <T>
-                    Bots or tasks relying on them will pause once expired. Re-add or rotate in
-                    place.
-                  </T>
-                </p>
-              </div>
-            ) : null}
-
-            <section className="space-y-1" aria-label={gt("Space credentials")}>
-              <div className="mb-1 flex items-baseline justify-between gap-2">
-                <h3 className="text-xs font-medium text-muted-foreground">
-                  <T>This space</T>
-                </h3>
-                <span className="text-2xs text-muted-foreground">
-                  <T>Only available in this space</T>
-                </span>
+                ) : null}
               </div>
               {spaceActive.length === 0 ? (
-                <div className="space-y-2.5 rounded-xl bg-silan-mist px-3.5 py-3">
-                  <p className="text-xs leading-4.5 text-muted-foreground">
-                    <T>
-                      No space-specific credentials yet. Keep deployment or dedicated keys here to
-                      avoid accidental cross-space use.
-                    </T>
-                  </p>
-                  {canCreate ? (
-                    <div>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={pendingMutation}
-                        onClick={() => setCreateDialog({ initialDraft: null })}
-                      >
-                        <T>Add for this space</T>
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
+                <p className="py-2.5 text-xs leading-5 text-muted-foreground">
+                  <T>No space-specific credentials bound yet.</T>
+                </p>
               ) : (
-                <div className="space-y-0.5">
+                <div className="divide-y divide-border/60">
                   {spaceActive.map((item) => (
                     <SilanSpaceCredentialRow
                       key={item.credential.id}
@@ -674,15 +644,15 @@ export function SilanSpaceCredentialsPanel({
 
             {globalActive.length > 0 ? (
               <section className="space-y-1" aria-label={gt("Available globally")}>
-                <div className="mb-1 flex items-baseline justify-between gap-2">
-                  <h3 className="text-xs font-medium text-muted-foreground">
+                <div className="flex items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
+                  <h3 className="text-xs font-medium text-foreground">
                     <T>Available globally</T>
                   </h3>
                   <span className="text-2xs text-muted-foreground">
                     <T>Shared across all spaces</T>
                   </span>
                 </div>
-                <div className="space-y-0.5">
+                <div className="divide-y divide-border/60">
                   {globalActive.map((item) => (
                     <SilanSpaceCredentialRow
                       key={item.credential.id}
@@ -741,8 +711,8 @@ export function SilanSpaceCredentialsPanel({
                   )}
                   inert={!inactiveExpanded || undefined}
                 >
-                  <div className="-mx-2.5 min-h-0 overflow-hidden px-2.5 pt-0.5 pb-1">
-                    <div className="space-y-0.5">
+                  <div className="min-h-0 overflow-hidden pt-0.5 pb-1">
+                    <div className="divide-y divide-border/60">
                       {inactive.map((item) => (
                         <SilanSpaceCredentialRow
                           key={item.credential.id}

@@ -2,6 +2,7 @@ import { createFileRoute, useLocation } from "@tanstack/react-router";
 
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { isLegacyDeskSearch } from "../silan/desk";
+import { isDeskPreviewSearch } from "../silan/desk/silanDeskClient";
 import { ConnectedSilanDeskApp } from "../silan/desk/silanDeskConnection";
 import { SilanHerPage } from "../silan/her/SilanHerPage";
 import { validateSilanHerSearch } from "../silan/her/silanHer.logic";
@@ -20,10 +21,10 @@ function HerRouteView() {
   ) {
     return <HostedEmptyState />;
   }
-  if (search.legacy === "1" || isLegacyDeskSearch(searchStr, search)) {
-    return <SilanHerPage search={search} />;
+  if (!isLegacyDeskSearch(searchStr, search) && isDeskPreviewSearch(searchStr, search)) {
+    return <ConnectedSilanDeskApp defaultPage="memory" />;
   }
-  return <ConnectedSilanDeskApp defaultPage="memory" />;
+  return <SilanHerPage search={search} />;
 }
 
 export const Route = createFileRoute("/_chat/her")({

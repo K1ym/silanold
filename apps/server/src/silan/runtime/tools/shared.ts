@@ -85,6 +85,8 @@ export function writeCallTarget(call: SilanModelToolCall) {
       return [args.name];
     case "createBotFromTemplate":
       return [args.templateId, args.name];
+    case "appendBotSkillNote":
+      return [args.botId, args.lesson];
     case "startWork":
       return [args.workId];
     case "cancelWork":

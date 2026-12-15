@@ -1,5 +1,7 @@
 import { type AuthSessionId, type ChatAttachment } from "@t3tools/contracts";
 import {
+  type SilanActorBot,
+  type SilanBotId,
   type SilanConversation,
   type SilanConversationId,
   type SilanConversationMessage,
@@ -154,9 +156,14 @@ export interface SilanQueueStoreHelpers {
   ) => Effect.Effect<SilanConversationMessage, SqlError.SqlError>;
   readonly pinMessageClientMetadata: (
     owner: SilanOwner,
-    input: Pick<UserMessage, "clientMetadata" | "noteReference">,
+    input: Pick<UserMessage, "clientMetadata" | "noteReference" | "botMentions">,
     pinNote: PinNote,
   ) => Effect.Effect<typeof SilanMessageClientMetadata.Type | undefined, SilanValidationError>;
+  readonly resolveRunActorBot: (
+    owner: SilanOwner,
+    conversation: SilanConversation,
+    botMentions?: ReadonlyArray<SilanBotId>,
+  ) => Effect.Effect<SilanActorBot | undefined, SilanRunRequestError | SqlError.SqlError>;
 }
 
 export function makeConversationQueueStore(
@@ -171,6 +178,7 @@ export function makeConversationQueueStore(
     sessionId: AuthSessionId,
     message: SilanConversationMessage,
     preparedRun: StoredPreparedRun | undefined,
+    actorBot?: SilanActorBot,
   ) {
     if (!preparedRun) return {};
     const epoch = yield* shared.readEpoch(owner);
@@ -190,6 +198,7 @@ export function makeConversationQueueStore(
       allPreparedMaterials(preparedRun),
       undefined,
       overrides,
+      actorBot,
     );
     yield* outbox.enqueue("foreground", id, id);
     return { runId: id };
@@ -232,7 +241,16 @@ export function makeConversationQueueStore(
       updatedAt,
       sequence,
     );
-    const { runId } = yield* enqueuePreparedRun(owner, sessionId, message, payload.preparedRun);
+    const actorBot = payload.preparedRun
+      ? yield* helpers.resolveRunActorBot(owner, conversation, message.clientMetadata?.botMentions)
+      : undefined;
+    const { runId } = yield* enqueuePreparedRun(
+      owner,
+      sessionId,
+      message,
+      payload.preparedRun,
+      actorBot,
+    );
     return { conversation, message, ...(runId === undefined ? {} : { runId }) };
   });
 
@@ -840,7 +858,12 @@ export function makeConversationQueueStore(
           };
         }),
       )
-      .pipe(Effect.catchTags({ SqlError: Effect.die }));
+      .pipe(
+        Effect.catchTags({
+          SilanRunRequestError: () => Effect.undefined,
+          SqlError: Effect.die,
+        }),
+      );
   });
 
   return {

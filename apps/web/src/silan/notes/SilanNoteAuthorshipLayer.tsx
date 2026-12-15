@@ -7,6 +7,7 @@ import { InlineButton } from "../../components/ui/button";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import type { SilanNoteBlockAuthorship } from "./silanNotes.logic";
+import "./silanNotes.css";
 
 const AUTHORSHIP_CARD_WIDTH = 280;
 const AUTHORSHIP_CARD_GAP = 6;

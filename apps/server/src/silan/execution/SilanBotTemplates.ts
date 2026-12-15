@@ -20,7 +20,7 @@ export const SILAN_BOT_TEMPLATES: ReadonlyArray<SilanBotTemplate> = [
     defaultRole: "reviewer",
     defaultTenancy: "permanent",
     runnerPreference: {
-      drivers: ["claudeAgent", "codex", "antigravity"],
+      drivers: ["claudeAgent", "codex", "antigravity", "silanModel"],
     },
     category: "contentAndDesign",
   },
@@ -204,7 +204,7 @@ export const SILAN_BOT_TEMPLATES: ReadonlyArray<SilanBotTemplate> = [
     defaultRole: "reviewer",
     defaultTenancy: "permanent",
     runnerPreference: {
-      drivers: ["claudeAgent", "codex", "antigravity"],
+      drivers: ["claudeAgent", "codex", "antigravity", "silanModel"],
     },
     category: "engineeringAndProduct",
   },

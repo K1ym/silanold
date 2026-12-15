@@ -12,8 +12,10 @@ import { T, useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, FileTextIcon } from "lucide-react";
 import { useState } from "react";
 
+import { PierreEntryIcon } from "../../../components/chat/PierreEntryIcon";
 import { InlineButton } from "../../../components/ui/button";
 import { useClientSettings } from "../../../hooks/useSettings";
+import { useRenderedAppearance } from "../../../hooks/useTheme";
 import { cn } from "../../../lib/utils";
 import { silanTopicPanelRef, useRightPanelStore } from "../../../rightPanelStore";
 import { serverEnvironment } from "../../../state/server";
@@ -293,6 +295,7 @@ export function WorkAskBlock({
   readonly onApproveWithSelection?: ((selection: ResolvedWorkModelSelection) => void) | undefined;
 }) {
   const gt = useGT();
+  const resolvedTheme = useRenderedAppearance();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const [inspectOpen, setInspectOpen] = useState(false);
@@ -503,7 +506,19 @@ export function WorkAskBlock({
               data-silan-card-inset=""
               className="mt-2.5 flex items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground"
             >
-              <FileTextIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+              {fileCount > 0 ? (
+                <PierreEntryIcon
+                  pathValue={filePaths[0]!}
+                  kind="file"
+                  theme={resolvedTheme}
+                  className="size-3.5 shrink-0"
+                />
+              ) : (
+                <FileTextIcon
+                  aria-hidden="true"
+                  className="size-3 shrink-0 text-muted-foreground"
+                />
+              )}
               <span
                 data-silan-mono={fileCount > 0 || Boolean(work.mcpOperation) ? "" : undefined}
                 className="min-w-0 truncate text-foreground"
@@ -558,10 +573,16 @@ export function WorkAskBlock({
                 ) : null}
                 <WorkCriteria work={work} />
                 {work.delegation?.result?.files.length ? (
-                  <ul className="space-y-0.5 font-mono text-xs text-foreground">
+                  <ul className="space-y-1 font-mono text-xs text-foreground">
                     {work.delegation.result.files.map(({ path }) => (
-                      <li key={path} className="wrap-anywhere">
-                        {path}
+                      <li key={path} className="flex items-center gap-1.5 wrap-anywhere">
+                        <PierreEntryIcon
+                          pathValue={path}
+                          kind="file"
+                          theme={resolvedTheme}
+                          className="size-3.5 shrink-0"
+                        />
+                        <span>{path}</span>
                       </li>
                     ))}
                   </ul>

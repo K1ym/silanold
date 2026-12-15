@@ -7,10 +7,12 @@ import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon, Code2Icon } from "lucide-react";
 
+import { PierreEntryIcon } from "../../components/chat/PierreEntryIcon";
 import { SilanWorkGitHandoffPanel } from "../../components/silan/SilanWorkGitHandoffPanel";
 import { SilanChurnSpark, SilanPinnedCodeLens } from "../../components/silan/viz";
 import { Input } from "../../components/ui/input";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
+import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { formatDayAwareTimestamp, parseTimestampDate } from "../../timestampFormat";
 import { SilanCredentialRequestCard } from "../chat/credentials/SilanCredentialRequestCard";
@@ -76,9 +78,11 @@ function formatVerifyDotState(
 
 function InboxSourceLinkButton({
   sourceLink,
+  theme,
   onOpenSourceLink,
 }: {
   readonly sourceLink: SilanInboxSourceLink;
+  readonly theme: "light" | "dark";
   readonly onOpenSourceLink: (sourceLink: SilanInboxSourceLink) => void;
 }) {
   const gt = useGT();
@@ -95,6 +99,9 @@ function InboxSourceLinkButton({
     );
   }
   if (sourceLink.kind === "note") {
+    const notePathHint = sourceLink.title.includes(".")
+      ? sourceLink.title
+      : `${sourceLink.title.trim() || "note"}.md`;
     return (
       <button
         type="button"
@@ -102,6 +109,7 @@ function InboxSourceLinkButton({
         className="focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset outline-none"
         onClick={() => onOpenSourceLink(sourceLink)}
       >
+        <PierreEntryIcon pathValue={notePathHint} kind="file" theme={theme} className="size-3.5" />
         <span>
           {sourceLink.style === "compareNote"
             ? gt("View comparison note")
@@ -217,6 +225,7 @@ export function SilanInboxCardItem({
   readonly onWorkUpdated: (updated: SilanWork) => void;
 }) {
   const gt = useGT();
+  const appearance = useRenderedAppearance();
   const cardShortcuts = resolveSilanInboxCardShortcutButtons(card);
   const gitHandoffWork =
     card.category === "accept" && card.work?.delegation?.result?.gitHandoff ? card.work : null;
@@ -386,8 +395,17 @@ export function SilanInboxCardItem({
             )}
 
             {card.fileChips.map((filePath) => (
-              <span key={filePath} data-silan-mono="" className="text-foreground/85">
-                · {filePath}
+              <span key={filePath} className="inline-flex items-center gap-1 text-foreground/85">
+                <span aria-hidden="true" className="text-muted-foreground">
+                  ·
+                </span>
+                <PierreEntryIcon
+                  pathValue={filePath}
+                  kind="file"
+                  theme={appearance}
+                  className="size-3.5"
+                />
+                <span data-silan-mono="">{filePath}</span>
               </span>
             ))}
 
@@ -399,6 +417,7 @@ export function SilanInboxCardItem({
               >
                 <InboxSourceLinkButton
                   sourceLink={card.sourceLink}
+                  theme={appearance}
                   onOpenSourceLink={onOpenSourceLink}
                 />
               </span>
@@ -608,7 +627,6 @@ export function SilanInboxCardItem({
                           ]
                         : []
                     }
-                    noteTone="ochre"
                     noteTitle={latestBlindFinding.claim}
                     noteBody={latestBlindFinding.evidence}
                   />
@@ -618,8 +636,17 @@ export function SilanInboxCardItem({
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     <span>{gt("Files")}:</span>
                     {previewChangedFiles.map((filePath) => (
-                      <span key={filePath} data-silan-mono="" className="text-foreground">
-                        {filePath}
+                      <span
+                        key={filePath}
+                        className="inline-flex items-center gap-1 text-foreground"
+                      >
+                        <PierreEntryIcon
+                          pathValue={filePath}
+                          kind="file"
+                          theme={appearance}
+                          className="size-3.5"
+                        />
+                        <span data-silan-mono="">{filePath}</span>
                       </span>
                     ))}
                   </div>

@@ -811,13 +811,43 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     run: NoteRun,
     botId: SilanBotId,
     spaceId: SilanSpaceId | null,
+    conversationKind?: "main" | "botDirect" | "group" | null,
   ) {
     if (!bots) return undefined;
     const owner = yield* control
       .fenceRunning(job, run)
       .pipe(Effect.catchTags({ SqlError: Effect.die }));
-    return yield* bots.loadRunActorBot(owner, botId, spaceId);
+    return yield* bots.loadRunActorBot(owner, botId, spaceId, conversationKind);
   });
+
+  const recordRunBotSkillLesson = Effect.fn("SilanService.recordRunBotSkillLesson")(
+    (
+      job: SilanJob,
+      run: NoteRun,
+      commandId: CommandId,
+      input: {
+        readonly botId: SilanBotId;
+        readonly lesson: string;
+      },
+    ) =>
+      bots.recordBotSkillLesson(
+        authorizeNoteRun(job, run),
+        {
+          commandId,
+          botId: input.botId,
+          lesson: input.lesson,
+        },
+        (event) =>
+          publishLiveEvent({
+            type: "notesChanged",
+            environmentId: event.environmentId,
+            ownerScope: event.ownerScope,
+            sequence: event.sequence,
+            changes: [event.change],
+          }),
+      ),
+    (effect) => gate.withPermit(Effect.uninterruptible(effect)),
+  );
 
   const foregroundWorkTools = makeForegroundWorkMethods(
     ctx,
@@ -883,5 +913,6 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     listRunBotTemplates,
     createRunBotFromTemplate,
     proposeRunBot,
+    recordRunBotSkillLesson,
   };
 }

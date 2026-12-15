@@ -2,6 +2,7 @@ import { createFileRoute, useLocation } from "@tanstack/react-router";
 
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { isLegacyDeskSearch } from "../silan/desk";
+import { isDeskPreviewSearch } from "../silan/desk/silanDeskClient";
 import { ConnectedSilanDeskApp } from "../silan/desk/silanDeskConnection";
 import { SilanInboxPage } from "../silan/inbox/SilanInboxPage";
 import { validateSilanInboxSearch } from "../silan/inbox/silanInbox.logic";
@@ -20,10 +21,10 @@ function InboxRouteView() {
   ) {
     return <HostedEmptyState />;
   }
-  if (search.legacy === "1" || isLegacyDeskSearch(searchStr, search)) {
-    return <SilanInboxPage search={search} />;
+  if (!isLegacyDeskSearch(searchStr, search) && isDeskPreviewSearch(searchStr, search)) {
+    return <ConnectedSilanDeskApp />;
   }
-  return <ConnectedSilanDeskApp />;
+  return <SilanInboxPage search={search} />;
 }
 
 export const Route = createFileRoute("/_chat/inbox")({

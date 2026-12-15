@@ -5,7 +5,7 @@
   --silan-comp-bg: var(--silan-paper, #ffffff);
   --silan-comp-bd: var(--silan-paper-border, rgba(27, 27, 27, 0.075));
   --silan-comp-lift: 0 4px 16px rgba(27, 27, 27, 0.045);
-  --silan-comp-focus-lift: 0 4px 18px rgba(47, 95, 168, 0.1);
+  --silan-comp-focus-lift: 0 4px 18px rgba(24, 24, 27, 0.075);
   --silan-pop-bg: var(--silan-paper, #ffffff);
   --silan-pop-sh: var(
     --silan-overlay-shadow,
@@ -324,14 +324,14 @@
 
 [data-silan-pill-send][data-ready="true"],
 [data-silan-pill-send][data-state="ready"] {
-  background: var(--silan-cobalt-brand);
-  color: #ffffff;
+  background: var(--silan-action, #18181b);
+  color: var(--silan-action-foreground, #ffffff);
   cursor: pointer;
 }
 
 [data-silan-pill-send][data-ready="true"]:hover:not(:disabled),
 [data-silan-pill-send][data-state="ready"]:hover:not(:disabled) {
-  opacity: 0.92;
+  background: var(--silan-action-hover, #27272a);
 }
 
 [data-silan-pill-send][data-ready="true"]:active:not(:disabled),

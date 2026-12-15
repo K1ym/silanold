@@ -70,7 +70,8 @@ export type SilanBotPublishEvent = Extract<
       | "botsChanged"
       | "botActivityChanged"
       | "conversationUpdated"
-      | "credentialRequestUpdated";
+      | "credentialRequestUpdated"
+      | "notesChanged";
   }
 >;
 export type PublishBotEvent = (event: SilanBotPublishEvent) => Effect.Effect<void>;

@@ -145,6 +145,7 @@ export type SilanPaletteRow =
       readonly body: string;
       readonly spaceId: SilanSpaceId | null;
       readonly spaceTitle: string | null;
+      readonly snippet?: string | undefined;
     }
   | {
       readonly kind: "create-bot";
@@ -251,6 +252,7 @@ export function buildSilanPaletteSearchGroups(input: {
   readonly conversations: ReadonlyArray<SilanConversation>;
   readonly notes: ReadonlyArray<SilanNotePage>;
   readonly ftsNotes?: ReadonlyArray<SilanFindNotePagesResult["pages"][number]> | undefined;
+  readonly searchedMemories?: ReadonlyArray<SilanMemoryEntry> | undefined;
   readonly memories?: ReadonlyArray<SilanMemoryEntry> | undefined;
   readonly bots: ReadonlyArray<SilanBotRosterEntry>;
   readonly botGroups?: ReadonlyArray<SilanBotGroup> | undefined;
@@ -538,8 +540,9 @@ export function buildSilanPaletteSearchGroups(input: {
   ) {
     const memoryCap = input.scope === "memories" ? 20 : 5;
     const memoryRows: SilanPaletteRow[] = [];
-    for (const entry of input.memories ?? []) {
-      if (entry.status !== "active" && entry.status !== "candidate") continue;
+    const addedMemoryIds = new Set<SilanMemoryId>();
+
+    const resolveEntrySpace = (entry: SilanMemoryEntry) => {
       const spaceId =
         entry.scope.kind === "space" || entry.scope.kind === "botInSpace"
           ? entry.scope.spaceId
@@ -547,6 +550,24 @@ export function buildSilanPaletteSearchGroups(input: {
             ? (entry.scope.spaceId ?? null)
             : null;
       const spaceTitle = spaceId ? (spaceTitleById.get(spaceId) ?? null) : null;
+      return { spaceId, spaceTitle };
+    };
+
+    const pushMemoryRow = (
+      entry: SilanMemoryEntry,
+      spaceId: SilanSpaceId | null,
+      spaceTitle: string | null,
+    ) => {
+      addedMemoryIds.add(entry.id);
+      const primaryText = entry.summary || entry.body;
+      const snippet =
+        q.length > 0 && !matchesQueryTerms(q, primaryText)
+          ? entry.body && entry.body !== primaryText && matchesQueryTerms(q, entry.body)
+            ? entry.body
+            : entry.evidenceQuote && matchesQueryTerms(q, entry.evidenceQuote)
+              ? entry.evidenceQuote
+              : undefined
+          : undefined;
       memoryRows.push({
         kind: "memory",
         key: `memory:${entry.id}`,
@@ -555,9 +576,51 @@ export function buildSilanPaletteSearchGroups(input: {
         body: entry.body,
         spaceId,
         spaceTitle,
+        ...(snippet !== undefined ? { snippet } : {}),
       });
-      if (memoryRows.length >= memoryCap) break;
+    };
+
+    if (q.length > 0 && input.searchedMemories && input.searchedMemories.length > 0) {
+      for (const entry of input.searchedMemories) {
+        if (entry.status !== "active" && entry.status !== "candidate") continue;
+        if (addedMemoryIds.has(entry.id)) continue;
+        const { spaceId, spaceTitle } = resolveEntrySpace(entry);
+        pushMemoryRow(entry, spaceId, spaceTitle);
+        if (memoryRows.length >= memoryCap) break;
+      }
     }
+
+    if (memoryRows.length < memoryCap) {
+      const localCandidates = (input.memories ?? [])
+        .filter(
+          (entry) =>
+            (entry.status === "active" || entry.status === "candidate") &&
+            !addedMemoryIds.has(entry.id),
+        )
+        .map((entry) => {
+          const { spaceId, spaceTitle } = resolveEntrySpace(entry);
+          const directMatch = matchesQueryTerms(
+            q,
+            entry.summary,
+            entry.body,
+            entry.evidenceQuote,
+            entry.ruleKey,
+            entry.ruleValue,
+          );
+          const anyMatch = directMatch || matchesQueryTerms(q, spaceTitle);
+          return { entry, spaceId, spaceTitle, directMatch, anyMatch };
+        })
+        .filter((item) => item.anyMatch)
+        .toSorted((a, b) => Number(b.directMatch) - Number(a.directMatch));
+
+      for (const { entry, spaceId, spaceTitle } of localCandidates.slice(
+        0,
+        memoryCap - memoryRows.length,
+      )) {
+        pushMemoryRow(entry, spaceId, spaceTitle);
+      }
+    }
+
     if (memoryRows.length > 0) {
       groups.push({ id: "memories", rows: memoryRows });
     }

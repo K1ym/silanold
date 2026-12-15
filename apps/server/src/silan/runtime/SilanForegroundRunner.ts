@@ -337,6 +337,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         contextBasis,
         conversation,
         actorBotProfile,
+        actorSkillNoteSections,
         botMemoryActor,
         disclosure,
         upcomingItems,
@@ -347,7 +348,11 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         hasPersistedFoundMaterials,
       } = yield* loadRoundSnapshot(job, initial, epoch, basis, hasFoundMaterials);
       const actorRole = actorBotProfile
-        ? { kind: "bot" as const, canWriteNotes: actorBotProfile.canWriteNotes }
+        ? {
+            kind: "bot" as const,
+            canWriteNotes: actorBotProfile.canWriteNotes,
+            canProposeSelfWork: actorBotProfile.bot.defaultRunner.kind === "codingCli",
+          }
         : undefined;
       if (hasPersistedFoundMaterials) hasFoundMaterials = true;
       const rebuilt = basis !== contextBasis;
@@ -425,6 +430,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
                 hasVisibleCredentials: availableCredentials.length > 0,
                 hasWorkCapability,
                 hasWebSearchCredential: webSearchCredential !== undefined,
+                hasActiveBots: availableBots.length > 0 || actorBotProfile?.bot.skillNoteId != null,
                 ...(actorRole ? { actorRole } : {}),
               }),
               ...(canProposeWrite ? [proposeMcpWriteTool] : []),
@@ -458,7 +464,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
             content:
               prompts.system.content +
               (actorBotProfile
-                ? buildActorBotSystemAppendix(actorBotProfile)
+                ? buildActorBotSystemAppendix(actorBotProfile, actorSkillNoteSections)
                 : buildMentionedCliBotsAppendix(contextBasis.botMentions, availableBots)) +
               (finalizing ? FINAL_REPLY_INSTRUCTION : ""),
           },

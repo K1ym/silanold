@@ -676,6 +676,7 @@ export function SilanConversation({
               allBots={botRoster?.bots ?? []}
               runnerOverrides={botRoster?.runnerOverrides}
               activeGroup={activeGroup}
+              workspaceRoot={selectedProject?.workspaceRoot}
             />
           )}
           {panel === null && !rightPanelState.isOpen ? workspace : null}

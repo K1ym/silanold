@@ -168,14 +168,13 @@ export function SilanSpaceCredentialRow({
   const digest = formatCredentialDigest(credential);
   const usageLine = formatUsageLine(gt, item, actorLookup, nowMs);
 
-  const metaItems: Array<{ readonly key: string; readonly text: string; readonly mono?: boolean }> =
-    [
-      { key: "digest", text: digest, mono: true },
-      ...(!isInactive ? [{ key: "policy", text: policyLabel }] : []),
-      ...(credential.storageKind === "external_ref"
-        ? [{ key: "storage", text: gt("External vault") }]
-        : []),
-    ];
+  const summaryParts: Array<{ readonly key: string; readonly text: string }> = [
+    ...(!isInactive ? [{ key: "policy", text: policyLabel }] : []),
+    ...(credential.storageKind === "external_ref"
+      ? [{ key: "storage", text: gt("External vault") }]
+      : []),
+    { key: "usage", text: usageLine },
+  ];
 
   return (
     <div
@@ -183,37 +182,38 @@ export function SilanSpaceCredentialRow({
       data-scope={item.scope}
       data-lifecycle={lifecycle}
       className={cn(
-        "group/cred -mx-2.5 flex items-start justify-between gap-2.5 rounded-lg px-2.5 py-2.5 transition-colors duration-(--silan-dur-press,120ms) ease-(--silan-ease-out) hover:bg-silan-row motion-reduce:transition-none",
+        "group/cred flex items-start justify-between gap-2.5 py-2.5 transition-colors duration-(--silan-dur-press,120ms) ease-(--silan-ease-out) motion-reduce:transition-none",
         isInactive && "opacity-75 hover:opacity-95",
       )}
     >
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span
             className={cn(
-              "text-sm leading-4.75 font-medium text-foreground",
+              "text-sm leading-5 font-medium text-foreground",
               isRevoked && "text-muted-foreground line-through",
             )}
           >
             {credential.name}
           </span>
-          {credential.envVarName ? (
-            <span data-silan-mono="" className="text-2xs font-normal text-muted-foreground">
-              {credential.envVarName}
-            </span>
-          ) : null}
+          <span
+            data-silan-mono=""
+            className="text-xs leading-4.5 font-normal text-muted-foreground tabular-nums"
+          >
+            {digest}
+          </span>
           {isRevoked ? (
-            <span className="text-2xs text-destructive-foreground">
+            <span className="text-2xs font-normal text-destructive-foreground">
               <T>Revoked</T>
             </span>
           ) : isExpired ? (
-            <span className="text-2xs text-silan-ochre-foreground">
+            <span className="text-2xs font-normal text-silan-ochre-foreground">
               <T>Expired</T>
             </span>
           ) : countdownLabel ? (
             <span
               data-temporary-countdown=""
-              className="inline-flex items-center gap-1 text-2xs text-silan-ochre-foreground tabular-nums"
+              className="inline-flex items-center gap-1 text-2xs font-normal text-silan-ochre-foreground tabular-nums"
             >
               <ClockIcon className="size-3 shrink-0" strokeWidth={1.6} aria-hidden="true" />
               {countdownLabel}
@@ -221,26 +221,29 @@ export function SilanSpaceCredentialRow({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-y-0.5 text-xs leading-4.5 text-muted-foreground">
-          {metaItems.map((part, index) => (
-            <span key={part.key} className="inline-flex items-center whitespace-nowrap">
-              {index > 0 ? (
-                <span className="mx-1.5 opacity-65" aria-hidden="true">
-                  ·
-                </span>
-              ) : null}
-              {part.mono ? (
-                <span data-silan-mono="" className="text-2xs text-foreground/85">
-                  {part.text}
-                </span>
-              ) : (
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-4.5 font-normal text-muted-foreground tabular-nums">
+          <span>
+            {summaryParts.map((part, index) => (
+              <span key={part.key}>
+                {index > 0 ? (
+                  <span className="mx-1.5 opacity-60" aria-hidden="true">
+                    ·
+                  </span>
+                ) : null}
                 <span>{part.text}</span>
-              )}
+              </span>
+            ))}
+          </span>
+          {credential.envVarName ? (
+            <span
+              data-silan-mono=""
+              data-silan-credential-env=""
+              className="text-2xs leading-4 font-normal text-muted-foreground/70"
+            >
+              {credential.envVarName}
             </span>
-          ))}
+          ) : null}
         </div>
-
-        <div className="text-2xs leading-4.25 text-muted-foreground tabular-nums">{usageLine}</div>
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity duration-(--silan-dur-press,120ms) sm:opacity-0 sm:group-hover/cred:opacity-100 sm:group-focus-within/cred:opacity-100 motion-reduce:transition-none">

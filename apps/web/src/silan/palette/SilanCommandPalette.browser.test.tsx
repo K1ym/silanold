@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts/silan/bots";
 import {
   SilanConversationId,
+  SilanMemoryId,
   SilanPrincipalId,
   SilanRevision,
   SilanScopeId,
@@ -19,6 +20,7 @@ import {
   SilanWorkObjectId,
   type SilanConversation,
 } from "@t3tools/contracts/silan/domain";
+import type { SilanMemoryEntry } from "@t3tools/contracts/silan/memory";
 import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
 import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -39,10 +41,12 @@ const {
   SPACE_ESP,
   CONV_ID,
   NOTE_ID,
+  MEMORY_ID,
   BOT_ID,
   GROUP_ID,
   INITIAL_CONVERSATION,
   commandCalls,
+  notesListCalls,
   mockState,
 } = vi.hoisted(() => {
   const envId = "env-local" as EnvironmentId;
@@ -70,15 +74,18 @@ const {
     SPACE_ESP: "b".repeat(32) as SilanSpaceId,
     CONV_ID: convId,
     NOTE_ID: "d".repeat(32) as SilanWorkObjectId,
+    MEMORY_ID: "m".repeat(32) as SilanMemoryId,
     BOT_ID: "e".repeat(32) as SilanBotId,
     GROUP_ID: "f".repeat(32) as SilanBotGroupId,
     INITIAL_CONVERSATION: initialConversation,
     commandCalls: [] as Array<{ readonly label: string; readonly payload: unknown }>,
+    notesListCalls: [] as Array<unknown>,
     mockState: {
       explicitEnvironmentId: undefined as EnvironmentId | undefined,
       spaces: [] as ReadonlyArray<SilanSpaceEntry>,
       conversations: [initialConversation] as ReadonlyArray<SilanConversation>,
       notes: [] as ReadonlyArray<SilanNotePage>,
+      memories: [] as ReadonlyArray<SilanMemoryEntry>,
       bots: [] as ReadonlyArray<SilanBotRosterEntry>,
       groups: [] as ReadonlyArray<SilanBotGroup>,
     },
@@ -147,7 +154,10 @@ vi.mock("../../state/silan", async () => {
       stateAtom: () => stateAtom,
       listAtom: () => ({ tag: "list" }),
       notes: {
-        list: () => ({ tag: "notes" }),
+        list: (arg: unknown) => {
+          notesListCalls.push(arg);
+          return { tag: "notes" };
+        },
       },
     } as never,
     silanDrafts: {} as never,
@@ -214,7 +224,11 @@ vi.mock("../her/silanHerQueries", async () => {
       label: "searchMemoryEntries",
       permissionAtom: () => trueAtom,
     },
-    silanMemoryEntriesQueryAtom: () => ({ tag: "memory-entries" }),
+    silanMemoryEntriesQueryAtom: (arg: {
+      readonly input: { readonly params: { readonly statuses?: ReadonlyArray<string> } };
+    }) => ({
+      tag: arg.input.params.statuses?.[0] === "candidate" ? "memory-candidates" : "memory-entries",
+    }),
     silanOwnerWorkQueryAtom: () => ({ tag: "works" }),
   };
 });
@@ -247,6 +261,17 @@ vi.mock("../../state/query", async (original) => {
         };
       }
       if (atom.tag === "memory-entries") {
+        return {
+          data: { entries: mockState.memories, nextCursor: null },
+          dataUpdatedAt: 1,
+          error: null,
+          failure: null,
+          isPending: false,
+          isSuccess: true,
+          refresh,
+        };
+      }
+      if (atom.tag === "memory-candidates") {
         return {
           data: { entries: [], nextCursor: null },
           dataUpdatedAt: 1,
@@ -302,6 +327,7 @@ vi.mock("../../state/use-atom-command", () => ({
 
 function setup() {
   commandCalls.length = 0;
+  notesListCalls.length = 0;
   mockState.explicitEnvironmentId = undefined;
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   useRightPanelStore.setState(useRightPanelStore.getInitialState(), true);
@@ -365,6 +391,39 @@ function setup() {
       updatedBy: { principalId: PRINCIPAL_ID, actor: "client" },
       participants: [],
     },
+  ];
+  mockState.memories = [
+    {
+      id: MEMORY_ID,
+      lineageId: MEMORY_ID,
+      environmentId: ENV_ID,
+      ownerScope: OWNER_SCOPE,
+      revision: SilanRevision.make(1),
+      scope: { kind: "space", spaceId: SPACE_RELEASE },
+      conversationId: null,
+      kind: "fact",
+      origin: "userStated",
+      author: { kind: "user", principalId: PRINCIPAL_ID },
+      status: "active",
+      sensitivity: "standard",
+      confirmed: true,
+      pinned: true,
+      summary: "Shadow tables required on billing_ledger",
+      body: "Always use shadow tables on billing_ledger migrations.",
+      source: null,
+      evidenceQuote: null,
+      reference: null,
+      validFrom: "2026-11-20T00:00:00.000Z",
+      validUntil: null,
+      expiresAt: null,
+      supersededBy: null,
+      conflictWithId: null,
+      consolidationBatchId: null,
+      hitCount: 1,
+      lastUsedAt: null,
+      createdAt: "2026-11-20T00:00:00.000Z",
+      updatedAt: "2026-11-20T00:00:00.000Z",
+    } as never,
   ];
   mockState.bots = [
     {
@@ -552,6 +611,24 @@ describe("SilanCommandPalette", () => {
     await vi.waitFor(() => {
       expect(screen.router?.state.location.pathname).toBe("/");
       expect(screen.router?.state.location.search).toEqual({ environmentId: remoteId });
+    });
+
+    // Verify silan.notes.list uses limit: 200 and searching a remembered fact jumps to /her?focus=memory:<id>
+    expect(notesListCalls).toContainEqual(
+      expect.objectContaining({
+        input: { lifecycle: "active", limit: 200 },
+      }),
+    );
+    await openPalette({ query: "billing_ledger" });
+    await userEvent.click(
+      page.getByRole("option", { name: /Shadow tables required on billing_ledger/ }),
+    );
+    await vi.waitFor(() => {
+      expect(screen.router?.state.location.pathname).toBe("/her");
+      expect(screen.router?.state.location.search).toEqual({
+        environmentId: remoteId,
+        focus: `memory:${MEMORY_ID}`,
+      });
     });
   });
 });

@@ -5,11 +5,17 @@ import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
+import { ProviderInstanceIcon } from "../../../components/chat/ProviderInstanceIcon";
+import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import { SilanSwimlaneTrack } from "../../../components/silan/viz";
 import { InlineButton } from "../../../components/ui/button";
 import { cn, randomUUID } from "../../../lib/utils";
 import { silan } from "../../../state/silan";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import {
+  formatWorkRunnerName,
+  resolveWorkProviderDriverKind,
+} from "../thinking/WorkApproval.logic";
 import { SilanMicroDiffBar } from "./SilanMicroDiffBar";
 import {
   buildWorkHealthMatrixRows,
@@ -292,6 +298,14 @@ function HealthMatrixTableRow({
     row.lineage.baseSha && row.lineage.headSha
       ? `${row.lineage.baseSha} → ${row.lineage.headSha}`
       : (row.lineage.headSha ?? "·");
+  const rowInstanceId = row.work.delegation?.instanceId ?? row.work.approval?.selectedInstanceId;
+  const rowDriverKind = rowInstanceId ? resolveWorkProviderDriverKind(rowInstanceId) : null;
+  const rowRunnerName = rowInstanceId ? formatWorkRunnerName(rowInstanceId) : null;
+  const rowModelId =
+    row.work.delegation?.actualModel ??
+    row.work.delegation?.model ??
+    row.work.approval?.selectedModel ??
+    null;
 
   return (
     <tr
@@ -310,8 +324,19 @@ function HealthMatrixTableRow({
       )}
     >
       <td className="max-w-56 border-b border-border/45 py-2 pr-2.5">
-        <div className="truncate font-medium whitespace-nowrap text-foreground">
-          {row.work.title}
+        <div className="flex items-center gap-1.5 font-medium whitespace-nowrap text-foreground">
+          {rowDriverKind && rowRunnerName ? (
+            <ProviderInstanceIcon
+              driverKind={rowDriverKind}
+              displayName={rowRunnerName}
+              badgeContent="none"
+              size="compact"
+              iconClassName="size-3"
+            />
+          ) : rowModelId ? (
+            <ModelVendorIcon modelId={rowModelId} className="size-3" />
+          ) : null}
+          <span className="truncate">{row.work.title}</span>
         </div>
         <div className="mt-0.5 max-w-44">
           <SilanSwimlaneTrack

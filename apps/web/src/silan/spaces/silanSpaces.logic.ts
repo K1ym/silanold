@@ -878,6 +878,18 @@ export function isNoteEditedBySilan(page: Pick<SilanNotePage, "updatedBy">): boo
   return page.updatedBy.actor === "silan";
 }
 
+export function resolveSpaceNoteIconPath(
+  title: string,
+  kind: "document" | "database" | undefined,
+  hasSpecificIcon: (fileName: string) => boolean,
+): string {
+  const clean = title.trim();
+  if (clean.length > 0 && hasSpecificIcon(clean)) {
+    return clean;
+  }
+  return kind === "database" ? `${clean || "table"}.csv` : `${clean || "note"}.md`;
+}
+
 export function resolveSilanSeedSpaceInitialTitle(
   conversations: ReadonlyArray<Pick<SilanConversation, "id" | "title">>,
   seedConversationId: SilanConversationId | null,

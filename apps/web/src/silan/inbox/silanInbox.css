@@ -1,12 +1,9 @@
-/* OpenAI × Linear single-axis frameless Inbox Triage (/inbox).
-   Focus transitions are 0ms instant (DESIGN.md §5.2); inline preview uses
-   pure CSS grid-template-rows: 0fr <-> 1fr; containers cap at <= 2 layers. */
+/* V11 single-axis frameless Inbox Triage (/inbox):
+   640-660px centered column, 400/500 dual font-weight ceiling, 1px hairline groups/rows,
+   0ms instant focus transitions on J/K navigation, and single-layer inline preview drawer. */
 :root {
-  --silan-inb-mist: var(--silan-mist-surface);
-  --silan-inb-cobalt-tint: var(--color-silan-accent-surface);
-  --silan-inb-ochre-tint: var(--color-silan-ochre-surface);
+  --silan-inb-mist: var(--silan-mist-surface, var(--muted));
   --silan-inb-ok-tint: var(--silan-moss-50);
-  --silan-inb-flower-fill: var(--color-silan-accent-surface);
 
   @variant dark {
     --silan-inb-ok-tint: color-mix(in srgb, var(--color-silan-ok) 16%, var(--silan-paper));
@@ -15,7 +12,7 @@
 
 [data-silan-inb-lane] {
   width: 100%;
-  max-width: var(--silan-stage-max-w);
+  max-width: 41.25rem;
   margin-inline: auto;
   display: flex;
   flex-direction: column;
@@ -23,11 +20,10 @@
 }
 
 [data-silan-inb-h1] {
-  font-family: var(--font-silan-display);
-  font-size: 1.5rem;
+  font-size: 1.1875rem;
   font-weight: 500;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
+  letter-spacing: -0.02em;
+  line-height: 1.75rem;
   text-wrap: balance;
   color: var(--foreground);
 }
@@ -35,11 +31,10 @@
 [data-silan-inb-spf-track] {
   display: inline-flex;
   align-items: center;
-  gap: 0.125rem;
-  min-height: 2rem;
-  padding: 0.1875rem;
-  border-radius: var(--radius-lg);
-  background: var(--silan-inb-mist);
+  gap: 0.25rem;
+  min-height: 1.75rem;
+  padding: 0;
+  background: transparent;
   overflow-x: auto;
   max-width: 100%;
   scrollbar-width: none;
@@ -50,9 +45,9 @@
 }
 
 [data-silan-inb-spf-chip] {
-  height: 1.5625rem;
-  padding-inline: 0.6875rem;
-  border-radius: var(--radius-md);
+  height: 1.625rem;
+  padding-inline: 0.5625rem;
+  border-radius: 0.375rem;
   border: 0;
   background: transparent;
   font-size: 0.75rem;
@@ -70,6 +65,7 @@
 }
 
 [data-silan-inb-spf-chip]:hover {
+  background: var(--color-silan-row);
   color: var(--foreground);
 }
 
@@ -78,17 +74,36 @@
 }
 
 [data-silan-inb-spf-chip][data-active] {
-  background: var(--silan-paper);
+  background: var(--color-silan-row-on);
   color: var(--foreground);
   font-weight: 500;
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--foreground) 7%, transparent),
-    0 0 0 0.5px color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
-/* Frameless single-axis triage item */
+[data-silan-inb-group] {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-silan-inb-group] + [data-silan-inb-group] {
+  margin-top: 1.25rem;
+}
+
+[data-silan-inb-group-hd] {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-bottom: 0.375rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Frameless single-axis triage item (1px horizontal hairline, zero outer card box) */
 [data-silan-inb-card] {
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
+  border-bottom: 1px solid var(--border);
   background: transparent;
   display: flex;
   flex-direction: column;
@@ -100,13 +115,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.875rem;
-  padding: 0.875rem 0.75rem;
-  margin-inline: -0.75rem;
-  border-radius: var(--radius-lg);
+  gap: 0.75rem;
+  min-height: 2.625rem;
+  padding: 0.625rem 0.5rem;
+  margin-inline: -0.5rem;
+  border-radius: 0.5rem;
   cursor: pointer;
   /* 0ms instant focus shift on J/K navigation */
   transition: none;
+}
+
+[data-silan-inb-row]:hover {
+  background: var(--color-silan-row);
 }
 
 [data-silan-inb-row]::before {
@@ -115,13 +135,13 @@
   inset-inline-start: 0;
   top: 0.5rem;
   bottom: 0.5rem;
-  width: 2px;
+  width: 1.5px;
   border-radius: 2px;
   background: transparent;
 }
 
 [data-silan-inb-card][data-selected] > [data-silan-inb-row] {
-  background: var(--silan-inb-mist);
+  background: var(--color-silan-row-on);
 }
 
 [data-silan-inb-card][data-selected] > [data-silan-inb-row]::before {
@@ -132,22 +152,23 @@
   [data-silan-inb-row] {
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.625rem;
+    gap: 0.5rem;
   }
 }
 
 [data-silan-inb-card-title] {
-  font-size: 0.84375rem;
+  font-size: 0.875rem;
   font-weight: 500;
-  line-height: 1.38;
+  line-height: 1.375rem;
   color: var(--foreground);
 }
 
 [data-silan-inb-meta] {
-  margin-top: 0.1875rem;
+  margin-top: 0.125rem;
   font-size: 0.75rem;
-  line-height: 1.45;
+  line-height: 1.25rem;
   color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -171,7 +192,7 @@
   align-items: center;
   gap: 5px;
   padding: 4px 6px;
-  border-radius: var(--radius-sm);
+  border-radius: 0.375rem;
 }
 
 [data-silan-inb-vdot] {
@@ -198,7 +219,7 @@
 [data-silan-inb-preview-drawer] {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--silan-dur-drawer, 160ms)
+  transition: grid-template-rows var(--silan-dur-drawer, 150ms)
     var(--silan-ease-drawer, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
@@ -212,9 +233,9 @@
 }
 
 [data-silan-inb-preview-mist] {
-  margin: 0.125rem 0 0.875rem;
-  padding: 0.875rem 1rem;
-  border-radius: var(--radius-xl);
+  margin: 0.125rem 0 0.75rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.75rem;
   background: var(--silan-inb-mist);
   display: flex;
   flex-direction: column;
@@ -224,7 +245,7 @@
 [data-silan-inb-btn] {
   height: 1.75rem;
   padding-inline: 0.75rem;
-  border-radius: var(--control-radius);
+  border-radius: 0.5rem;
   border: 0;
   font-size: 0.75rem;
   font-weight: 500;
@@ -262,7 +283,7 @@
   border: 0;
   background: transparent;
   padding: 0.125rem 0.25rem;
-  border-radius: var(--radius-sm);
+  border-radius: 0.375rem;
   font-size: 0.75rem;
   font-weight: 500;
   color: var(--primary);
@@ -287,24 +308,15 @@
 }
 
 [data-silan-inb-calm] {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-  background: var(--silan-paper);
-  box-shadow: inset 0 0 0 1px var(--border);
-  padding: 2.5rem 2.25rem;
-  min-height: 18rem;
+  padding: 3.5rem 0;
+  min-height: 15rem;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
 }
 
-[data-silan-inb-calm-flower] {
-  color: var(--silan-inb-flower-fill);
-}
-
-/* Floating OpenAI Deep Ink 5s Undo Capsule */
+/* Floating Deep Ink 5s Undo Bar (12px radius per V11) */
 [data-silan-inbox-undo-capsule] {
   position: fixed;
   left: 50%;
@@ -315,12 +327,13 @@
   color: var(--background);
   height: 2.25rem;
   padding-inline: 0.875rem;
-  border-radius: 9999px;
+  border-radius: 0.75rem;
   box-shadow: 0 8px 24px color-mix(in srgb, black 22%, transparent);
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
   font-size: 0.78125rem;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   animation: silan-inbox-capsule-in var(--silan-dur-enter, 150ms)
     var(--silan-ease-out, cubic-bezier(0.23, 1, 0.32, 1));

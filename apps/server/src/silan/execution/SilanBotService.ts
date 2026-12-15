@@ -22,7 +22,7 @@ import { SilanNotes } from "../workspace/SilanNotes.ts";
 import { SilanWorkerScheduler } from "./SilanWorkerScheduler.ts";
 import { makeBotGovernance } from "./bots/botGovernance.ts";
 import { makeBotGroups } from "./bots/botGroups.ts";
-import { makeBotPrompts } from "./bots/botPrompts.ts";
+import { makeBotPrompts, type SilanRecordBotSkillLessonResult } from "./bots/botPrompts.ts";
 import { makeBotRegistry } from "./bots/botRegistry.ts";
 import { makeBotShared } from "./bots/botRunners.ts";
 import { isLiveThreadStatus, type SilanBotDeps } from "./bots/botShared.ts";
@@ -30,6 +30,7 @@ import { makeBotTemplates } from "./bots/botTemplates.ts";
 import { makeBotThreadSupervisor } from "./bots/botThreadSupervisor.ts";
 import * as SilanExecutionPort from "./port/SilanExecutionPort.ts";
 
+export type { SilanRecordBotSkillLessonResult };
 export type { SilanRunActorBotProfile } from "./bots/botRunners.ts";
 export type {
   PublishBotEvent,
@@ -106,6 +107,7 @@ const make = Effect.gen(function* () {
     stopBot: groups.stopBot,
     decideBotRequest: governance.public.decideBotRequest,
     appendBotSkillNote: prompts.public.appendBotSkillNote,
+    recordBotSkillLesson: prompts.public.recordBotSkillLesson,
     recover: supervisor.public.recover,
     listActiveForContext: prompts.public.listActiveForContext,
     readNowSurface: prompts.public.readNowSurface,

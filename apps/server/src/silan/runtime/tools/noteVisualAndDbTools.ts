@@ -316,6 +316,9 @@ export function resolveToolStartTarget(
   if (call.toolName === "createBotFromTemplate") {
     return summarizeSilanToolTarget(call.arguments.name ?? call.arguments.templateId);
   }
+  if (call.toolName === "appendBotSkillNote") {
+    return summarizeSilanToolTarget(call.arguments.lesson);
+  }
   if (call.toolName === "readWorkFile") return summarizeSilanToolTarget(call.arguments.path);
   if (call.toolName === "recallToolResult") return summarizeSilanToolTarget(call.arguments.id);
   if (call.toolName === "delegateSubtask") return summarizeSilanToolTarget(call.arguments.task);

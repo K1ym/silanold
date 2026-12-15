@@ -10,7 +10,7 @@ import { useState } from "react";
 import { showSilanUndoToast } from "../../components/silan/silanUndoToast";
 import { InlineButton } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
-import { randomUUID } from "../../lib/utils";
+import { cn, randomUUID } from "../../lib/utils";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   computeSnoozePresets,
@@ -24,19 +24,21 @@ import {
   formatTemporalWhenLabel,
 } from "../her/inProgress/silanInProgressFormat";
 import { mutateMemoryTemporalRpcCommand } from "../her/inProgress/silanTemporalQueries";
-import { NowCornerFlower, NowPaginationDots } from "./SilanNowParts";
+import { NowPaginationDots } from "./SilanNowParts";
 
 const noPermissionAtom = Atom.make(false);
 
 export function SilanNowReminderCard({
   environmentId,
   explicitEnvironmentId,
+  surface,
   items,
   now,
   onAfterNavigate,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly explicitEnvironmentId: EnvironmentId | undefined;
+  readonly surface: "sidebar" | "popover";
   readonly items: ReadonlyArray<SilanNowReminderItem>;
   readonly now: Date;
   readonly onAfterNavigate: () => void;
@@ -199,11 +201,11 @@ export function SilanNowReminderCard({
     <section
       aria-label={gt("Now", { $context: "silan now region" })}
       data-silan-now="reminder"
-      className="relative isolate"
+      className={cn("relative", surface === "sidebar" ? "mb-2" : "p-2.5")}
     >
       <div
-        data-silan-now-card="reminder"
-        className="relative z-10 flex flex-col gap-1 overflow-hidden"
+        data-silan-now-card="strip"
+        className="flex flex-col gap-1 rounded-lg border border-silan-ochre/35 bg-silan-ochre-surface/35 px-2.5 py-2"
       >
         <div className="flex items-center gap-1.5 text-2xs leading-3.75 text-muted-foreground">
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-silan-ochre" />
@@ -219,28 +221,27 @@ export function SilanNowReminderCard({
 
         <button
           type="button"
-          data-silan-now-hl=""
           onClick={openInProgress}
-          className="relative z-10 min-w-0 cursor-pointer rounded-sm text-start text-foreground wrap-anywhere outline-none hover:text-primary focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+          className="min-w-0 cursor-pointer rounded-sm text-start text-xs leading-4.5 font-medium text-foreground wrap-anywhere outline-none hover:text-primary focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
         >
           {headline}
         </button>
 
         {subtitleParts.length > 0 ? (
-          <div className="relative z-10 text-xs leading-4.25 text-muted-foreground wrap-anywhere tabular-nums">
+          <div className="text-2xs leading-3.75 text-muted-foreground wrap-anywhere tabular-nums">
             {subtitleParts.join(" · ")}
           </div>
         ) : null}
 
         {failedKey === item.key ? (
-          <div role="alert" className="relative z-10 text-xs leading-4 text-destructive-foreground">
+          <div role="alert" className="text-2xs leading-3.75 text-destructive">
             {gt("Could not update this reminder. Try again.", {
               $context: "silan now reminder error",
             })}
           </div>
         ) : null}
 
-        <div className="relative z-10 flex flex-wrap items-center gap-3 pt-1 text-xs">
+        <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs">
           <InlineButton
             tone="default"
             disabled={!canMutate || busy}
@@ -275,10 +276,8 @@ export function SilanNowReminderCard({
         <NowPaginationDots
           count={itemCount}
           activeIndex={activeIndex}
-          surface="paper"
           onSelect={(next) => setRawIndex(((next % itemCount) + itemCount) % itemCount)}
         />
-        <NowCornerFlower kind="reminder" />
       </div>
     </section>
   );

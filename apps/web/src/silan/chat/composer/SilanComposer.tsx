@@ -92,7 +92,7 @@ export function SilanComposer({
   pinEnvironment,
   placeholderOverride,
   trailingStartSlot,
-  maxWidthClass = "max-w-180",
+  maxWidthClass = "max-w-(--silan-stage-max-w)",
   openPopover: controlledOpenPopover,
   onOpenPopoverChange,
   onRequestEditLastMessage,

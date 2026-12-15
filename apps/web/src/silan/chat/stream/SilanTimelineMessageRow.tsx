@@ -34,6 +34,8 @@ import { silan } from "../../../state/silan";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatDayAwareTimestamp } from "../../../timestampFormat";
 import { Button } from "../../../components/ui/button";
+import { ProviderInstanceIcon } from "../../../components/chat/ProviderInstanceIcon";
+import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import type { CodingProviderSetupReadyItem } from "../../../components/silan/CodingProviderSetupCard";
 import { SilanMessageAttachments } from "../../../components/silan/SilanComposerPillControls";
 import { SilanContinuationDivider } from "../inlineBlocks/SilanContinuationDivider";
@@ -41,6 +43,10 @@ import { SilanWorkMergeProposalList } from "../inlineBlocks/SilanWorkMergePropos
 import { SilanWorkWaveMatrix } from "../inlineBlocks/SilanWorkWaveMatrix";
 import type { SilanCitationEntity, SilanEntityPauseState } from "./SilanEntityChip";
 import { WorkEntries } from "../thinking/WorkApproval";
+import {
+  formatWorkRunnerName,
+  resolveWorkProviderDriverKind,
+} from "../thinking/WorkApproval.logic";
 import type { SilanOptimisticUserMessage } from "../types";
 import { startsNewDay } from "./citations.logic";
 import { CopyMessageButton } from "./CopyMessageButton";
@@ -61,6 +67,8 @@ export interface SilanTimelineMessageRowProps {
   readonly conversations: ReadonlyArray<Conversation>;
   readonly message: SilanConversationMessage;
   readonly runActorBot?: SilanActorBot | undefined;
+  readonly runModel?: string | undefined;
+  readonly workspaceRoot?: string | undefined;
   readonly isContinuationTurn?: boolean | undefined;
   readonly continuationReturnedCount?: number | undefined;
   readonly continuationReviewWorks?: ReadonlyArray<SilanWork> | undefined;
@@ -134,6 +142,8 @@ export function SilanTimelineMessageRow({
   conversations,
   message,
   runActorBot,
+  runModel,
+  workspaceRoot,
   isContinuationTurn = false,
   continuationReturnedCount,
   continuationReviewWorks,
@@ -299,6 +309,22 @@ export function SilanTimelineMessageRow({
   const actorBotRosterEntry = runActorBot
     ? bots.find((candidate) => candidate.id === runActorBot.botId)
     : undefined;
+  const actorCodingRunner =
+    actorBotRosterEntry?.defaultRunner.kind === "codingCli"
+      ? actorBotRosterEntry.defaultRunner
+      : undefined;
+  const actorDriverKind = actorCodingRunner
+    ? resolveWorkProviderDriverKind(actorCodingRunner.instanceId)
+    : null;
+  const actorRunnerName = actorCodingRunner
+    ? formatWorkRunnerName(actorCodingRunner.instanceId)
+    : null;
+  const actorVendorModelId =
+    runModel ??
+    actorCodingRunner?.model ??
+    (actorBotRosterEntry?.defaultRunner.kind === "silanModel"
+      ? actorBotRosterEntry.defaultRunner.model
+      : undefined);
   const responseNode = conversationId ? (
     <div className="flex flex-col gap-1.5">
       {runActorBot ? (
@@ -307,7 +333,18 @@ export function SilanTimelineMessageRow({
           className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
         >
           <SilanBotAvatar seed={actorBotRosterEntry?.avatar.seed ?? runActorBot.botId} size={18} />
-          <span className="truncate">{runActorBot.name}</span>
+          <span className="truncate text-foreground">{runActorBot.name}</span>
+          {actorDriverKind && actorRunnerName ? (
+            <ProviderInstanceIcon
+              driverKind={actorDriverKind}
+              displayName={actorRunnerName}
+              badgeContent="none"
+              size="compact"
+              iconClassName="size-3"
+            />
+          ) : actorVendorModelId ? (
+            <ModelVendorIcon modelId={actorVendorModelId} className="size-3" />
+          ) : null}
         </div>
       ) : null}
       <SilanResponse
@@ -315,6 +352,7 @@ export function SilanTimelineMessageRow({
         explicitEnvironmentId={explicitEnvironmentId}
         conversationId={conversationId}
         hostRef={hostRef}
+        workspaceRoot={workspaceRoot}
         conversations={conversations}
         message={message}
         notes={notes}

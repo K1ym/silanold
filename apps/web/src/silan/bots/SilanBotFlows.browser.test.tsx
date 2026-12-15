@@ -453,8 +453,15 @@ vi.mock("../../state/use-atom-command", () => ({
         command.label === silanBots.mutateBot.label ||
         command.label === silanBots.createBotFromTemplate.label
       ) {
+        const change = (value as { input?: { change?: { action?: string } } })?.input?.change;
         return AsyncResult.success({
-          bot: { id: "bot-created", revision: SilanRevision.make(2) },
+          bot: {
+            id: "bot-created",
+            revision: SilanRevision.make(2),
+            ...(change?.action === "ensureDirectConversation"
+              ? { directConversationId: SilanConversationId.make("conv-bot-direct") }
+              : {}),
+          },
           memberships: [],
           spaceMemberships: [],
           receipt: {},
@@ -894,6 +901,49 @@ describe("SilanBotFlows browser interactions", () => {
     await expect.element(strip.getByText("Read-only")).toBeVisible();
     // Composer has no project/directory picker capsule.
     expect(screen.container.querySelector('[aria-label^="Choose project"]')).toBeNull();
+
+    // V11 top property capsules: 3-tier permission capsules and runner engine capsules call real RPCs.
+    const permCapsules = screen.getByTestId("bot-permission-capsules");
+    await expect
+      .element(permCapsules.getByRole("button", { name: "Read-only advisor" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(permCapsules.getByRole("button", { name: "Lead coordinator" }));
+    await vi.waitFor(() => {
+      const leadCall = mockState.calls.find((c) => c.label === silanBots.setSpaceGovernance.label);
+      expect(leadCall?.value).toMatchObject({
+        environmentId: ENV_ID,
+        input: {
+          spaceId: SPACE_SILAN,
+          memberships: [
+            {
+              operation: "upsert",
+              botId: BOT_A,
+              role: "lead",
+              access: "workspaceWrite",
+              maxHelpers: 3,
+            },
+          ],
+        },
+      });
+    });
+
+    const runnerCapsules = screen.getByTestId("bot-runner-capsules");
+    await userEvent.click(runnerCapsules.getByRole("button", { name: /Silan model/ }));
+    await vi.waitFor(() => {
+      const runnerCall = mockState.calls.find((c) => c.label === silanBots.mutateBot.label);
+      expect(runnerCall?.value).toMatchObject({
+        environmentId: ENV_ID,
+        input: {
+          change: {
+            action: "update",
+            botId: BOT_A,
+            defaultRunner: { kind: "silanModel" },
+          },
+        },
+      });
+    });
+
+    mockState.calls.length = 0;
 
     // Render `Spaces & permissions` tab (`tab: "access"`) and update whoCanAssign via `silan.setSpaceGovernance`.
     await screen.rerender(
@@ -2665,11 +2715,38 @@ describe("SilanBotFlows browser interactions", () => {
     expect(spaceChipLink?.getAttribute("href")).toContain(`/spaces/${SPACE_RESEARCH}`);
     expect(spaceChipLink?.getAttribute("href")).toContain(`environmentId=${ENV_ID}`);
 
-    // I21: 0-mount Bot replaces composer with guidance card (no textarea).
-    await expect.element(screen.getByTestId("bot-direct-dispatch-guidance")).toBeVisible();
-    expect(screen.container.querySelector("textarea[data-silan-composer-input]")).toBeNull();
+    // V11 1-page living note: skill rules and source tags are embedded immediately on default `tab: "chat"`.
+    await expect.element(screen.getByText("Learned by the Bot")).toBeVisible();
+    await expect.element(screen.getByText("Added by Silan")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("gray rule");
+    expect(screen.container.textContent).not.toContain("ochre rule");
 
-    // I18: switch to skills tab, verify human source labels and inline edit/delete.
+    // V11 0-mount Bot keeps composer open with lightweight direct-chat guidance instead of confiscating textarea.
+    await expect.element(screen.getByTestId("bot-direct-dispatch-guidance")).toBeVisible();
+    const zeroMountComposer = screen.container.querySelector(
+      "textarea[data-silan-composer-input]",
+    ) as HTMLTextAreaElement | null;
+    expect(zeroMountComposer).not.toBeNull();
+    await submitComposerText(zeroMountComposer!, "Draft the weekly hardware digest");
+    await vi.waitFor(() => {
+      const ensureDirectCall = mockState.calls.find(
+        (c) =>
+          c.label === silanBots.mutateBot.label &&
+          (c.value as { input?: { change?: { action?: string } } })?.input?.change?.action ===
+            "ensureDirectConversation",
+      );
+      const appendCall = mockState.calls.find((c) => c.label === silan.appendUserMessage.label);
+      expect(ensureDirectCall).toBeDefined();
+      expect(appendCall?.value).toMatchObject({
+        environmentId: ENV_ID,
+        input: {
+          conversationId: "conv-bot-direct",
+          content: "Draft the weekly hardware digest",
+        },
+      });
+    });
+
+    // Deep-linking to `tab: "skills"` continues to render the living note and supports inline edit/delete.
     await screen.rerender(
       <SidebarProvider>
         <SilanBotPage botId={BOT_A} search={{ environmentId: ENV_ID, tab: "skills" }} />
@@ -2677,8 +2754,6 @@ describe("SilanBotFlows browser interactions", () => {
     );
     await expect.element(screen.getByText("Learned by the Bot")).toBeVisible();
     await expect.element(screen.getByText("Added by Silan")).toBeVisible();
-    expect(screen.container.textContent).not.toContain("gray rule");
-    expect(screen.container.textContent).not.toContain("ochre rule");
 
     // Edit standing instructions in place.
     await userEvent.click(screen.getByRole("button", { name: "Edit standing instructions" }));

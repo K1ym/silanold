@@ -1,0 +1,44 @@
+/* Silan Notes V11 centered reading column, 400/500 dual font-weight ceiling, and neutral de-boxed quotes/markers. */
+[data-silan-notes-surface][data-silan-paper-mode="page"] {
+  --column: 41rem;
+  --gutter: 1.5rem;
+}
+
+@media (min-width: 640px) {
+  [data-silan-notes-surface][data-silan-paper-mode="page"] {
+    --gutter: 3rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  [data-silan-notes-surface][data-silan-paper-mode="page"] {
+    --gutter: 4rem;
+  }
+}
+
+[data-silan-notes-surface][data-silan-paper-mode="page"] .doc:not(.doc--full) {
+  --gutter-start: var(--gutter);
+  --gutter-end: var(--gutter);
+}
+
+[data-silan-notes-surface]
+  :is(h1, h2, h3, h4, strong, b, th, .doc__title, [data-silan-note-title]) {
+  font-weight: 500;
+}
+
+[data-silan-notes-surface] .block--quote .block__editable,
+[data-silan-notes-surface]
+  .block--quote:is([data-color="yellow"], [data-color="orange"])
+  .block__editable {
+  border-left: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+[data-silan-notes-surface] .block[data-silan-author="silan"] {
+  border-inline-start-color: var(--border);
+}
+
+[data-silan-notes-surface] .block[data-silan-author="silan"]::before {
+  width: 1px;
+  background: var(--border);
+}

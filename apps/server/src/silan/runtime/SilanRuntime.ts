@@ -418,7 +418,13 @@ const make = Effect.gen(function* () {
                     const actorOwner = yield* fenceRunning(job, run);
                     const actorConv = yield* store.readConversation(actorOwner, run.conversationId);
                     const actorProfile = yield* service
-                      .loadRunActorBot(job, run, run.actorBot.botId, actorConv.spaceId ?? null)
+                      .loadRunActorBot(
+                        job,
+                        run,
+                        run.actorBot.botId,
+                        actorConv.spaceId ?? null,
+                        actorConv.kind,
+                      )
                       .pipe(
                         Effect.catchTags({
                           SilanAccessDeniedError: () => Effect.fail("accessChanged" as const),

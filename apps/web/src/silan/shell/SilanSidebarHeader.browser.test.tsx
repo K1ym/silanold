@@ -139,18 +139,8 @@ vi.mock(import("./silanShellState"), () => {
 import { SilanSidebarHeader } from "./SilanSidebarHeader";
 
 describe("SilanSidebarHeader", () => {
-  it("renders rotating multi-plate flower while working and dashed faint state when offline", async () => {
-    setup({
-      facts: {
-        period: "afternoon",
-        offline: false,
-        failedCount: 0,
-        waitingCount: 0,
-        workingCount: 2,
-        selfApprovedTodayCount: 2,
-        completedTodayCount: 0,
-      },
-    });
+  it("renders compact brand lockup with global tool rows, keeps Pending badge silent at zero, and shows amber badge when waitingCount > 0", async () => {
+    setup();
 
     await using screen = await render(
       <SidebarProvider>
@@ -159,47 +149,33 @@ describe("SilanSidebarHeader", () => {
       { router: "/silan" },
     );
 
-    const flower = screen.getByRole("img", { name: "Working" });
-    await expect.element(flower).toHaveAttribute("data-flower-state", "work");
-    const rotatingPaths = flower.element().querySelectorAll("path[data-rotating]");
-    expect(rotatingPaths).toHaveLength(3);
-    await expect
-      .element(screen.getByText("Handled 2 routine items today. Following the rest."))
-      .toBeVisible();
+    expect(screen.container.querySelector("[data-silan-brand-mark]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-silan-header-flower]")).toBeNull();
+    expect(screen.container.querySelector("[data-silan-header-sentence]")).toBeNull();
+    expect(screen.container.querySelector("[data-silan-pending-badge]")).toBeNull();
+
+    await expect.element(screen.getByRole("button", { name: "Search" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Pending" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Memory" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Notes" })).toBeVisible();
+
+    let sawCmdK = false;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+        sawCmdK = true;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    window.removeEventListener("keydown", onKeyDown);
+    expect(sawCmdK).toBe(true);
 
     setup({
-      status: "offline",
-      facts: {
-        period: "afternoon",
-        offline: true,
-        lastSyncedAt: new Date(2026, 10, 20, 10, 42, 0).toISOString(),
-        failedCount: 0,
-        waitingCount: 0,
-        workingCount: 0,
-        selfApprovedTodayCount: 0,
-        completedTodayCount: 0,
-      },
-    });
-    await screen.rerender(
-      <SidebarProvider>
-        <SilanSidebarHeader />
-      </SidebarProvider>,
-    );
-
-    const offlineFlower = screen.getByRole("img", { name: "Offline" });
-    await expect.element(offlineFlower).toHaveAttribute("data-flower-state", "off");
-    expect(offlineFlower.element().querySelector("path")?.getAttribute("stroke-dasharray")).toBe(
-      "3 4",
-    );
-    await expect.element(screen.getByText("Can't reach Local. As of 10:42.")).toBeVisible();
-
-    setup({
-      status: "ready",
       facts: {
         period: "afternoon",
         offline: false,
         failedCount: 0,
-        waitingCount: 0,
+        waitingCount: 4,
         workingCount: 0,
         selfApprovedTodayCount: 0,
         completedTodayCount: 0,
@@ -210,10 +186,10 @@ describe("SilanSidebarHeader", () => {
         <SilanSidebarHeader />
       </SidebarProvider>,
     );
-    expect(screen.container.querySelector("[data-silan-header-sentence]")).toBeNull();
+    expect(screen.container.querySelector("[data-silan-pending-badge]")?.textContent).toBe("4");
   });
 
-  it("opens matters/memory from another route, clears conversation on New topic, and switches machines", async () => {
+  it("opens Pending, Memory, and Notes from another route, clears conversation on New topic, and switches machines", async () => {
     const localId = EnvironmentId.make("env-local");
     const vpsId = EnvironmentId.make("env-vps");
     const convId = SilanConversationId.make("conv-active");
@@ -266,11 +242,19 @@ describe("SilanSidebarHeader", () => {
 
     const machineTrigger = screen.getByRole("button", { name: "Switch machine" });
     expect(machineTrigger.element().querySelector("[data-silan-machine-attention]")).not.toBeNull();
+    await expect
+      .element(screen.getByRole("button", { name: "Notes" }))
+      .toHaveAttribute("aria-current", "page");
 
     await userEvent.click(screen.getByRole("button", { name: "Pending" }));
     await vi.waitFor(() => {
       expect(screen.router?.state.location.pathname).toBe("/inbox");
       expect(mockState.activePanel).toBeNull();
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Memory" }));
+    await vi.waitFor(() => {
+      expect(screen.router?.state.location.pathname).toBe("/her");
     });
 
     await userEvent.click(screen.getByRole("button", { name: "New topic" }));
@@ -287,7 +271,7 @@ describe("SilanSidebarHeader", () => {
     });
   });
 
-  it("renders the clean unconnected header with no dashed flower and opens the computer-gate popover on dimmed Inbox", async () => {
+  it("renders the clean unconnected header with no dashed flower and opens the computer-gate popover on dimmed Pending", async () => {
     setup({
       environments: [],
       environmentId: null,

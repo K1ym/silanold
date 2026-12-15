@@ -130,7 +130,7 @@ export function SilanCommandPaletteDialog(props: {
     environmentId !== null && notesSupported
       ? silan.notes.list({
           environmentId,
-          input: { lifecycle: "active", limit: 32 },
+          input: { lifecycle: "active", limit: 200 },
         })
       : null,
   );
@@ -153,18 +153,23 @@ export function SilanCommandPaletteDialog(props: {
       : null,
   );
 
-  const browseMemoriesQuery = useEnvironmentQuery(
-    environmentId !== null && canViewMemory && scope === "memories" && query.trim().length === 0
+  const activeMemoriesQuery = useEnvironmentQuery(
+    environmentId !== null && canViewMemory
       ? silanMemoryEntriesQueryAtom({
           environmentId,
           input: {
             environmentId,
             filterKey: "palette:active-memories",
-            params: { statuses: ["active"], limit: 20 },
+            params: { statuses: ["active"], limit: 100 },
           },
         })
       : null,
   );
+
+  const localMemories = [
+    ...(activeMemoriesQuery.data?.entries ?? []),
+    ...(candidateMemoriesQuery.data?.entries ?? []),
+  ];
 
   const remoteSearch = useSilanPaletteRemoteSearch({
     environmentId,
@@ -237,10 +242,8 @@ export function SilanCommandPaletteDialog(props: {
       conversations,
       notes,
       ftsNotes: remoteSearch.ftsNotes,
-      memories:
-        query.trim().length > 0
-          ? remoteSearch.searchedMemories
-          : (browseMemoriesQuery.data?.entries ?? []),
+      searchedMemories: remoteSearch.searchedMemories,
+      memories: localMemories,
       bots,
       botGroups,
       settings: settingsCandidates,

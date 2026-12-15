@@ -28,6 +28,7 @@ import {
   applyBotStreamOverlayToRoster,
   applyGroupAtMention,
   applyPrimaryBotSpaceSelection,
+  botPermissionTierToGovernancePatch,
   buildBotInstructionsUpdateChange,
   buildGroupSilanRunRequest,
   buildGroupSilanTimelineEntries,
@@ -53,6 +54,7 @@ import {
   resolveBotGroupOverlayState,
   resolveBotJoinedSpaces,
   resolveBotLaunchTarget,
+  resolveBotPermissionTier,
   resolveCreateGroupDialogMode,
   resolveEffectiveBotRunner,
   resolveGroupBoundSpace,
@@ -60,6 +62,7 @@ import {
   shouldGoBackOnBotsFlowCancel,
   shouldOpenCreateBotDialog,
   shouldSubmitBotSkillNoteKeyDown,
+  shouldUseLightDirectBotChat,
   stripBotGuidancePrefix,
   summarizeGroupActiveWork,
   summarizeGroupMemberPresence,
@@ -1312,5 +1315,76 @@ describe("botState.logic", () => {
         botRunnerKind: "silanModel",
       }),
     ).toEqual({ kind: "ready" });
+
+    // V11 3-tier human permission capsules map cleanly to and from Space governance fields.
+    expect(botPermissionTierToGovernancePatch("readOnlyAdvisor")).toEqual({
+      role: "reviewer",
+      access: "readOnly",
+      maxHelpers: 0,
+    });
+    expect(botPermissionTierToGovernancePatch("isolatedBranch")).toEqual({
+      role: "member",
+      access: "workspaceWrite",
+      maxHelpers: 0,
+    });
+    expect(botPermissionTierToGovernancePatch("leadCoordinator")).toEqual({
+      role: "lead",
+      access: "workspaceWrite",
+      maxHelpers: 3,
+    });
+    expect(resolveBotPermissionTier({ role: "reviewer", access: "readOnly" })).toBe(
+      "readOnlyAdvisor",
+    );
+    expect(resolveBotPermissionTier({ role: "member", access: "readOnly" })).toBe(
+      "readOnlyAdvisor",
+    );
+    expect(resolveBotPermissionTier({ role: "member", access: "workspaceWrite" })).toBe(
+      "isolatedBranch",
+    );
+    expect(resolveBotPermissionTier({ role: "lead", access: "workspaceWrite" })).toBe(
+      "leadCoordinator",
+    );
+
+    // 0-mount / mountless codingCli Bots fall back to lightweight 1:1 direct chat instead of blocking.
+    expect(
+      shouldUseLightDirectBotChat({
+        botRunnerKind: "codingCli",
+        hasActiveDirectAssignment: false,
+        launchTarget: {
+          kind: "pureResearchOnly",
+          spaceId: "space-research" as never,
+          spaceTitle: "调研空间",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      shouldUseLightDirectBotChat({
+        botRunnerKind: "codingCli",
+        hasActiveDirectAssignment: false,
+        launchTarget: { kind: "none" },
+      }),
+    ).toBe(true);
+    expect(
+      shouldUseLightDirectBotChat({
+        botRunnerKind: "codingCli",
+        hasActiveDirectAssignment: false,
+        launchTarget: {
+          kind: "spaceMount",
+          spaceId: "space-code" as never,
+          spaceTitle: "Code",
+          mountId: "mnt-1" as never,
+          projectId: PROJECT_ID,
+          mountTitle: "silan",
+          alreadyMember: true,
+        },
+      }),
+    ).toBe(false);
+    expect(
+      shouldUseLightDirectBotChat({
+        botRunnerKind: "codingCli",
+        hasActiveDirectAssignment: true,
+        launchTarget: { kind: "none" },
+      }),
+    ).toBe(false);
   });
 });

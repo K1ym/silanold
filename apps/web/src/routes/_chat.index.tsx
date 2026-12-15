@@ -3,6 +3,7 @@ import { SilanConversation } from "../components/silan/SilanConversation";
 import { validateSilanSearch } from "../components/silan/SilanConversation.logic";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { isLegacyDeskSearch } from "../silan/desk";
+import { isDeskPreviewSearch } from "../silan/desk/silanDeskClient";
 import { ConnectedSilanDeskApp } from "../silan/desk/silanDeskConnection";
 import { useEnvironments } from "../state/environments";
 
@@ -20,10 +21,10 @@ function ChatIndexRouteView() {
   ) {
     return <HostedEmptyState />;
   }
-  if (search.legacy === "1" || isLegacyDeskSearch(searchStr, search)) {
-    return <SilanConversation search={search} />;
+  if (!isLegacyDeskSearch(searchStr, search) && isDeskPreviewSearch(searchStr, search)) {
+    return <ConnectedSilanDeskApp />;
   }
-  return <ConnectedSilanDeskApp />;
+  return <SilanConversation search={search} />;
 }
 
 export const Route = createFileRoute("/_chat/")({

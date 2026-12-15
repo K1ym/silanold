@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveSilanNowFeaturedBotId,
@@ -7,24 +7,32 @@ import {
   type SilanSidebarGroupRow,
   type SilanSidebarProjectChild,
 } from "@t3tools/client-runtime/state/silan";
+import type { SilanNotesEditor } from "@t3tools/client-runtime/state/silanNotes";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SilanBotId } from "@t3tools/contracts/silan/bots";
-import type { SilanConversation, SilanConversationId } from "@t3tools/contracts/silan/domain";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  SilanWorkObjectId,
+  type SilanConversation,
+  type SilanConversationId,
+} from "@t3tools/contracts/silan/domain";
+import type { NotePage } from "@t3tools/notes/core/types";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT, useLocale } from "gt-react";
-import { useState } from "react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 
 import {
   selectSetAsideSpaces,
   summarizeQuietSetAsideSpaces,
 } from "../../components/settings/archivedItems.logic";
+import { validateSilanNotesSearch } from "../../components/silan/SilanConversation.logic";
 import { SILAN_PINNED_TOPICS_STORAGE_KEY } from "../../components/silan/SilanRightPanel.logic";
 import { useSidebar } from "../../components/ui/sidebar";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { startNewSilanTopic } from "../../shortcuts/silanShortcutNavigation";
 import { useEnvironmentQuery } from "../../state/query";
 import { silan } from "../../state/silan";
 import { resolveSilanForkSidebarHint } from "../chat/forkOrigin.logic";
@@ -38,9 +46,12 @@ import {
   parseActiveSilanCompanionRoute,
   parseActiveSilanSpaceId,
 } from "./silanCompanionNavigation";
+import { openSilanNote } from "./silanNavigation";
 import {
+  collectSilanSidebarPinnedItems,
+  deriveSilanSidebarNotes,
+  mergeSilanSidebarCompanions,
   partitionSilanSidebarCompanions,
-  resolveFirstCompanionSection,
 } from "./silanSidebarSections.logic";
 import {
   rememberSilanRouteSelection,
@@ -48,12 +59,28 @@ import {
   useSilanShellEnvironmentState,
 } from "./silanShellState";
 import { recordSilanExpandToThread } from "./silanThreadReturn";
-import { startNewSilanTopic } from "../../shortcuts/silanShortcutNavigation";
 import { SidebarBotsAndGroupsSection } from "./SidebarBotsAndGroupsSection";
 import { SidebarSpacesSection } from "./SidebarSpacesSection";
 import { useSidebarActions } from "./useSidebarActions";
 
 const PinnedTopicIdsSchema = Schema.Array(Schema.String);
+const validNoteObjectId = Schema.is(SilanWorkObjectId);
+const noopSubscribe = () => () => undefined;
+
+const EMPTY_NOTES_WORKSPACE: {
+  readonly pages: Readonly<Record<string, NotePage>>;
+} = {
+  pages: {},
+};
+
+const EMPTY_NOTES_SNAPSHOT: Pick<
+  ReturnType<SilanNotesEditor["getSnapshot"]>,
+  "summaries" | "pendingSpaces"
+> = {
+  summaries: new Map(),
+  pendingSpaces: new Map(),
+};
+
 const emptyConversationsStateAtom = Atom.make<{
   readonly conversations: ReadonlyArray<SilanConversation>;
   readonly details: ReadonlyMap<
@@ -64,6 +91,7 @@ const emptyConversationsStateAtom = Atom.make<{
     }
   >;
 }>({ conversations: [], details: new Map() });
+
 const emptyBusyConversationsSetAtom = Atom.make<ReadonlySet<SilanConversationId>>(
   new Set<SilanConversationId>(),
 );
@@ -87,9 +115,9 @@ export function SilanSidebarList() {
   const isChinese = locale.toLowerCase().startsWith("zh");
   const navigate = useNavigate();
   const router = useRouter();
+  const location = useLocation();
+  const registry = useContext(RegistryContext);
   const { isMobile, setOpenMobile } = useSidebar();
-  const isUltraNarrow = useMediaQuery("(max-width: 639px)");
-  const [mobileBotsExpanded, setMobileBotsExpanded] = useState(false);
   const {
     now,
     pathname,
@@ -115,28 +143,12 @@ export function SilanSidebarList() {
   const {
     canMutateSpace,
     canMutateBot,
-    canMutateCategory,
     canMutateGroup,
     canStopBot,
     pendingSpaceRestoreKeys,
     collapsedSpaceRestoreKeys,
     retainedSetAsideSpaces,
-    optimisticCollapsed,
-    creatingCategory,
-    setCreatingCategory,
-    newCategoryName,
-    setNewCategoryName,
-    categoryError,
-    setCategoryError,
-    renamingCategoryId,
-    setRenamingCategoryId,
-    renamingCategoryValue,
-    setRenamingCategoryValue,
     pendingActionKey,
-    handleToggleCategory,
-    submitNewCategory,
-    submitRenameCategory,
-    handleDeleteCategory,
     handleBotMutation,
     handleRestoreSetAsideSpace,
     handleStopGroupTasks,
@@ -144,13 +156,13 @@ export function SilanSidebarList() {
   } = useSidebarActions({
     environmentId,
     explicitEnvironmentId,
-    categoryCount: botRoster?.categories.length ?? 0,
     closeMobile,
   });
 
   const [toggledSpaceIds, setToggledSpaceIds] = useState<ReadonlySet<string>>(
     () => new Set<string>(),
   );
+  const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
   const [setAsideExpanded, setSetAsideExpanded] = useState(false);
   const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
   const [createSpaceSeedConvId, setCreateSpaceSeedConvId] = useState<SilanConversationId | null>(
@@ -158,7 +170,9 @@ export function SilanSidebarList() {
   );
   const [otherTopicsCollapsed, setOtherTopicsCollapsed] = useState(false);
   const [showAllOtherTopics, setShowAllOtherTopics] = useState(false);
-  const [pinnedTopicIds] = useLocalStorage(
+  const [companionsCollapsed, setCompanionsCollapsed] = useState(false);
+  const [showAllCompanions, setShowAllCompanions] = useState(false);
+  const [pinnedTopicIds, setPinnedTopicIds] = useLocalStorage(
     SILAN_PINNED_TOPICS_STORAGE_KEY,
     [],
     PinnedTopicIdsSchema,
@@ -183,13 +197,45 @@ export function SilanSidebarList() {
   const busyConversationIds = useAtomValue(
     envReady ? sidebarBusyConversationsAtom(environmentId) : emptyBusyConversationsSetAtom,
   );
-  const [groupsCollapsed, setGroupsCollapsed] = useState(false);
-  const [helpingOutCollapsed, setHelpingOutCollapsed] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+
+  const notesEditor =
+    envReady && typeof silan.notes?.editor === "function"
+      ? silan.notes.editor(registry, environmentId)
+      : null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads active note summaries from the external SilanNotesEditor store so pinned and space notes appear across routes
+  useEffect(() => {
+    if (!notesEditor || !envReady) return;
+    void notesEditor.list(null, "active");
+  }, [envReady, notesEditor]);
+
+  const notesWorkspace = useSyncExternalStore(
+    notesEditor ? notesEditor.subscribe : noopSubscribe,
+    notesEditor ? notesEditor.getState : () => EMPTY_NOTES_WORKSPACE,
+    notesEditor ? notesEditor.getState : () => EMPTY_NOTES_WORKSPACE,
+  );
+  const notesSnapshot = useSyncExternalStore(
+    notesEditor ? notesEditor.subscribe : noopSubscribe,
+    notesEditor ? notesEditor.getSnapshot : () => EMPTY_NOTES_SNAPSHOT,
+    notesEditor ? notesEditor.getSnapshot : () => EMPTY_NOTES_SNAPSHOT,
+  );
+
+  const isNotesRoute = pathname === "/notes" || pathname.startsWith("/notes/");
+  const urlNotePageId = isNotesRoute
+    ? validateSilanNotesSearch(location.search as Record<string, unknown>).pageId
+    : undefined;
+  const panelNotePageId = useRightPanelStore((store) =>
+    environmentId ? store.silanNotesByEnvironment[environmentId]?.pageId : undefined,
+  );
+  const activeNotePageId =
+    urlNotePageId && validNoteObjectId(urlNotePageId)
+      ? urlNotePageId
+      : panelNotePageId && validNoteObjectId(panelNotePageId)
+        ? panelNotePageId
+        : null;
 
   const rememberCurrentSelection = () => {
-    if (onSilanRoute || pathname === "/notes") {
+    if (onSilanRoute || isNotesRoute) {
       rememberSilanRouteSelection({
         explicitEnvironmentId,
         resolvedEnvironmentId: environmentId,
@@ -257,23 +303,19 @@ export function SilanSidebarList() {
     }
   };
 
-  const mergedCategories = botRoster?.categories.map((cat) =>
-    optimisticCollapsed.has(cat.id) ? { ...cat, collapsed: optimisticCollapsed.get(cat.id)! } : cat,
-  );
-
   const botSections = resolveSilanSidebarBots({
     offline,
     ...(botRoster
       ? {
           bots: botRoster.bots,
-          ...(mergedCategories === undefined ? {} : { categories: mergedCategories }),
+          categories: botRoster.categories,
           groups: botRoster.groups,
           pendingDecisions: botRoster.pendingDecisions,
         }
       : {}),
     projects,
-    helpingOutCollapsed,
-    searchQuery: searchOpen ? searchQuery : "",
+    helpingOutCollapsed: false,
+    searchQuery: "",
   });
 
   const activeCompanion = parseActiveSilanCompanionRoute(pathname);
@@ -289,6 +331,14 @@ export function SilanSidebarList() {
     });
   };
 
+  const togglePinTopic = (conversationId: SilanConversationId) => {
+    setPinnedTopicIds((prev) =>
+      prev.includes(conversationId)
+        ? prev.filter((id) => id !== conversationId)
+        : [conversationId, ...prev],
+    );
+  };
+
   const goToSpace = (spaceId: string, dialog?: "mount" | "edit") => {
     rememberCurrentSelection();
     closeMobile();
@@ -299,6 +349,18 @@ export function SilanSidebarList() {
         ...(explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId }),
         ...(dialog === undefined ? {} : { dialog }),
       },
+    });
+  };
+
+  const handleOpenNote = (pageId: SilanWorkObjectId) => {
+    if (environmentId === null) return;
+    rememberCurrentSelection();
+    closeMobile();
+    setSilanActivePanel(null);
+    void openSilanNote(navigate, {
+      environmentId,
+      explicitEnvironmentId,
+      pageId,
     });
   };
 
@@ -424,7 +486,6 @@ export function SilanSidebarList() {
     );
   };
 
-  const namedCategories = (botRoster?.categories ?? []).map(({ id, name }) => ({ id, name }));
   const sidebarPinLabel = gt("Pin", { $context: "silan sidebar pin" });
   const sidebarUnpinLabel = gt("Unpin", { $context: "silan sidebar pin" });
   const groupMetaById = new Map(
@@ -463,6 +524,7 @@ export function SilanSidebarList() {
     collapsedKeys: collapsedSpaceRestoreKeys,
     retainedCount: retainedSetAsideSpaces.size,
   });
+
   const validVisibleSpaceIds = new Set<string>(visibleSpaceRows.map((s) => s.id));
   const groupSpaceIdById = new Map<string, string | null>(
     (botRoster?.groups ?? []).map((grp) => [grp.id, grp.spaceId ?? null]),
@@ -474,28 +536,41 @@ export function SilanSidebarList() {
       visibleSpaceIds: validVisibleSpaceIds,
     },
   );
-  const hasAnyGroups = standaloneGroups.length > 0 || spaceGroupsBySpaceId.size > 0;
-  const hasStandaloneGroups = standaloneGroups.length > 0;
-  const hasHelpingOut = temporaryBots.length > 0;
-  const firstCompanionSection = resolveFirstCompanionSection({
-    hasStandaloneGroups,
-    hasTemporaryBots: hasHelpingOut,
-    hasCategories: botSections.categories.length > 0,
-  });
-  const defaultTopicLimit = isMobile ? 2 : 6;
-  const shownOtherTopics = showAllOtherTopics
-    ? otherTopics
-    : otherTopics.slice(0, defaultTopicLimit);
-  const allSidebarBots = [...temporaryBots, ...botSections.categories.flatMap((c) => c.bots)];
+
+  const categoryBots = botSections.categories.flatMap((c) => c.bots);
+  const allSidebarBots = [...temporaryBots, ...categoryBots];
   const waitingBotCount = allSidebarBots.filter(
     (b) => b.ringState === "wait" || b.ringState === "err",
   ).length;
-  const showCompactMobileBotsBar =
-    isUltraNarrow &&
-    !mobileBotsExpanded &&
-    !searchOpen &&
-    allSidebarBots.length > 0 &&
-    !hasAnyGroups;
+  const companionEntries = mergeSilanSidebarCompanions({
+    standaloneGroups,
+    temporaryBots,
+    categoryBots,
+  });
+
+  const { pinnedNotes, bySpaceId: spaceNotesBySpaceId } = deriveSilanSidebarNotes({
+    pages: notesWorkspace.pages,
+    summaries: notesSnapshot.summaries,
+    pendingSpaces: notesSnapshot.pendingSpaces,
+  });
+
+  const groupConversationIds = new Set<SilanConversationId>(
+    (botRoster?.groups ?? []).flatMap((grp) => (grp.conversationId ? [grp.conversationId] : [])),
+  );
+  const pinnedItems = collectSilanSidebarPinnedItems({
+    conversations: silanConvState.conversations,
+    pinnedTopicIds,
+    busyConversationIds,
+    groupConversationIds,
+    pinnedNotes,
+    bots: allSidebarBots,
+  });
+  const pinnedTopicIdSet = new Set(pinnedTopicIds);
+
+  const defaultTopicLimit = isMobile ? 3 : 6;
+  const shownOtherTopics = showAllOtherTopics
+    ? otherTopics
+    : otherTopics.slice(0, defaultTopicLimit);
 
   return (
     <div data-silan-sidebar-list="" className={cn("flex flex-col", offline && "opacity-45")}>
@@ -503,13 +578,19 @@ export function SilanSidebarList() {
         environmentId={environmentId}
         pathname={pathname}
         onSilanRoute={onSilanRoute}
+        isNotesRoute={isNotesRoute}
         isMobile={isMobile}
         isChinese={isChinese}
         activeSpaceId={activeSpaceId}
         activeConversationId={activeConversationId}
+        activeNotePageId={activeNotePageId}
         activeCompanion={activeCompanion}
+        pinnedItems={pinnedItems}
+        pinnedCollapsed={pinnedCollapsed}
+        pinnedTopicIdSet={pinnedTopicIdSet}
         visibleSpaceRows={visibleSpaceRows}
         spaceGroupsBySpaceId={spaceGroupsBySpaceId}
+        spaceNotesBySpaceId={spaceNotesBySpaceId}
         groupMetaById={groupMetaById}
         toggledSpaceIds={toggledSpaceIds}
         conversationById={conversationById}
@@ -529,6 +610,10 @@ export function SilanSidebarList() {
         sidebarPinLabel={sidebarPinLabel}
         sidebarUnpinLabel={sidebarUnpinLabel}
         groupBadgeWord={groupBadgeWord}
+        onTogglePinnedCollapsed={() => setPinnedCollapsed((prev) => !prev)}
+        onTogglePinTopic={togglePinTopic}
+        onOpenNote={handleOpenNote}
+        onGoToBot={(botId) => goToBot(botId)}
         onOpenNewSpace={(seedConvId) => {
           setCreateSpaceSeedConvId(seedConvId);
           setCreateSpaceOpen(true);
@@ -577,64 +662,23 @@ export function SilanSidebarList() {
       ) : null}
 
       <SidebarBotsAndGroupsSection
-        isMobile={isMobile}
-        isChinese={isChinese}
         activeCompanion={activeCompanion}
         featuredNowBotId={featuredNowBotId}
         botRosterLoading={botRosterLoading}
-        showCompactMobileBotsBar={showCompactMobileBotsBar}
-        allSidebarBots={allSidebarBots}
+        companionEntries={companionEntries}
         waitingBotCount={waitingBotCount}
-        standaloneGroups={standaloneGroups}
-        temporaryBots={temporaryBots}
         groupMetaById={groupMetaById}
-        botSections={botSections}
-        firstCompanionSection={firstCompanionSection}
-        namedCategories={namedCategories}
-        groupsCollapsed={groupsCollapsed}
-        searchOpen={searchOpen}
-        searchQuery={searchQuery}
-        creatingCategory={creatingCategory}
-        newCategoryName={newCategoryName}
-        categoryError={categoryError}
-        renamingCategoryId={renamingCategoryId}
-        renamingCategoryValue={renamingCategoryValue}
+        companionsCollapsed={companionsCollapsed}
+        showAllCompanions={showAllCompanions}
         pendingActionKey={pendingActionKey}
         canMutateBot={canMutateBot}
-        canMutateCategory={canMutateCategory}
         canMutateGroup={canMutateGroup}
         canStopBot={canStopBot}
         sidebarPinLabel={sidebarPinLabel}
         sidebarUnpinLabel={sidebarUnpinLabel}
         groupBadgeWord={groupBadgeWord}
-        onExpandMobileBots={() => setMobileBotsExpanded(true)}
-        onToggleGroupsCollapsed={() => setGroupsCollapsed((prev) => !prev)}
-        onToggleHelpingOutCollapsed={() => setHelpingOutCollapsed((prev) => !prev)}
-        onSetSearchOpen={setSearchOpen}
-        onSetSearchQuery={setSearchQuery}
-        onBeginCreateCategory={() => {
-          setCategoryError(null);
-          setNewCategoryName("");
-          setCreatingCategory(true);
-        }}
-        onCancelCreateCategory={() => {
-          setCreatingCategory(false);
-          setCategoryError(null);
-        }}
-        onChangeNewCategoryName={(value) => {
-          setNewCategoryName(value);
-          if (categoryError) setCategoryError(null);
-        }}
-        onSubmitNewCategory={submitNewCategory}
-        onBeginRenameCategory={(categoryId, currentName) => {
-          setRenamingCategoryId(categoryId);
-          setRenamingCategoryValue(currentName);
-        }}
-        onCancelRenameCategory={() => setRenamingCategoryId(null)}
-        onChangeRenamingCategoryValue={setRenamingCategoryValue}
-        onSubmitRenameCategory={submitRenameCategory}
-        onToggleCategory={handleToggleCategory}
-        onDeleteCategory={handleDeleteCategory}
+        onToggleCompanionsCollapsed={() => setCompanionsCollapsed((prev) => !prev)}
+        onToggleShowAllCompanions={() => setShowAllCompanions((prev) => !prev)}
         onGoToBotHub={goToBotHub}
         onGoToBot={goToBot}
         onGoToGroup={goToGroup}

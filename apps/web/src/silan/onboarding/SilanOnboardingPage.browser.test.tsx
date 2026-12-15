@@ -216,13 +216,17 @@ it("walks from cover to setup, enforces initial state, and connects & auto-saves
     .element(screen.getByRole("button", { name: "Back to Settings" }))
     .not.toBeInTheDocument();
   await expect
-    .element(screen.getByRole("button", { name: "Connect your other computers" }))
+    .element(screen.getByRole("button", { name: "Sign in or connect a device" }))
     .toBeInTheDocument();
+  expect(screen.container.textContent).not.toContain("Works locally without signing in.");
   await userEvent.click(screen.getByRole("button", { name: "Get started" }));
 
   await expect
     .element(screen.getByRole("heading", { name: "Set up Silan model" }))
     .toBeInTheDocument();
+  expect(screen.container.textContent).not.toContain("Coding providers");
+  expect(screen.container.textContent).toContain("Current device connected");
+  expect(screen.container.textContent).toContain("API keys are stored on the connected device.");
   await expect.element(screen.getByRole("button", { name: "Explore first" })).toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Enter chat" })).toBeDisabled();
   await expect.element(screen.getByText("Enter a key to continue")).toBeInTheDocument();

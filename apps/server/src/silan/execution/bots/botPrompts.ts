@@ -56,6 +56,35 @@ import {
 
 export { formatBotGuidancePrompt, type BotPromptDisclosureSlice };
 
+const BOT_SKILL_LESSON_MAX_CHARS = 200;
+
+function normalizeBotSkillLesson(rawText: string): string | undefined {
+  const singleLine = rawText
+    .replace(/[\r\n\t]+/gu, " ")
+    .replace(/\s{2,}/gu, " ")
+    .trim()
+    .replace(/^[-*•]\s+/u, "")
+    .trim();
+  if (singleLine.length === 0) return undefined;
+  const chars = Array.from(singleLine);
+  if (chars.length <= BOT_SKILL_LESSON_MAX_CHARS) return singleLine;
+  return `${chars
+    .slice(0, BOT_SKILL_LESSON_MAX_CHARS - 1)
+    .join("")
+    .trimEnd()}…`;
+}
+
+export interface SilanRecordBotSkillLessonResult {
+  readonly botId: SilanBotId;
+  readonly botName: string;
+  readonly skillNoteId: SilanWorkObjectId;
+  readonly lesson: string;
+  readonly appended: boolean;
+  readonly duplicate: boolean;
+  readonly noteRevision: SilanRevision;
+  readonly createdBlockIds: ReadonlyArray<string>;
+}
+
 const NOW_SURFACE_MAX_ATTENTION = 4;
 const NOW_SURFACE_MAX_DECISIONS = 4;
 const NOW_SURFACE_DECISION_WINDOW_MS = 30 * 60_000;
@@ -365,6 +394,98 @@ export function makeBotPrompts(deps: SilanBotDeps, shared: SilanBotShared) {
         });
       }
       return committed.result;
+    },
+    Effect.catchTags({ SqlError: sqlFailed }),
+  );
+
+  const recordBotSkillLesson = Effect.fn("SilanBotService.recordBotSkillLesson")(
+    function* (
+      authorize: Authorize,
+      input: {
+        readonly commandId: CommandId;
+        readonly botId: SilanBotId;
+        readonly lesson: string;
+        readonly sourceThreadId?: ThreadId | undefined;
+      },
+      notifyNoteChange: (result: {
+        readonly environmentId: SilanOwner["environmentId"];
+        readonly ownerScope: SilanScopeId;
+        readonly sequence: number;
+        readonly change: SilanAppendBotSkillNoteResult["noteChange"];
+      }) => Effect.Effect<void> = () => Effect.void,
+    ) {
+      const lesson = normalizeBotSkillLesson(input.lesson);
+      if (!lesson) return yield* fail("invalidTransition");
+      const owner = yield* authorize;
+      const botRow = yield* shared.readBotRow(owner, input.botId);
+      if (!botRow) return yield* fail("notFound");
+      if (botRow.bot.lifecycle === "archived") return yield* fail("botNotActive");
+      const skillNoteId = botRow.bot.skillNoteId;
+      if (skillNoteId === null) return yield* fail("noteNotFound");
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const [noteObject, liveSections] = yield* Effect.all([
+          notes.readObject(owner, skillNoteId).pipe(Effect.mapError(() => fail("noteNotFound"))),
+          loadLiveNoteSections(sql, owner, {
+            objectId: skillNoteId,
+            noteRole: "botSkill",
+            botId: botRow.bot.id,
+          }),
+        ]);
+        if (noteObject.lifecycle !== "active") return yield* fail("noteNotFound");
+        const existingLessons = new Set<string>();
+        for (const section of liveSections) {
+          for (const rawLine of section.markdown.split("\n")) {
+            const normalizedLine = normalizeBotSkillLesson(rawLine);
+            if (normalizedLine) existingLessons.add(normalizedLine);
+          }
+        }
+        if (existingLessons.has(lesson)) {
+          return {
+            botId: botRow.bot.id,
+            botName: botRow.bot.name,
+            skillNoteId,
+            lesson,
+            appended: false,
+            duplicate: true,
+            noteRevision: noteObject.revision,
+            createdBlockIds: [],
+          } satisfies SilanRecordBotSkillLessonResult;
+        }
+        const appendCmd =
+          attempt === 0 ? input.commandId : CommandId.make(`${input.commandId}:r${attempt}`);
+        const appended = yield* appendBotSkillNote(
+          Effect.succeed(owner),
+          {
+            commandId: appendCmd,
+            botId: botRow.bot.id,
+            expectedNoteRevision: noteObject.revision,
+            markdown: `- ${lesson}`,
+            ...(input.sourceThreadId === undefined ? {} : { sourceThreadId: input.sourceThreadId }),
+          },
+          notifyNoteChange,
+        ).pipe(
+          Effect.catchTags({
+            SilanBotError: (err) =>
+              err.reason === "revisionConflict" && attempt === 0
+                ? Effect.undefined
+                : Effect.fail(err),
+          }),
+        );
+        if (appended !== undefined) {
+          return {
+            botId: botRow.bot.id,
+            botName: botRow.bot.name,
+            skillNoteId,
+            lesson,
+            appended: true,
+            duplicate: false,
+            noteRevision: appended.noteChange.revision,
+            createdBlockIds: appended.createdBlockIds,
+          } satisfies SilanRecordBotSkillLessonResult;
+        }
+      }
+      return yield* fail("revisionConflict");
     },
     Effect.catchTags({ SqlError: sqlFailed }),
   );
@@ -897,8 +1018,10 @@ export function makeBotPrompts(deps: SilanBotDeps, shared: SilanBotShared) {
     resolveExecutorSupportsMcp,
     loadBotPromptDisclosure,
     recordPromptDisclosureAccesses,
+    recordBotSkillLesson,
     public: {
       appendBotSkillNote,
+      recordBotSkillLesson,
       listActiveForContext,
       readNowSurface,
     },

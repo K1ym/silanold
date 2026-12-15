@@ -1,47 +1,48 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  formatSilanChineseCount,
-  SILAN_FLOWER_PATH,
-  summarizeSilanEnvironmentFacts,
-  type SilanDayPeriod,
-  type SilanFlowerStrokeTone,
-  type SilanHeaderFlowerLayer,
-  type SilanHeaderState,
-} from "@t3tools/client-runtime/state/silan";
+import { summarizeSilanEnvironmentFacts } from "@t3tools/client-runtime/state/silan";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
-import { useGT, useLocale } from "gt-react";
-import { BookIcon, ChevronDownIcon, InboxIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useGT } from "gt-react";
+import {
+  BookIcon,
+  FileTextIcon,
+  InboxIcon,
+  PanelLeftIcon,
+  SearchIcon,
+  SquarePenIcon,
+  XIcon,
+} from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 
+import { openCommandPalette } from "../../commandPaletteBus";
+import { isCommandPaletteMounted } from "../../commandPaletteStore";
 import { Button } from "../../components/ui/button";
 import { useSidebar } from "../../components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { isElectron } from "../../env";
-import { cn } from "../../lib/utils";
+import { shortcutLabelForCommand } from "../../keybindings";
+import { cn, isMacPlatform } from "../../lib/utils";
+import { startNewSilanTopic } from "../../shortcuts/silanShortcutNavigation";
 import { useEnvironments } from "../../state/environments";
+import { primaryServerKeybindingsAtom } from "../../state/server";
 import { silan } from "../../state/silan";
 import { SilanComputerGatePopover } from "./SilanComputerGatePopover";
 import { SilanMachineMenu } from "./SilanMachineMenu";
-import { resolveSilanMachineDisplayLabel } from "./silanMachineLabel.logic";
+import { useSilanReturnToChat } from "./silanNavigation";
+import { silanEnvironmentSearch } from "./silanSearch";
 import {
   rememberSilanRouteSelection,
   setSilanActivePanel,
   useSilanShellEnvironmentState,
 } from "./silanShellState";
 import { isSilanComputerGated } from "./silanUnconnectedSidebar.logic";
-import { startNewSilanTopic } from "../../shortcuts/silanShortcutNavigation";
 
 const noCapability = Atom.make(false);
 
-const STROKE_VAR_BY_TONE: Record<SilanFlowerStrokeTone, string> = {
-  cobalt: "var(--silan-header-cobalt)",
-  ochre: "var(--silan-header-ochre)",
-  brick: "var(--silan-header-brick)",
-  idleGrey: "var(--silan-header-idle-grey)",
-  errorGrey: "var(--silan-header-error-grey)",
-};
+// Official assets/silan/symbol/silan-quarter.svg geometry (viewBox -1 -1 1 1).
+const SILAN_QUARTER_PATH =
+  "M-0.4261 -0.5864C-0.4315 -0.6224 -0.4329 -0.6576 -0.4295 -0.6913C-0.4235 -0.7518 -0.4017 -0.8073 -0.3641 -0.8536C-0.3265 -0.8998 -0.2732 -0.9369 -0.2098 -0.9619C-0.1688 -0.9782 -0.1236 -0.9893 -0.0769 -0.9952C-0.0554 -0.9794 -0.0288 -0.97 0 -0.97L0 -0.2C-0.1105 -0.2 -0.2 -0.1105 -0.2 0L-0.9623 0C-0.9717 -0.0305 -0.9776 -0.0634 -0.9797 -0.0977C-0.9824 -0.1418 -0.9791 -0.1882 -0.9703 -0.2344C-0.9375 -0.258 -0.9162 -0.2964 -0.9162 -0.3399C-0.9162 -0.3542 -0.9185 -0.3679 -0.9227 -0.3807C-0.9027 -0.4233 -0.8781 -0.4628 -0.85 -0.4968C-0.8066 -0.5493 -0.7549 -0.5886 -0.6993 -0.61C-0.6436 -0.6315 -0.5842 -0.6351 -0.5248 -0.6222C-0.4917 -0.615 -0.4586 -0.6027 -0.4261 -0.5864Z";
 
 function HeaderIconTooltip({ label, children }: { label: string; children: ReactElement }) {
   return (
@@ -52,55 +53,11 @@ function HeaderIconTooltip({ label, children }: { label: string; children: React
   );
 }
 
-function formatLocalSyncClock(iso: string | null, locale: string): string | null {
-  if (!iso) return null;
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(parsed);
-}
-
-function renderFlowerLayer(layer: SilanHeaderFlowerLayer, index: number) {
-  const stroke = STROKE_VAR_BY_TONE[layer.tone];
-  const commonProps = {
-    d: SILAN_FLOWER_PATH,
-    stroke,
-    strokeWidth: layer.strokeWidth,
-    opacity: layer.opacity,
-    fill: "none" as const,
-    vectorEffect: "non-scaling-stroke" as const,
-    strokeLinejoin: "round" as const,
-    ...(layer.dashed ? { strokeDasharray: "3 4" } : {}),
-  };
-
-  if (layer.rotationDelaySeconds !== undefined) {
-    const rotatingPath = (
-      <path
-        data-rotating=""
-        style={{ animationDelay: `${layer.rotationDelaySeconds}s` }}
-        {...commonProps}
-      />
-    );
-    if (layer.translate) {
-      return (
-        <g key={index} transform={`translate(${layer.translate[0]} ${layer.translate[1]})`}>
-          {rotatingPath}
-        </g>
-      );
-    }
-    return <g key={index}>{rotatingPath}</g>;
-  }
-
-  const transform = layer.translate
-    ? `translate(${layer.translate[0]} ${layer.translate[1]})`
-    : layer.scale !== undefined
-      ? `scale(${layer.scale})`
-      : undefined;
-
-  return <path key={index} transform={transform} {...commonProps} />;
+function toolRowClass(active: boolean): string {
+  return cn(
+    "relative flex h-7.5 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-start text-xs leading-5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-40",
+    active ? "bg-silan-row-on font-medium text-foreground" : "font-normal text-muted-foreground",
+  );
 }
 
 export function SilanSidebarHeader({
@@ -109,11 +66,12 @@ export function SilanSidebarHeader({
   readonly machineSlot?: ReactNode;
 } = {}) {
   const gt = useGT();
-  const locale = useLocale();
   const navigate = useNavigate();
   const router = useRouter();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const { isMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const { environments } = useEnvironments();
+  const returnToChat = useSilanReturnToChat();
   const {
     now,
     pathname,
@@ -124,7 +82,7 @@ export function SilanSidebarHeader({
     selection,
     threads,
     delegatedUnderParentKeys,
-    headerState,
+    waitingCount,
   } = useSilanShellEnvironmentState();
 
   const canViewWork = useAtomValue(
@@ -135,23 +93,11 @@ export function SilanSidebarHeader({
     environmentId === null ? noCapability : silan.memoryCapability(environmentId),
   );
 
-  // Fade ~150ms only when the header conclusion/count/period shifts after initial mount.
-  const [fadeState, setFadeState] = useState({
-    signature: headerState.signature,
-    faded: false,
-  });
-  if (fadeState.signature !== headerState.signature) {
-    setFadeState({ signature: headerState.signature, faded: true });
-  }
-
   const selectedEnvironment = environments.find((env) => env.environmentId === environmentId);
   const isNoComputer = isSilanComputerGated(selection);
   const noComputerConnected = isNoComputer || environments.length === 0;
-  const showEnvironmentSwitcher = environments.length > 0;
-  const machineLabel = resolveSilanMachineDisplayLabel(
-    selectedEnvironment?.label,
-    gt("This machine", { $context: "silan machine fallback label" }),
-  );
+  const showEnvironmentSwitcher = !isNoComputer && environments.length > 0;
+  const panelReady = !noComputerConnected && environmentId !== null && selection.status === "ready";
 
   const attentionByEnvironment = new Map<EnvironmentId, number>();
   if (showEnvironmentSwitcher) {
@@ -170,101 +116,37 @@ export function SilanSidebarHeader({
       (attentionByEnvironment.get(env.environmentId) ?? 0) > 0,
   );
 
-  const periodLabels: Record<SilanDayPeriod, string> = {
-    morning: gt("morning", { $context: "silan header time of day" }),
-    afternoon: gt("afternoon", { $context: "silan header time of day" }),
-    evening: gt("evening", { $context: "silan header time of day" }),
-    lateNight: gt("late night", { $context: "silan header time of day" }),
-  };
-  const weekdayLabel = new Intl.DateTimeFormat(locale, { weekday: "short" }).format(now);
-  const dayLine = `${weekdayLabel} · ${periodLabels[headerState.period]}`;
-
-  const flowerStatusLabels: Record<SilanHeaderState["kind"], string> = {
-    idle: gt("Idle", { $context: "silan status label" }),
-    work: gt("Working", { $context: "silan status label" }),
-    wait: gt("Needs approval", { $context: "silan status label" }),
-    done: gt("Done", { $context: "silan status label" }),
-    err: gt("Failed", { $context: "silan status label" }),
-    off: gt("Offline", { $context: "silan status label" }),
-  };
-
-  const isChinese = locale.toLowerCase().startsWith("zh");
-  const countText = (count: number) => (isChinese ? formatSilanChineseCount(count) : String(count));
-
-  const sentenceText = (() => {
-    if (noComputerConnected) {
-      return gt(
-        "No computer connected yet. Once connected, your spaces and conversations will appear here.",
-        { $context: "silan header no computer connected sentence" },
-      );
-    }
-    const { sentence } = headerState;
-    switch (sentence.kind) {
-      case "offline": {
-        const time = formatLocalSyncClock(sentence.lastSyncedAt, locale);
-        return time
-          ? gt("Can't reach {machine}. As of {time}.", {
-              machine: machineLabel,
-              time,
-              $context: "silan header offline with timestamp",
-            })
-          : gt("Can't reach {machine}. Reconnecting.", {
-              machine: machineLabel,
-              $context: "silan header offline reconnecting",
-            });
-      }
-      case "failed":
-        return gt(
-          "{count, plural, one {One task could not finish. Paused for your review.} other {{countText} tasks could not finish. Paused for your review.}}",
-          {
-            count: sentence.count,
-            countText: countText(sentence.count),
-            $context: "silan header failed sentence",
-          },
-        );
-      case "waiting":
-        return gt(
-          "{count, plural, one {One item awaits your decision. The rest can wait.} other {{countText} items await your decision. The rest can wait.}}",
-          {
-            count: sentence.count,
-            countText: countText(sentence.count),
-            $context: "silan header waiting sentence",
-          },
-        );
-      case "working":
-        return sentence.selfApprovedTodayCount > 0
-          ? gt(
-              "{count, plural, one {Handled one routine item today. Following the rest.} other {Handled {countText} routine items today. Following the rest.}}",
-              {
-                count: sentence.selfApprovedTodayCount,
-                countText: countText(sentence.selfApprovedTodayCount),
-                $context: "silan header working self-approved sentence",
-              },
-            )
-          : gt(
-              "{count, plural, one {One task is in progress. I'm following it.} other {{countText} tasks are in progress. I'm following them.}}",
-              {
-                count: sentence.count,
-                countText: countText(sentence.count),
-                $context: "silan header working sentence",
-              },
-            );
-      case "done":
-        return gt(
-          "{count, plural, one {Completed one task today. Ready whenever you are.} other {Completed {countText} tasks today. Ready whenever you are.}}",
-          {
-            count: sentence.count,
-            countText: countText(sentence.count),
-            $context: "silan header done sentence",
-          },
-        );
-      case "idle":
-        return null;
-    }
-  })();
-
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
+  };
+
+  const rememberCurrentSelection = () => {
+    if (onSilanRoute || pathname === "/notes" || pathname.startsWith("/notes/")) {
+      rememberSilanRouteSelection({
+        explicitEnvironmentId,
+        resolvedEnvironmentId: environmentId,
+        conversationId: activeConversationId,
+      });
+    }
+  };
+
+  const openGlobalSearch = () => {
+    closeMobile();
+    if (isCommandPaletteMounted()) {
+      openCommandPalette();
+      return;
+    }
+    const isMac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "k",
+        code: "KeyK",
+        metaKey: isMac,
+        ctrlKey: !isMac,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   };
 
   const openInboxPage = () => {
@@ -280,16 +162,10 @@ export function SilanSidebarHeader({
       });
       return;
     }
-    if (onSilanRoute || pathname === "/notes") {
-      rememberSilanRouteSelection({
-        explicitEnvironmentId,
-        resolvedEnvironmentId: environmentId,
-        conversationId: activeConversationId,
-      });
-    }
+    rememberCurrentSelection();
     void navigate({
       to: "/inbox",
-      search: explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
+      search: silanEnvironmentSearch(explicitEnvironmentId),
     });
   };
 
@@ -306,16 +182,20 @@ export function SilanSidebarHeader({
       });
       return;
     }
-    if (onSilanRoute || pathname === "/notes") {
-      rememberSilanRouteSelection({
-        explicitEnvironmentId,
-        resolvedEnvironmentId: environmentId,
-        conversationId: activeConversationId,
-      });
-    }
+    rememberCurrentSelection();
     void navigate({
       to: "/her",
-      search: explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId },
+      search: silanEnvironmentSearch(explicitEnvironmentId),
+    });
+  };
+
+  const openNotesPage = () => {
+    closeMobile();
+    setSilanActivePanel(null);
+    rememberCurrentSelection();
+    void navigate({
+      to: "/notes",
+      search: silanEnvironmentSearch(explicitEnvironmentId),
     });
   };
 
@@ -335,7 +215,7 @@ export function SilanSidebarHeader({
     const destination =
       pathname === "/inbox"
         ? "/inbox"
-        : pathname === "/notes"
+        : pathname === "/notes" || pathname.startsWith("/notes/")
           ? "/notes"
           : pathname === "/her"
             ? "/her"
@@ -346,24 +226,25 @@ export function SilanSidebarHeader({
     });
   };
 
+  const searchLabel = gt("Search");
   const needsYouLabel = gt("Pending", { $context: "silan sidebar header button" });
   const remembersLabel = gt("Memory", { $context: "silan sidebar header button" });
+  const notesLabel = gt("Notes");
   const newTopicLabel = gt("New topic");
   const closeSidebarLabel = gt("Close sidebar");
-  const panelReady = !noComputerConnected && environmentId !== null && selection.status === "ready";
-  const effectiveFlowerKind: SilanHeaderState["kind"] = noComputerConnected
-    ? "off"
-    : headerState.kind;
-  const effectiveFlowerLayers: ReadonlyArray<SilanHeaderFlowerLayer> = noComputerConnected
-    ? [
-        {
-          tone: "idleGrey",
-          strokeWidth: 1.1,
-          opacity: 0.78,
-          dashed: true,
-        },
-      ]
-    : headerState.flower.layers;
+
+  const toggleShortcut = shortcutLabelForCommand(keybindings, "sidebar.toggle");
+  const toggleSidebarLabel = toggleShortcut
+    ? gt("Toggle main sidebar ({shortcut})", { shortcut: toggleShortcut })
+    : gt("Toggle main sidebar");
+
+  const isMac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
+  const searchShortcutLabel =
+    shortcutLabelForCommand(keybindings, "commandPalette.toggle") ?? (isMac ? "⌘K" : "Ctrl+K");
+
+  const inboxActive = pathname === "/inbox";
+  const memoryActive = pathname === "/her";
+  const notesActive = pathname === "/notes" || pathname.startsWith("/notes/");
 
   const machineMenuNode =
     machineSlot !== undefined ? (
@@ -386,83 +267,57 @@ export function SilanSidebarHeader({
           void navigate({ to: "/settings/connections" });
         }}
       />
-    ) : (
-      <button
-        type="button"
-        data-silan-machine-pill="unconnected"
-        onClick={() => {
-          closeMobile();
-          void navigate({ to: "/settings/connections" });
-        }}
-        className={cn(
-          "[-webkit-app-region:no-drag] inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-silan-row px-2.5 font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-silan-row-on hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          isMobile ? "h-6 text-2xs" : "h-6 text-xs",
-        )}
-      >
-        <span
-          aria-hidden="true"
-          className="size-1.5 shrink-0 rounded-full border border-muted-foreground/80"
-        />
-        <span>{gt("No computer connected", { $context: "silan unconnected capsule" })}</span>
-        <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0" />
-      </button>
-    );
+    ) : null;
 
-  const wordmarkNode = (
-    <span
-      data-silan-wordmark=""
-      className="text-xl leading-6.5 font-normal tracking-tight text-foreground"
+  const brandLockup = (
+    <button
+      type="button"
+      onClick={() => void returnToChat({ onBeforeNavigate: closeMobile })}
+      className="[-webkit-app-region:no-drag] inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-md py-1 pe-1 outline-none transition-opacity hover:opacity-88 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      {"Silan"}
-    </span>
+      <span
+        data-silan-brand-mark=""
+        aria-hidden="true"
+        className="inline-flex size-4.5 shrink-0 items-end justify-end overflow-hidden rounded-sm bg-(--silan-cobalt) text-(--silan-white)"
+      >
+        <svg viewBox="-1 -1 1 1" className="size-3.75">
+          <path d={SILAN_QUARTER_PATH} fill="currentColor" />
+        </svg>
+      </span>
+      <span data-silan-wordmark="" className="text-base leading-5 font-normal text-foreground">
+        {"Silan"}
+      </span>
+    </button>
   );
 
-  if (isNoComputer) {
-    return (
-      <header
-        data-silan-header=""
-        data-drawer={isMobile ? "true" : undefined}
-        data-unconnected="true"
-        className={cn(
-          "relative flex h-11 shrink-0 items-center justify-between gap-2",
-          isMobile ? "px-3.5" : "px-3.5",
-          isElectron && "drag-region",
-        )}
-      >
-        {wordmarkNode}
-        <div className="[-webkit-app-region:no-drag] flex shrink-0 items-center gap-0.5">
-          <SilanComputerGatePopover
-            feature="inbox"
-            side="bottom"
-            align="end"
-            onAfterAction={closeMobile}
-            trigger={
+  return (
+    <header
+      data-silan-header=""
+      data-drawer={isMobile ? "true" : undefined}
+      data-unconnected={isNoComputer ? "true" : undefined}
+      className={cn(
+        "relative shrink-0",
+        isElectron && !isMobile && isMac && "pt-7",
+        isElectron && "drag-region",
+      )}
+    >
+      <div className="flex h-11 min-w-0 items-center gap-1.5 px-3">
+        {brandLockup}
+        {machineMenuNode}
+        <div className="[-webkit-app-region:no-drag] ms-auto flex shrink-0 items-center gap-0.5">
+          {!isNoComputer ? (
+            <HeaderIconTooltip label={newTopicLabel}>
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={needsYouLabel}
-                data-silan-gated="no-computer"
+                aria-label={newTopicLabel}
+                disabled={noComputerConnected}
+                onClick={startNewTopic}
               >
-                <InboxIcon className="opacity-45" strokeWidth={1.5} />
+                <SquarePenIcon strokeWidth={1.6} />
               </Button>
-            }
-          />
-          <SilanComputerGatePopover
-            feature="memories"
-            side="bottom"
-            align="end"
-            onAfterAction={closeMobile}
-            trigger={
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={remembersLabel}
-                data-silan-gated="no-computer"
-              >
-                <BookIcon className="opacity-45" strokeWidth={1.5} />
-              </Button>
-            }
-          />
+            </HeaderIconTooltip>
+          ) : null}
           {isMobile ? (
             <HeaderIconTooltip label={closeSidebarLabel}>
               <Button
@@ -474,188 +329,164 @@ export function SilanSidebarHeader({
                 <XIcon strokeWidth={1.6} />
               </Button>
             </HeaderIconTooltip>
-          ) : null}
-        </div>
-      </header>
-    );
-  }
-
-  if (isMobile) {
-    return (
-      <header
-        data-silan-header=""
-        data-drawer="true"
-        data-selected={onSilanRoute ? "" : undefined}
-        className={cn("relative shrink-0 px-4 pt-3.5 pb-2.5", isElectron && "drag-region")}
-      >
-        <svg
-          key={`flower-${noComputerConnected ? "unconnected" : fadeState.signature}`}
-          data-silan-header-flower=""
-          data-flower-state={effectiveFlowerKind}
-          data-silan-header-fade={!noComputerConnected && fadeState.faded ? "" : undefined}
-          role="img"
-          aria-label={flowerStatusLabels[effectiveFlowerKind]}
-          viewBox="-1 -1 2 2"
-          className="pointer-events-none absolute overflow-visible"
-        >
-          {effectiveFlowerLayers.map(renderFlowerLayer)}
-        </svg>
-
-        <div className="relative z-10 flex min-w-0 items-center gap-1.5">
-          {wordmarkNode}
-          {machineMenuNode}
-          <div className="[-webkit-app-region:no-drag] ms-auto flex shrink-0 items-center gap-0.5">
-            <HeaderIconTooltip label={needsYouLabel}>
-              <Button
-                size="icon-xs"
-                variant={pathname === "/inbox" ? "secondary" : "ghost-muted"}
-                aria-label={needsYouLabel}
-                aria-current={pathname === "/inbox" ? "page" : undefined}
-                disabled={!panelReady || !canViewInbox}
-                onClick={openInboxPage}
-              >
-                <InboxIcon strokeWidth={1.5} />
-              </Button>
-            </HeaderIconTooltip>
-            <HeaderIconTooltip label={remembersLabel}>
-              <Button
-                size="icon-xs"
-                variant={pathname === "/her" ? "secondary" : "ghost-muted"}
-                aria-label={remembersLabel}
-                aria-current={pathname === "/her" ? "page" : undefined}
-                disabled={!panelReady || !canViewMemory}
-                onClick={openRemembersPage}
-              >
-                <BookIcon strokeWidth={1.5} />
-              </Button>
-            </HeaderIconTooltip>
-            <HeaderIconTooltip label={newTopicLabel}>
+          ) : (
+            <HeaderIconTooltip label={toggleSidebarLabel}>
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={newTopicLabel}
-                disabled={noComputerConnected}
-                onClick={startNewTopic}
+                aria-label={gt("Toggle main sidebar")}
+                onClick={toggleSidebar}
               >
-                <SquarePenIcon strokeWidth={1.5} />
+                <PanelLeftIcon strokeWidth={1.6} />
               </Button>
             </HeaderIconTooltip>
-            <HeaderIconTooltip label={closeSidebarLabel}>
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={closeSidebarLabel}
-                onClick={() => setOpenMobile(false)}
-              >
-                <XIcon strokeWidth={1.6} />
-              </Button>
-            </HeaderIconTooltip>
-          </div>
+          )}
         </div>
-
-        <p
-          key={`sentence-${fadeState.signature}`}
-          data-silan-header-fade={fadeState.faded ? "" : undefined}
-          className="relative z-10 mt-1 truncate text-2xs leading-3.75 text-muted-foreground"
-        >
-          <span>{dayLine}</span>
-          {sentenceText ? (
-            <>
-              <span aria-hidden="true">{" · "}</span>
-              <span>{sentenceText}</span>
-            </>
-          ) : null}
-        </p>
-      </header>
-    );
-  }
-
-  return (
-    <header
-      data-silan-header=""
-      data-selected={onSilanRoute ? "" : undefined}
-      className={cn(
-        "relative shrink-0 px-(--silan-hdr-px) pt-(--silan-hdr-pt) pb-2.5",
-        isElectron && "drag-region",
-      )}
-    >
-      <svg
-        key={`flower-${noComputerConnected ? "unconnected" : fadeState.signature}`}
-        data-silan-header-flower=""
-        data-flower-state={effectiveFlowerKind}
-        data-silan-header-fade={!noComputerConnected && fadeState.faded ? "" : undefined}
-        role="img"
-        aria-label={flowerStatusLabels[effectiveFlowerKind]}
-        viewBox="-1 -1 2 2"
-        className="pointer-events-none absolute overflow-visible"
-      >
-        {effectiveFlowerLayers.map(renderFlowerLayer)}
-      </svg>
-
-      <div className="relative z-10 flex min-w-0 flex-wrap items-center gap-2 pr-10">
-        {wordmarkNode}
-        {machineMenuNode}
       </div>
 
-      <p className="relative z-10 mt-1 text-2xs leading-3.75 text-muted-foreground">{dayLine}</p>
-      {sentenceText ? (
-        <p
-          key={`sentence-${noComputerConnected ? "unconnected" : fadeState.signature}`}
-          data-silan-header-sentence=""
-          data-silan-header-fade={!noComputerConnected && fadeState.faded ? "" : undefined}
-          className={cn(
-            "relative z-10 mt-1 pr-9",
-            noComputerConnected || headerState.kind === "off"
-              ? "text-muted-foreground"
-              : "text-foreground",
-          )}
-        >
-          {sentenceText}
-        </p>
-      ) : null}
-
-      <div
-        className={cn(
-          "[-webkit-app-region:no-drag] relative z-10 mt-1.5 -ms-1.5 flex items-center gap-0.5",
-          noComputerConnected && "opacity-35",
-        )}
+      <nav
+        aria-label={gt("Workspace tools")}
+        data-silan-global-tools=""
+        className="[-webkit-app-region:no-drag] flex flex-col gap-0.5 px-2 pb-1.5"
       >
-        <HeaderIconTooltip label={needsYouLabel}>
-          <Button
-            size="icon-sm"
-            variant={pathname === "/inbox" ? "secondary" : "ghost-muted"}
+        <button
+          type="button"
+          data-silan-row=""
+          data-silan-tool="search"
+          aria-label={searchLabel}
+          onClick={openGlobalSearch}
+          className={toolRowClass(false)}
+        >
+          <SearchIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+          <span className="min-w-0 flex-1 truncate">{searchLabel}</span>
+          <kbd className="ms-auto shrink-0 font-sans text-2xs text-muted-foreground/70">
+            {searchShortcutLabel}
+          </kbd>
+        </button>
+
+        {isNoComputer ? (
+          <SilanComputerGatePopover
+            feature="inbox"
+            side="bottom"
+            align="start"
+            onAfterAction={closeMobile}
+            trigger={
+              <button
+                type="button"
+                data-silan-row=""
+                data-silan-tool="inbox"
+                data-silan-gated="no-computer"
+                aria-label={needsYouLabel}
+                aria-current={inboxActive ? "page" : undefined}
+                className={cn(toolRowClass(inboxActive), "opacity-55 hover:opacity-80")}
+              >
+                <InboxIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+                <span className="min-w-0 flex-1 truncate">{needsYouLabel}</span>
+              </button>
+            }
+          />
+        ) : (
+          <button
+            type="button"
+            data-silan-row=""
+            data-silan-tool="inbox"
+            data-selected={inboxActive ? "" : undefined}
             aria-label={needsYouLabel}
-            aria-current={pathname === "/inbox" ? "page" : undefined}
+            aria-current={inboxActive ? "page" : undefined}
             disabled={!panelReady || !canViewInbox}
             onClick={openInboxPage}
+            className={toolRowClass(inboxActive)}
           >
-            <InboxIcon strokeWidth={1.5} />
-          </Button>
-        </HeaderIconTooltip>
-        <HeaderIconTooltip label={remembersLabel}>
-          <Button
-            size="icon-sm"
-            variant={pathname === "/her" ? "secondary" : "ghost-muted"}
+            <InboxIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+            <span className="min-w-0 flex-1 truncate">{needsYouLabel}</span>
+            {waitingCount > 0 ? (
+              <span
+                data-silan-pending-badge=""
+                aria-hidden="true"
+                className="ms-auto inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-silan-ochre-surface px-1.5 text-2xs leading-none font-medium text-silan-ochre-foreground tabular-nums"
+              >
+                {waitingCount}
+              </span>
+            ) : null}
+          </button>
+        )}
+
+        {isNoComputer ? (
+          <SilanComputerGatePopover
+            feature="memories"
+            side="bottom"
+            align="start"
+            onAfterAction={closeMobile}
+            trigger={
+              <button
+                type="button"
+                data-silan-row=""
+                data-silan-tool="memory"
+                data-silan-gated="no-computer"
+                aria-label={remembersLabel}
+                aria-current={memoryActive ? "page" : undefined}
+                className={cn(toolRowClass(memoryActive), "opacity-55 hover:opacity-80")}
+              >
+                <BookIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+                <span className="min-w-0 flex-1 truncate">{remembersLabel}</span>
+              </button>
+            }
+          />
+        ) : (
+          <button
+            type="button"
+            data-silan-row=""
+            data-silan-tool="memory"
+            data-selected={memoryActive ? "" : undefined}
             aria-label={remembersLabel}
-            aria-current={pathname === "/her" ? "page" : undefined}
+            aria-current={memoryActive ? "page" : undefined}
             disabled={!panelReady || !canViewMemory}
             onClick={openRemembersPage}
+            className={toolRowClass(memoryActive)}
           >
-            <BookIcon strokeWidth={1.5} />
-          </Button>
-        </HeaderIconTooltip>
-        <HeaderIconTooltip label={newTopicLabel}>
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            aria-label={newTopicLabel}
-            disabled={noComputerConnected}
-            onClick={startNewTopic}
+            <BookIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+            <span className="min-w-0 flex-1 truncate">{remembersLabel}</span>
+          </button>
+        )}
+
+        {isNoComputer ? (
+          <SilanComputerGatePopover
+            feature="notes"
+            side="bottom"
+            align="start"
+            onAfterAction={closeMobile}
+            trigger={
+              <button
+                type="button"
+                data-silan-row=""
+                data-silan-tool="notes"
+                data-silan-gated="no-computer"
+                aria-label={notesLabel}
+                aria-current={notesActive ? "page" : undefined}
+                className={cn(toolRowClass(notesActive), "opacity-55 hover:opacity-80")}
+              >
+                <FileTextIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+                <span className="min-w-0 flex-1 truncate">{notesLabel}</span>
+              </button>
+            }
+          />
+        ) : (
+          <button
+            type="button"
+            data-silan-row=""
+            data-silan-tool="notes"
+            data-selected={notesActive ? "" : undefined}
+            aria-label={notesLabel}
+            aria-current={notesActive ? "page" : undefined}
+            disabled={!panelReady}
+            onClick={openNotesPage}
+            className={toolRowClass(notesActive)}
           >
-            <SquarePenIcon strokeWidth={1.5} />
-          </Button>
-        </HeaderIconTooltip>
-      </div>
+            <FileTextIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+            <span className="min-w-0 flex-1 truncate">{notesLabel}</span>
+          </button>
+        )}
+      </nav>
     </header>
   );
 }

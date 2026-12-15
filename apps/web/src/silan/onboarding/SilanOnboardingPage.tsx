@@ -106,7 +106,7 @@ function SilanLanguageSwitch({
         onClick={() => onSwitch("zh")}
         className={cn(
           "cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-          isChinese ? "font-semibold text-foreground" : "hover:text-foreground",
+          isChinese ? "font-medium text-foreground" : "hover:text-foreground",
         )}
       >
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- native language toggle */}
@@ -121,7 +121,7 @@ function SilanLanguageSwitch({
         onClick={() => onSwitch("en")}
         className={cn(
           "cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-          !isChinese ? "font-semibold text-foreground" : "hover:text-foreground",
+          !isChinese ? "font-medium text-foreground" : "hover:text-foreground",
         )}
       >
         EN
@@ -271,12 +271,9 @@ export function SilanOnboardingPage({
                 onClick={openConnectComputers}
                 className="cursor-pointer text-center text-sm text-(--silan-cover-subtle) underline-offset-4 hover:text-(--silan-cover-fg) hover:underline focus-visible:outline-2 focus-visible:outline-(--silan-cover-fg) sm:text-left"
               >
-                <T>Connect your other computers</T>
+                <T>Sign in or connect a device</T>
               </button>
             </div>
-            <p className="mt-4 text-xs leading-5 text-(--silan-cover-faint) sm:mt-4.5">
-              <T>Works locally without signing in.</T>
-            </p>
           </div>
 
           <SilanCoverFlower className="absolute -top-22 -right-22 size-56 text-(--silan-cover-fg) opacity-92 sm:-top-65 sm:-right-65 sm:size-155 sm:opacity-96" />
@@ -573,27 +570,6 @@ function SilanOnboardingSetupStep({
 
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground">
-                <T>Coding providers</T>
-              </div>
-              <div className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                {providers == null ? (
-                  <T>Scanning…</T>
-                ) : availableCount > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 text-foreground">
-                    <span
-                      className="size-1.75 shrink-0 rounded-full bg-silan-ok"
-                      aria-hidden="true"
-                    />
-                    <span>{gt("{count} available on this device", { count: availableCount })}</span>
-                  </span>
-                ) : (
-                  <T>Optional · add anytime in Settings</T>
-                )}
-              </div>
-            </div>
-
-            <div className="min-w-0">
-              <div className="text-xs text-muted-foreground">
                 <T>Other computers (optional)</T>
               </div>
               {setupState.connectedOtherComputers > 0 ? (
@@ -611,11 +587,7 @@ function SilanOnboardingSetupStep({
                 </div>
               ) : (
                 <div className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                  {setupState.customComputerName
-                    ? gt("Not signed in · Using {computer} only", {
-                        computer: setupState.customComputerName,
-                      })
-                    : gt("Not signed in · Local to this computer")}
+                  <T>Current device connected</T>
                 </div>
               )}
             </div>
@@ -637,8 +609,8 @@ function SilanOnboardingSetupStep({
             <ShieldIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
             <p>
               <T>
-                Keys and chats stay on this computer. Silan sends anonymous usage stats and error
-                reports (never chat contents), and you can turn this off in Settings.
+                API keys are stored on the connected device. Anonymous usage and error reports never
+                include message contents and can be turned off in Settings.
               </T>
             </p>
           </div>

@@ -221,6 +221,7 @@ import type * as SilanActionGate from "../execution/SilanActionGate.ts";
 import type {
   SilanCreateFromTemplateRunResult,
   SilanProposeFromRunResult,
+  SilanRecordBotSkillLessonResult,
   SilanRunActorBotProfile,
 } from "../execution/SilanBotService.ts";
 import type { SilanMcp } from "../execution/SilanMcp.ts";
@@ -412,7 +413,17 @@ export class SilanService extends Context.Service<
       run: NoteRun,
       botId: SilanBotId,
       spaceId: SilanSpaceId | null,
+      conversationKind?: "main" | "botDirect" | "group" | null,
     ) => Effect.Effect<SilanRunActorBotProfile | undefined, SilanAccessDeniedError>;
+    readonly recordRunBotSkillLesson: (
+      job: SilanJob,
+      run: NoteRun,
+      commandId: CommandId,
+      input: {
+        readonly botId: SilanBotId;
+        readonly lesson: string;
+      },
+    ) => Effect.Effect<SilanRecordBotSkillLessonResult, SilanBotRpcError>;
     readonly listRunBots: (
       job: SilanJob,
       run: NoteRun,

@@ -1,3 +1,4 @@
+import type { SilanNowState } from "@t3tools/client-runtime/state/silan";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type {
   SilanConversationId,
@@ -44,8 +45,16 @@ export function resolveSilanReturnToChatTarget(input: {
   };
 }
 
-export function resolveSilanCollapsedHomeAction(onSilanRoute: boolean): "popover" | "returnToChat" {
-  return onSilanRoute ? "popover" : "returnToChat";
+export function isSilanNowSilentKind(kind: SilanNowState["kind"]): boolean {
+  return kind === "idle" || kind === "work" || kind === "done";
+}
+
+export function resolveSilanCollapsedHomeAction(
+  onSilanRoute: boolean,
+  hasNowAlert = true,
+): "popover" | "expandSidebar" | "returnToChat" {
+  if (!onSilanRoute) return "returnToChat";
+  return hasNowAlert ? "popover" : "expandSidebar";
 }
 
 export function resolveSilanRailSettingsAction(settingsActive: boolean): "close" | "open" {

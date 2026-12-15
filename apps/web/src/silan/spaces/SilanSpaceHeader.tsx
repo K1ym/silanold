@@ -67,13 +67,16 @@ export function SilanSpaceHeaderAndProgress({
   };
 
   return (
-    <>
+    <div className="space-y-3.5 border-b border-border/60 pb-4">
       <header className="flex flex-col items-start gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div className="flex w-full min-w-0 flex-1 items-start gap-3">
-          <SilanSpaceSeal space={space} state={spaceRingState} size="lg" />
+        <div className="flex w-full min-w-0 flex-1 items-start gap-2.5">
+          <SilanSpaceSeal space={space} state={spaceRingState} size="md" />
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 data-silan-display="" className="text-xl font-medium text-foreground">
+              <h1
+                data-silan-display=""
+                className="text-xl leading-7 font-medium tracking-tight text-foreground"
+              >
                 {space.title}
               </h1>
             </div>
@@ -109,7 +112,7 @@ export function SilanSpaceHeaderAndProgress({
                   setGoalDraft(space.goal);
                   setEditingGoal(true);
                 }}
-                className="block cursor-pointer text-start text-sm text-muted-foreground hover:text-foreground"
+                className="block cursor-pointer text-start text-sm leading-6 font-normal text-muted-foreground hover:text-foreground"
               >
                 {space.goal || gt("Add a goal")}
               </button>
@@ -153,14 +156,14 @@ export function SilanSpaceHeaderAndProgress({
       <section
         aria-label={gt("Progress")}
         data-silan-space-progress=""
-        className="space-y-3 rounded-xl bg-silan-mist p-4"
+        className="space-y-2 border-t border-border/50 pt-3"
       >
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 font-medium text-foreground">
             <span>
               <T>Progress</T>
             </span>
-            <span className="font-normal text-muted-foreground">
+            <span className="font-normal text-muted-foreground tabular-nums">
               · {formatDayAwareTimestamp(space.progress.updatedAt, "locale")}
             </span>
           </div>
@@ -222,13 +225,15 @@ export function SilanSpaceHeaderAndProgress({
             </div>
           </div>
         ) : (
-          <dl className="space-y-2 text-xs leading-relaxed">
+          <dl className="space-y-1.5 text-xs leading-relaxed">
             <div className="flex items-baseline gap-2.5">
               <dt className="flex w-16 shrink-0 items-center gap-1.5 text-muted-foreground">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
                 <T context="silan space progress status">Status</T>
               </dt>
-              <dd className="min-w-0 flex-1 text-foreground">{space.progress.whereWeAre}</dd>
+              <dd className="min-w-0 flex-1 font-normal text-foreground">
+                {space.progress.whereWeAre}
+              </dd>
             </div>
             <div className="flex items-baseline gap-2.5">
               <dt className="flex w-16 shrink-0 items-center gap-1.5 text-muted-foreground">
@@ -243,7 +248,7 @@ export function SilanSpaceHeaderAndProgress({
               </dt>
               <dd
                 className={cn(
-                  "min-w-0 flex-1",
+                  "min-w-0 flex-1 font-normal",
                   space.progress.blockedOn
                     ? "text-silan-ochre-foreground"
                     : "text-muted-foreground",
@@ -261,12 +266,14 @@ export function SilanSpaceHeaderAndProgress({
                   />
                   <T context="silan space progress next">Next</T>
                 </dt>
-                <dd className="min-w-0 flex-1 text-foreground">{space.progress.nextStep}</dd>
+                <dd className="min-w-0 flex-1 font-normal text-foreground">
+                  {space.progress.nextStep}
+                </dd>
               </div>
             ) : null}
           </dl>
         )}
       </section>
-    </>
+    </div>
   );
 }

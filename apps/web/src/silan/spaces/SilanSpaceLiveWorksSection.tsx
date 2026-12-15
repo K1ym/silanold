@@ -200,10 +200,10 @@ export function SilanSpaceLiveWorksSection({
   };
 
   return (
-    <section data-silan-space-live-works="" aria-label={gt("Live works")} className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section data-silan-space-live-works="" aria-label={gt("Live works")} className="space-y-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <h2 className="font-medium text-muted-foreground">
+          <h2 className="font-medium text-foreground">
             <T>Decisions & active branches</T>
           </h2>
           {totalCount > 0 ? <span className="tabular-nums">{totalCount}</span> : null}
@@ -232,10 +232,7 @@ export function SilanSpaceLiveWorksSection({
       </div>
 
       {totalCount === 0 ? (
-        <div
-          data-silan-space-live-works-empty=""
-          className="rounded-xl bg-silan-mist px-4 py-3 text-xs text-muted-foreground"
-        >
+        <div data-silan-space-live-works-empty="" className="py-2.5 text-xs text-muted-foreground">
           <T>No delegated tasks in this space yet.</T>
         </div>
       ) : (

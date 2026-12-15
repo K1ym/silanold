@@ -50,9 +50,12 @@ import {
   resolveSilanInboxCardShortcutButtons,
   resolveSilanInboxKeyboardAction,
   stepSilanInboxSelection,
+  type SilanInboxCard,
+  type SilanInboxCategory,
   type SilanInboxSearch,
   type SilanInboxSourceLink,
 } from "./silanInbox.logic";
+import { formatInboxKindLabel } from "./silanInboxLabels";
 import { useSilanInboxActions } from "./useSilanInboxActions";
 import "./silanInbox.css";
 
@@ -92,7 +95,10 @@ export function SilanInboxPage({ search }: { readonly search: SilanInboxSearch }
           <h1 className="min-w-0 truncate text-sm font-medium">{inboxTitle}</h1>
         </WorkspacePageHeader>
         <div className="flex flex-1 items-center justify-center overflow-auto scrollbar-gutter-both">
-          <SilanPaper width="note" className="flex flex-col items-center gap-4 text-center">
+          <SilanPaper
+            width="note"
+            className="mx-auto flex w-full max-w-165 flex-col items-center gap-4 px-6 text-center sm:px-12 lg:px-16"
+          >
             <SilanEmptyIllustration
               id={selection.status === "offline" ? "offline" : "inbox-clear"}
               maxWidthPx={180}
@@ -178,7 +184,7 @@ function SilanInboxConnectedView({
   );
   const notesQuery = useEnvironmentQuery(
     notesSupported
-      ? silan.notes.list({ environmentId, input: { lifecycle: "active", limit: 32 } })
+      ? silan.notes.list({ environmentId, input: { lifecycle: "active", limit: 200 } })
       : null,
   );
 
@@ -526,8 +532,8 @@ function SilanInboxConnectedView({
         </WorkspacePageHeader>
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="flex min-h-full flex-col px-5 py-6 sm:px-9 sm:pt-7 sm:pb-8">
-            <div data-silan-inb-lane="" className="min-h-full flex-1">
+          <div className="flex min-h-full flex-col px-6 py-6 sm:px-12 sm:pt-8 sm:pb-10 lg:px-16">
+            <div data-silan-inb-lane="" className="mx-auto min-h-full w-full max-w-165 flex-1">
               {rightPanelState.isOpen ? (
                 <div className="flex justify-end">
                   <Tooltip>
@@ -680,34 +686,60 @@ function SilanInboxConnectedView({
                     </div>
                   ) : (
                     <div className="flex flex-col" data-testid="silan-inbox-list">
-                      {displayedCards.map((card) => (
-                        <SilanInboxCardItem
-                          key={card.key}
-                          environmentId={environmentId}
-                          card={card}
-                          busy={busyCardKey === card.key}
-                          isSelected={selectedCard?.key === card.key}
-                          isPreviewOpen={previewOpenByKey[card.key]}
-                          returnNote={returnNotesByKey[card.key] ?? ""}
-                          nowMs={now.getTime()}
-                          timestampFormat={timestampFormat}
-                          credentials={credentials}
-                          spacesById={spacesById}
-                          onRegisterNode={(node) => {
-                            if (node) cardElementsRef.current.set(card.key, node);
-                            else cardElementsRef.current.delete(card.key);
-                          }}
-                          onSelect={() => setSelectedCardKey(card.key)}
-                          onTogglePreview={() => toggleCardPreview(card.key)}
-                          onChangeReturnNote={(next) => setReturnNoteForCard(card.key, next)}
-                          onOpenSourceLink={handleOpenSourceLink}
-                          onOpenTopicById={openConversation}
-                          onExecuteMutation={(cardKey, mutation, note) =>
-                            void executeMutation(cardKey, mutation, note)
+                      {(() => {
+                        const groups: Array<{
+                          readonly category: SilanInboxCategory;
+                          readonly cards: SilanInboxCard[];
+                        }> = [];
+                        for (const card of displayedCards) {
+                          const last = groups.at(-1);
+                          if (last && last.category === card.category) {
+                            last.cards.push(card);
+                          } else {
+                            groups.push({ category: card.category, cards: [card] });
                           }
-                          onWorkUpdated={() => ownerWorksQuery.refresh()}
-                        />
-                      ))}
+                        }
+                        const showGroupHeaders = groups.length > 1;
+                        return groups.map((group) => (
+                          <section key={group.category} data-silan-inb-group={group.category}>
+                            {showGroupHeaders ? (
+                              <div data-silan-inb-group-hd="">
+                                <span>{formatInboxKindLabel(group.category, gt)}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{group.cards.length}</span>
+                              </div>
+                            ) : null}
+                            {group.cards.map((card) => (
+                              <SilanInboxCardItem
+                                key={card.key}
+                                environmentId={environmentId}
+                                card={card}
+                                busy={busyCardKey === card.key}
+                                isSelected={selectedCard?.key === card.key}
+                                isPreviewOpen={previewOpenByKey[card.key]}
+                                returnNote={returnNotesByKey[card.key] ?? ""}
+                                nowMs={now.getTime()}
+                                timestampFormat={timestampFormat}
+                                credentials={credentials}
+                                spacesById={spacesById}
+                                onRegisterNode={(node) => {
+                                  if (node) cardElementsRef.current.set(card.key, node);
+                                  else cardElementsRef.current.delete(card.key);
+                                }}
+                                onSelect={() => setSelectedCardKey(card.key)}
+                                onTogglePreview={() => toggleCardPreview(card.key)}
+                                onChangeReturnNote={(next) => setReturnNoteForCard(card.key, next)}
+                                onOpenSourceLink={handleOpenSourceLink}
+                                onOpenTopicById={openConversation}
+                                onExecuteMutation={(cardKey, mutation, note) =>
+                                  void executeMutation(cardKey, mutation, note)
+                                }
+                                onWorkUpdated={() => ownerWorksQuery.refresh()}
+                              />
+                            ))}
+                          </section>
+                        ));
+                      })()}
                     </div>
                   )}
                 </>

@@ -180,7 +180,13 @@ export function SilanHerRestoreBanner({
   return (
     <div data-silan-her-host-note="" data-restoration-id={restoration.restorationId} role="status">
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-silan-ochre-foreground">{title}</div>
+        <div className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+          <span
+            aria-hidden="true"
+            className="inline-block size-1.5 shrink-0 rounded-full bg-silan-ochre"
+          />
+          <span>{title}</span>
+        </div>
         <p className="mt-0.75 text-xs leading-4.75 text-muted-foreground">{body}</p>
       </div>
       <div className="flex shrink-0 items-center gap-1">

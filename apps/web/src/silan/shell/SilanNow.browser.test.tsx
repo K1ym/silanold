@@ -16,9 +16,7 @@ import { waitForSettledPopup } from "../../../test/popup";
 import { render } from "../../../test/render";
 
 const commandCalls: Array<{ readonly label: string; readonly payload: unknown }> = [];
-const settingsUpdates: Array<Record<string, unknown>> = [];
 const dismissedKeys: string[] = [];
-let focusComposerCount = 0;
 
 const mockState = {
   environments: [] as Array<{
@@ -34,7 +32,6 @@ const mockState = {
   status: "ready" as "ready" | "offline" | "loading",
   waitingCount: 0,
   approveStartStatus: undefined as "queued_to_start" | "started" | "blocked" | undefined,
-  silanDelegation: undefined as Record<string, unknown> | undefined,
   facts: {
     period: "afternoon",
     offline: false,
@@ -49,9 +46,7 @@ const mockState = {
 
 function setup(overrides: Partial<typeof mockState> = {}) {
   commandCalls.length = 0;
-  settingsUpdates.length = 0;
   dismissedKeys.length = 0;
-  focusComposerCount = 0;
   const localId = EnvironmentId.make("env-local");
   Object.assign(mockState, {
     environments: [{ environmentId: localId, label: "Local", connection: { phase: "connected" } }],
@@ -63,7 +58,6 @@ function setup(overrides: Partial<typeof mockState> = {}) {
     status: "ready",
     waitingCount: 0,
     approveStartStatus: undefined,
-    silanDelegation: undefined,
     facts: {
       period: "afternoon",
       offline: false,
@@ -77,31 +71,6 @@ function setup(overrides: Partial<typeof mockState> = {}) {
     ...overrides,
   });
 }
-
-vi.mock(import("../../hooks/useSettings"), async (original) => ({
-  ...(await original()),
-  useEnvironmentSettings: () =>
-    ({
-      silanDelegation: mockState.silanDelegation,
-    }) as never,
-  useUpdateEnvironmentSettings: () => (patch: Record<string, unknown>) => {
-    settingsUpdates.push(patch);
-    if (patch.silanDelegation && typeof patch.silanDelegation === "object") {
-      mockState.silanDelegation = {
-        ...mockState.silanDelegation,
-        ...(patch.silanDelegation as Record<string, unknown>),
-      };
-    }
-  },
-}));
-
-vi.mock(import("../../state/session"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    useEnvironmentScope: () => true,
-  };
-});
 
 vi.mock(import("../../state/environments"), async (original) => {
   const actual = await original();
@@ -178,9 +147,7 @@ vi.mock(import("./silanShellState"), () => {
     dismissSilanNowDoneItem: (key: string) => {
       dismissedKeys.push(key);
     },
-    focusSilanComposer: () => {
-      focusComposerCount += 1;
-    },
+    focusSilanComposer: () => {},
     useSilanShellEnvironmentState: () => ({
       now: new Date(2026, 10, 24, 15, 30, 0),
       pathname: mockState.pathname,
@@ -217,7 +184,7 @@ import { SilanNow } from "./SilanNow";
 import { silanAppShell } from "./SilanShell";
 
 describe("SilanNow", () => {
-  it("renders non-cobalt paper card when idle and cobalt multi-item card with woodblock avatars when waiting", async () => {
+  it("stays silent when idle and renders restrained single-layer strip cards when waiting or errored", async () => {
     setup({ nowState: { kind: "idle" } });
 
     await using screen = await render(
@@ -227,25 +194,7 @@ describe("SilanNow", () => {
       { router: "/silan" },
     );
 
-    const idleSection = screen.getByRole("region", { name: "Now" });
-    await expect.element(idleSection).toHaveAttribute("data-silan-now", "idle");
-    expect(idleSection.element().querySelector('[data-silan-now-card="paper"]')).not.toBeNull();
-    expect(idleSection.element().querySelector('[data-silan-now-card="cobalt"]')).toBeNull();
-    expect(
-      idleSection
-        .element()
-        .querySelector('[data-silan-now-flower="idle"] path')
-        ?.getAttribute("fill"),
-    ).toBe("none");
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "Nothing urgent, ready when you are" }),
-    );
-    expect(focusComposerCount).toBe(1);
-
-    await userEvent.click(screen.getByRole("button", { name: "Autonomy: Usual" }));
-    await userEvent.click(page.getByRole("radio", { name: /Ask me more/ }));
-    expect(settingsUpdates).toEqual([{ silanDelegation: { approval: "user" } }]);
+    expect(screen.container.querySelector("[data-silan-now]")).toBeNull();
 
     const convId = SilanConversationId.make("conv-1");
     const workId = SilanWorkId.make("a".repeat(32));
@@ -312,13 +261,13 @@ describe("SilanNow", () => {
 
     const waitSection = screen.getByRole("region", { name: "Now" });
     await expect.element(waitSection).toHaveAttribute("data-silan-now", "wait");
-    expect(waitSection.element().querySelector('[data-silan-now-card="cobalt"]')).not.toBeNull();
-    expect(waitSection.element().querySelector('[data-silan-now-layer="1"]')).not.toBeNull();
+    expect(waitSection.element().querySelector('[data-silan-now-card="strip"]')).not.toBeNull();
+    expect(waitSection.element().querySelector('[data-silan-now-card="cobalt"]')).toBeNull();
+    expect(waitSection.element().querySelector("[data-silan-now-layer]")).toBeNull();
     expect(
       waitSection.element().querySelector('[data-silan-avatar-kind="composer"]'),
     ).not.toBeNull();
 
-    // Switch to item 2 via pagination dot and approve the Bot decision.
     await userEvent.click(screen.getByRole("tab", { name: "Item 2 of 2" }));
     await expect.element(screen.getByText("Push release tag to origin?")).toBeVisible();
     expect(waitSection.element().querySelector('[data-silan-avatar-id="qa"]')).not.toBeNull();
@@ -387,7 +336,7 @@ describe("SilanNow", () => {
     });
   });
 
-  it("opens floating Now popover from collapsed rail status badge, forwards options, and reflects queued_to_start status", async () => {
+  it("hides outer rail when desktop sidebar is expanded and opens floating Now popover from collapsed rail status badge", async () => {
     await page.viewport(1280, 800);
     const convId = SilanConversationId.make("conv-pop");
     const workId = SilanWorkId.make("f".repeat(32));
@@ -430,6 +379,14 @@ describe("SilanNow", () => {
         ],
       },
     });
+
+    await using expandedScreen = await render(
+      <SidebarProvider defaultOpen>
+        <div className="flex">{silanAppShell.rail}</div>
+      </SidebarProvider>,
+      { router: "/silan" },
+    );
+    expect(expandedScreen.container.querySelector("[data-silan-rail]")).toBeNull();
 
     await using screen = await render(
       <SidebarProvider defaultOpen={false}>

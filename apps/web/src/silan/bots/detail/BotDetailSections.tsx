@@ -12,12 +12,26 @@ import type { SilanSpaceId } from "@t3tools/contracts/silan/domain";
 import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ArrowUpRightIcon, GitBranchIcon, SquareIcon, UsersIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  EllipsisIcon,
+  GitBranchIcon,
+  NotebookPenIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  ShieldIcon,
+  SquareIcon,
+  Trash2Icon,
+  UsersIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { SilanComposerBox } from "../../../components/silan/SilanComposerBox";
 import { Button } from "../../../components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../../../components/ui/empty";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../../components/ui/menu";
 import { SidebarInset } from "../../../components/ui/sidebar";
 import { WorkspacePageHeader } from "../../../components/WorkspacePageHeader";
 import {
@@ -30,26 +44,24 @@ import {
   DialogTitle,
 } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../../components/ui/menu";
 import { cn } from "../../../lib/utils";
 import { type deriveProviderInstanceEntries } from "../../../providerInstances";
-import { silanEnvironmentSearch, silanHomeSearch } from "../../shell/silanSearch";
-import { SilanSpaceSeal } from "../../spaces/SilanSpaceSeal";
+import { silanEnvironmentSearch } from "../../shell/silanSearch";
 import { BotDecisionCard } from "../BotDecisionCard";
-import { formatBotActivityShort, formatBotShortRoleBadge } from "../BotProposalAndKeepDialogs";
+import { formatBotActivityShort } from "../BotProposalAndKeepDialogs";
 import {
   deriveBotAvatarRingState,
   type BotDetailTab,
   type BotDirectDispatchReadiness,
+  type BotPermissionTier,
   type ResolvedBotJoinedSpace,
 } from "../botState.logic";
 import {
-  BotProviderUnavailableAlert,
-  BotRunnerSelect,
   SilanBotAvatar,
   type BotRunnerUnavailableNotice,
   type SilanModelRunnerOptionConfig,
 } from "../SilanBotAvatar";
+import { BotPropertyCapsules } from "./BotPropertyCapsules";
 
 function formatHoldHeadline(
   hold: SilanBotHold,
@@ -231,32 +243,157 @@ export function BotRemoveDialog({
   );
 }
 
+export function BotDetailTopbar({
+  electron,
+  environmentId,
+  explicitEnvironmentId,
+  bot,
+  primaryJoinedSpace,
+  showUnifiedNotePage,
+  isPausedOrHeld,
+  onBackToNote,
+  onResumeBot,
+  onPauseBot,
+  onOpenAccessTab,
+  onOpenGroupDialog,
+  onOpenKeepDialog,
+  onOpenRenameDialog,
+  onOpenRemoveDialog,
+}: {
+  readonly electron: boolean;
+  readonly environmentId: EnvironmentId;
+  readonly explicitEnvironmentId: EnvironmentId | undefined;
+  readonly bot: SilanBotRosterEntry;
+  readonly primaryJoinedSpace: ResolvedBotJoinedSpace | null;
+  readonly showUnifiedNotePage: boolean;
+  readonly isPausedOrHeld: boolean;
+  readonly onBackToNote: () => void;
+  readonly onResumeBot: () => Promise<void>;
+  readonly onPauseBot: () => Promise<void>;
+  readonly onOpenAccessTab: () => void;
+  readonly onOpenGroupDialog: () => void;
+  readonly onOpenKeepDialog: () => void;
+  readonly onOpenRenameDialog: () => void;
+  readonly onOpenRemoveDialog: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <WorkspacePageHeader electron={electron}>
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          {primaryJoinedSpace ? (
+            <Link
+              to="/spaces/$spaceId"
+              params={{ spaceId: primaryJoinedSpace.spaceId }}
+              search={silanEnvironmentSearch(explicitEnvironmentId)}
+              className="truncate hover:text-foreground hover:underline"
+            >
+              {primaryJoinedSpace.title}
+            </Link>
+          ) : (
+            <Link
+              to="/bots"
+              search={{ environmentId }}
+              className="hover:text-foreground hover:underline"
+            >
+              {gt("Bot")}
+            </Link>
+          )}
+          <span className="opacity-60">/</span>
+          <span className="truncate font-medium text-foreground">{bot.name}</span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!showUnifiedNotePage ? (
+            <Button size="xs" variant="ghost-muted" onClick={onBackToNote}>
+              <ArrowLeftIcon className="size-3.5" />
+              {gt("Back to note")}
+            </Button>
+          ) : null}
+          {bot.lifecycle !== "proposed" ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    aria-label={gt("More Bot actions")}
+                  />
+                }
+              >
+                <EllipsisIcon className="size-4" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {isPausedOrHeld ? (
+                  <MenuItem onClick={() => void onResumeBot()}>
+                    <PlayIcon className="size-4" />
+                    {gt("Resume", { $context: "silan bot delegation" })}
+                  </MenuItem>
+                ) : (
+                  <MenuItem onClick={() => void onPauseBot()}>
+                    <PauseIcon className="size-4" />
+                    {gt("Pause", { $context: "silan bot delegation" })}
+                  </MenuItem>
+                )}
+                <MenuItem onClick={onOpenAccessTab}>
+                  <ShieldIcon className="size-4" />
+                  {gt("Spaces & permissions")}
+                </MenuItem>
+                <MenuItem onClick={onOpenGroupDialog}>
+                  <UsersIcon className="size-4" />
+                  {gt("Add to Group")}
+                </MenuItem>
+                {bot.tenancy === "temporary" ? (
+                  <MenuItem onClick={onOpenKeepDialog}>
+                    <PlusIcon className="size-4" />
+                    {gt("Keep as permanent…")}
+                  </MenuItem>
+                ) : null}
+                <MenuItem onClick={onOpenRenameDialog}>
+                  <NotebookPenIcon className="size-4" />
+                  {gt("Rename…")}
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem variant="destructive" onClick={onOpenRemoveDialog}>
+                  <Trash2Icon className="size-4" />
+                  {gt("Remove Bot…")}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
+        </div>
+      </div>
+    </WorkspacePageHeader>
+  );
+}
+
 export function BotMasthead({
   environmentId,
   explicitEnvironmentId,
   bot,
   combinedSourcePill,
-  reportsToLabel,
   providerEntries,
   silanModel,
   updatingRunner,
+  updatingGovernance,
   runnerNotice,
   runnerUnavailableError,
   isActivelyRunning,
   isPausedOrHeld,
   joinedSpaces,
   unjoinedSpaces,
+  activeGovernanceSpace,
   spaceLocked,
   botDecisions,
   pageError,
+  onSelectGovernanceSpace,
+  onSelectPermissionTier,
   onUpdateRunner,
   onOpenKeepDialog,
   onRejectProposal,
   onCustomizeProposal,
   onAcceptProposal,
   onStopRunningWork,
-  onAssignTask,
-  onOpenGroupDialog,
   onQuickJoinSpace,
   onOpenAccessTab,
   onResumeBot,
@@ -265,255 +402,167 @@ export function BotMasthead({
   readonly explicitEnvironmentId: EnvironmentId | undefined;
   readonly bot: SilanBotRosterEntry;
   readonly combinedSourcePill: string;
-  readonly reportsToLabel: string;
   readonly providerEntries: ReturnType<typeof deriveProviderInstanceEntries>;
   readonly silanModel?: SilanModelRunnerOptionConfig;
   readonly updatingRunner: boolean;
+  readonly updatingGovernance: boolean;
   readonly runnerNotice: string | null;
   readonly runnerUnavailableError: BotRunnerUnavailableNotice | null;
   readonly isActivelyRunning: boolean;
   readonly isPausedOrHeld: boolean;
   readonly joinedSpaces: ReadonlyArray<ResolvedBotJoinedSpace>;
   readonly unjoinedSpaces: ReadonlyArray<SilanSpaceEntry>;
+  readonly activeGovernanceSpace: ResolvedBotJoinedSpace | null;
   readonly spaceLocked: boolean;
   readonly botDecisions: ReadonlyArray<SilanBotDecision>;
   readonly pageError: string | null;
+  readonly onSelectGovernanceSpace: (spaceId: SilanSpaceId) => void;
+  readonly onSelectPermissionTier: (tier: BotPermissionTier) => Promise<void>;
   readonly onUpdateRunner: (runner: SilanBotRunner) => Promise<void>;
   readonly onOpenKeepDialog: () => void;
   readonly onRejectProposal: () => Promise<void>;
   readonly onCustomizeProposal: () => void;
   readonly onAcceptProposal: () => Promise<void>;
   readonly onStopRunningWork: () => Promise<void>;
-  readonly onAssignTask: () => void;
-  readonly onOpenGroupDialog: () => void;
   readonly onQuickJoinSpace: (spaceId: SilanSpaceId) => Promise<void>;
   readonly onOpenAccessTab: () => void;
   readonly onResumeBot: () => Promise<void>;
 }) {
   const gt = useGT();
   return (
-    <div data-silan-bot-lane="">
-      <header className="flex flex-col gap-3.5 pb-4.5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-1 items-start gap-4">
-            <SilanBotAvatar
-              seed={bot.avatar.seed}
-              state={deriveBotAvatarRingState(bot)}
-              size={64}
-              alt={bot.name}
-            />
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 data-silan-bot-name="" className="text-foreground">
-                  {bot.name}
-                </h1>
-                <span data-silan-bot-src-pill="">{combinedSourcePill}</span>
-                {bot.tenancy === "temporary" && bot.lifecycle !== "proposed" ? (
-                  <button
-                    type="button"
-                    onClick={onOpenKeepDialog}
-                    className="cursor-pointer rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs text-primary outline-none hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  >
-                    {gt("Keep as permanent…")}
-                  </button>
-                ) : null}
-              </div>
-
-              <p className="text-sm leading-relaxed text-muted-foreground">{bot.summary}</p>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5 text-xs text-muted-foreground">
-                <BotRunnerSelect
-                  value={bot.defaultRunner}
-                  entries={providerEntries}
-                  {...(silanModel ? { silanModel } : {})}
-                  disabled={updatingRunner}
-                  ariaLabel={gt("Switch Bot runner")}
-                  onChange={(nextRunner) => {
-                    void onUpdateRunner(nextRunner);
-                  }}
-                />
-                <span>{gt("Reports to {lead}", { lead: reportsToLabel })}</span>
-                <span>·</span>
-                <span
-                  className={cn(
-                    isActivelyRunning || bot.activity.state === "needsYou"
-                      ? "font-medium text-primary"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {formatBotActivityShort(bot, gt)}
-                </span>
-              </div>
-              {runnerNotice ? (
-                <p
-                  role="status"
-                  data-testid="bot-masthead-runner-notice"
-                  className="text-xs text-primary"
-                >
-                  {runnerNotice}
-                </p>
-              ) : null}
-              {runnerUnavailableError ? (
-                <BotProviderUnavailableAlert notice={runnerUnavailableError} />
-              ) : null}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            {bot.lifecycle === "proposed" ? (
-              <>
-                <Button size="sm" variant="ghost" onClick={() => void onRejectProposal()}>
-                  {gt("Dismiss", { $context: "silan bot proposal dismiss" })}
-                </Button>
-                <Button size="sm" variant="outline" onClick={onCustomizeProposal}>
-                  {gt("Customize…")}
-                </Button>
-                <Button size="sm" variant="default" onClick={() => void onAcceptProposal()}>
-                  {gt("Create & enable")}
-                </Button>
-              </>
-            ) : (
-              <>
-                {isActivelyRunning ? (
-                  <Button size="sm" variant="outline" onClick={() => void onStopRunningWork()}>
-                    <SquareIcon className="size-3.5" />
-                    {gt("Stop", { $context: "silan stop action" })}
-                  </Button>
-                ) : null}
-                <Button size="sm" variant="default" onClick={onAssignTask}>
-                  {gt("Assign task")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={onOpenGroupDialog}>
-                  <UsersIcon className="size-3.5" />
-                  {gt("Add to Group")}
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div data-silan-bot-joined-strip="" data-testid="bot-joined-spaces-strip">
-          <span className="me-0.5 text-xs whitespace-nowrap text-muted-foreground">
-            {gt("Joined spaces · {count}", { count: joinedSpaces.length })}
-          </span>
-
-          {joinedSpaces.length === 0 ? (
-            <span className="text-xs text-muted-foreground">{gt("Not in any space yet")}</span>
-          ) : (
-            joinedSpaces.map((space) => (
-              <Link
-                key={space.spaceId}
-                to="/spaces/$spaceId"
-                params={{ spaceId: space.spaceId }}
-                search={silanEnvironmentSearch(explicitEnvironmentId)}
-                data-silan-bot-space-chip={space.access === "readOnly" ? "ro" : ""}
-                className="cursor-pointer outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              >
-                <SilanSpaceSeal space={space} size="xs" />
-                <span className="max-w-44 truncate">{space.title}</span>
-                <span data-role="">{formatBotShortRoleBadge(space.role, space.access, gt)}</span>
-              </Link>
-            ))
-          )}
-
-          {spaceLocked ? (
-            <button
-              type="button"
-              onClick={onOpenKeepDialog}
-              className="ms-auto cursor-pointer text-xs font-medium text-primary hover:underline"
-            >
-              {gt("Locked to space · Keep as permanent")}
-            </button>
-          ) : unjoinedSpaces.length > 0 ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <button
-                    type="button"
-                    className="ms-auto cursor-pointer text-xs font-medium text-primary hover:underline"
-                  />
-                }
-              >
-                {gt("+ Join space")}
-              </MenuTrigger>
-              <MenuPopup align="end">
-                {unjoinedSpaces.map((space) => (
-                  <MenuItem key={space.id} onClick={() => void onQuickJoinSpace(space.id)}>
-                    <SilanSpaceSeal space={space} size="xs" />
-                    <span className="truncate">{space.title}</span>
-                    {space.mounts.length === 0 ? (
-                      <span className="ms-auto text-2xs text-muted-foreground">
-                        {gt("0 mounts")}
-                      </span>
-                    ) : null}
-                  </MenuItem>
-                ))}
-                <MenuSeparator />
-                <MenuItem onClick={onOpenAccessTab}>{gt("Manage spaces & permissions…")}</MenuItem>
-              </MenuPopup>
-            </Menu>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenAccessTab}
-              className="ms-auto cursor-pointer text-xs font-medium text-primary hover:underline"
-            >
-              {gt("Spaces & permissions")}
-            </button>
-          )}
-        </div>
-
-        {isPausedOrHeld ? (
-          <div
-            role="status"
-            data-testid="bot-hold-banner"
-            data-silan-bot-mist=""
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3"
-          >
-            <div className="space-y-0.5">
-              <div className="text-xs font-medium text-foreground">
-                {bot.holds[0]
-                  ? formatHoldHeadline(bot.holds[0], bot.budgetPolicy.maxConsecutiveFailures, gt)
-                  : gt("Paused", { $context: "silan status label" })}
-              </div>
-              {bot.holds[0]?.detail ? (
-                <p className="text-xs text-muted-foreground">{bot.holds[0].detail}</p>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2">
-              {bot.holds[0]?.reason === "budgetExceeded" ? (
-                <Button size="xs" variant="ghost" onClick={onOpenAccessTab}>
-                  {gt("Raise limit")}
-                </Button>
-              ) : null}
-              {bot.holds[0]?.reason === "boundaryViolation" ? (
-                <Button size="xs" variant="ghost" onClick={onOpenAccessTab}>
-                  {gt("Check permissions")}
-                </Button>
-              ) : null}
-              <Button size="xs" variant="outline" onClick={() => void onResumeBot()}>
-                {gt("Resume", { $context: "silan bot delegation" })}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {botDecisions.map((decision) => (
-          <BotDecisionCard
-            key={decision.id}
-            environmentId={environmentId}
-            botName={bot.name}
-            decision={decision}
+    <header className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <SilanBotAvatar
+            seed={bot.avatar.seed}
+            state={deriveBotAvatarRingState(bot)}
+            size={36}
+            alt={bot.name}
           />
-        ))}
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 data-silan-bot-name="" className="text-foreground">
+                {bot.name}
+              </h1>
+              <span data-silan-bot-src-pill="">{combinedSourcePill}</span>
+              <span
+                className={cn(
+                  "text-xs",
+                  isActivelyRunning || bot.activity.state === "needsYou"
+                    ? "font-medium text-primary"
+                    : "font-normal text-muted-foreground",
+                )}
+              >
+                {formatBotActivityShort(bot, gt)}
+              </span>
+              {bot.tenancy === "temporary" && bot.lifecycle !== "proposed" ? (
+                <button
+                  type="button"
+                  onClick={onOpenKeepDialog}
+                  className="cursor-pointer rounded-md bg-silan-mist px-2 py-0.5 text-xs font-medium text-primary outline-none hover:bg-silan-row focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                >
+                  {gt("Keep as permanent…")}
+                </button>
+              ) : null}
+            </div>
 
-        {pageError ? (
-          <p role="alert" className="text-xs text-destructive">
-            {pageError}
-          </p>
+            <p className="text-sm leading-6 font-normal text-muted-foreground">{bot.summary}</p>
+          </div>
+        </div>
+
+        {bot.lifecycle === "proposed" ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => void onRejectProposal()}>
+              {gt("Dismiss", { $context: "silan bot proposal dismiss" })}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={onCustomizeProposal}>
+              {gt("Customize…")}
+            </Button>
+            <Button size="sm" variant="default" onClick={() => void onAcceptProposal()}>
+              {gt("Create & enable")}
+            </Button>
+          </div>
+        ) : isActivelyRunning ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => void onStopRunningWork()}>
+              <SquareIcon className="size-3.5" />
+              {gt("Stop", { $context: "silan stop action" })}
+            </Button>
+          </div>
         ) : null}
-      </header>
-    </div>
+      </div>
+
+      <BotPropertyCapsules
+        explicitEnvironmentId={explicitEnvironmentId}
+        bot={bot}
+        providerEntries={providerEntries}
+        {...(silanModel ? { silanModel } : {})}
+        updatingRunner={updatingRunner}
+        updatingGovernance={updatingGovernance}
+        runnerNotice={runnerNotice}
+        runnerUnavailableError={runnerUnavailableError}
+        joinedSpaces={joinedSpaces}
+        unjoinedSpaces={unjoinedSpaces}
+        activeGovernanceSpace={activeGovernanceSpace}
+        spaceLocked={spaceLocked}
+        onSelectGovernanceSpace={onSelectGovernanceSpace}
+        onSelectPermissionTier={onSelectPermissionTier}
+        onUpdateRunner={onUpdateRunner}
+        onQuickJoinSpace={onQuickJoinSpace}
+        onOpenKeepDialog={onOpenKeepDialog}
+        onOpenAccessTab={onOpenAccessTab}
+      />
+
+      {isPausedOrHeld ? (
+        <div
+          role="status"
+          data-testid="bot-hold-banner"
+          data-silan-bot-mist=""
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3"
+        >
+          <div className="space-y-0.5">
+            <div className="text-xs font-medium text-foreground">
+              {bot.holds[0]
+                ? formatHoldHeadline(bot.holds[0], bot.budgetPolicy.maxConsecutiveFailures, gt)
+                : gt("Paused", { $context: "silan status label" })}
+            </div>
+            {bot.holds[0]?.detail ? (
+              <p className="text-xs text-muted-foreground">{bot.holds[0].detail}</p>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            {bot.holds[0]?.reason === "budgetExceeded" ? (
+              <Button size="xs" variant="ghost" onClick={onOpenAccessTab}>
+                {gt("Raise limit")}
+              </Button>
+            ) : null}
+            {bot.holds[0]?.reason === "boundaryViolation" ? (
+              <Button size="xs" variant="ghost" onClick={onOpenAccessTab}>
+                {gt("Check permissions")}
+              </Button>
+            ) : null}
+            <Button size="xs" variant="secondary" onClick={() => void onResumeBot()}>
+              {gt("Resume", { $context: "silan bot delegation" })}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {botDecisions.map((decision) => (
+        <BotDecisionCard
+          key={decision.id}
+          environmentId={environmentId}
+          botName={bot.name}
+          decision={decision}
+        />
+      ))}
+
+      {pageError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {pageError}
+        </p>
+      ) : null}
+    </header>
   );
 }
 
@@ -629,27 +678,23 @@ export function BotTasksTab({
 
   return (
     <div className="flex flex-col gap-5">
-      <section className="flex flex-col gap-2">
-        <h2 className="text-xs text-muted-foreground">
+      <section className="flex flex-col gap-1">
+        <h2 className="border-b border-border/70 pb-1.5 text-xs font-medium text-muted-foreground tabular-nums">
           {gt("Running now · {count}", { count: activeAssignments.length })}
         </h2>
         {activeAssignments.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
-            {gt("Nothing running right now.")}
-          </p>
+          <p className="py-2 text-xs text-muted-foreground">{gt("Nothing running right now.")}</p>
         ) : (
           activeAssignments.map((assignment) => renderAssignmentRow(assignment, false))
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-xs text-muted-foreground">
+      <section className="flex flex-col gap-1">
+        <h2 className="border-b border-border/70 pb-1.5 text-xs font-medium text-muted-foreground tabular-nums">
           {gt("Recently finished · {count}", { count: recentAssignments.length })}
         </h2>
         {recentAssignments.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
-            {gt("No completed tasks yet.")}
-          </p>
+          <p className="py-2 text-xs text-muted-foreground">{gt("No completed tasks yet.")}</p>
         ) : (
           recentAssignments.map((assignment) => renderAssignmentRow(assignment, true))
         )}
@@ -715,116 +760,83 @@ export function BotDirectComposerFooter({
   const navigate = useNavigate();
 
   return (
-    <div className="shrink-0 bg-background pb-4 sm:pb-6">
-      <div data-silan-bot-lane="">
+    <div className="shrink-0 bg-background px-5 pt-2 pb-4 sm:px-10 sm:pb-6 lg:px-14">
+      <div data-silan-bot-lane="" className="mx-auto w-full max-w-160">
         {dispatchReadiness.kind === "needsMount" ? (
           <div
             data-silan-bot-mist=""
             data-testid="bot-direct-dispatch-guidance"
-            className="flex flex-col gap-3 rounded-xl p-4"
+            className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-1.5 text-xs text-muted-foreground"
           >
-            <p className="text-sm text-foreground">
-              {gt(
-                '"{space}" has no mount yet. Add a mount to assign direct tasks to {name} here, or chat together with Silan in the space.',
-                { space: dispatchReadiness.spaceTitle, name: botName },
-              )}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="default"
-                onClick={() =>
-                  void navigate({
-                    to: "/spaces/$spaceId",
-                    params: { spaceId: dispatchReadiness.spaceId },
-                    search: {
-                      ...silanEnvironmentSearch(explicitEnvironmentId),
-                      dialog: "mount",
-                    },
-                  })
-                }
-              >
-                {gt("Add a mount to this space")}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                  void navigate({
-                    to: "/spaces/$spaceId",
-                    params: { spaceId: dispatchReadiness.spaceId },
-                    search: {
-                      ...silanEnvironmentSearch(explicitEnvironmentId),
-                      tab: "topics",
-                    },
-                  })
-                }
-              >
-                {gt("Chat with Silan in this space")}
-              </Button>
-            </div>
+            <span>
+              {gt('"{space}" has no repository mount · chatting in lightweight read-only mode.', {
+                space: dispatchReadiness.spaceTitle,
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void navigate({
+                  to: "/spaces/$spaceId",
+                  params: { spaceId: dispatchReadiness.spaceId },
+                  search: {
+                    ...silanEnvironmentSearch(explicitEnvironmentId),
+                    dialog: "mount",
+                  },
+                })
+              }
+              className="cursor-pointer font-medium text-primary hover:underline"
+            >
+              {gt("Add mount")}
+            </button>
           </div>
         ) : dispatchReadiness.kind === "needsSpace" ? (
           <div
             data-silan-bot-mist=""
             data-testid="bot-direct-dispatch-guidance"
-            className="flex flex-col gap-3 rounded-xl p-4"
+            className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-1.5 text-xs text-muted-foreground"
           >
-            <p className="text-sm text-foreground">
-              {gt(
-                '"{name}" is not in a mounted space yet. Add it to a space with a mount to assign direct tasks, or chat with Silan.',
-                { name: botName },
-              )}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="default" onClick={() => onSelectTab("access")}>
-                {gt("Spaces & permissions")}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                  void navigate({
-                    to: "/",
-                    search: silanHomeSearch({
-                      explicitEnvironmentId,
-                    }),
-                  })
-                }
-              >
-                {gt("Chat with Silan")}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {composerError ? (
-              <p role="alert" className="mb-2 text-xs text-destructive">
-                {composerError}
-              </p>
-            ) : null}
-            <SilanComposerBox
-              textareaRef={composerRef}
-              disabled={isPausedOrHeld}
-              value={composerText}
-              onChange={onChangeComposerText}
-              onSubmit={onSubmit}
-              placeholder={
-                isPausedOrHeld
-                  ? gt("Resume delegation before assigning new tasks…")
-                  : gt("Send a task or message to {name}…", {
-                      name: botName,
-                    })
-              }
-              ariaLabel={gt("Send a task or message to {name}…", {
+            <span>
+              {gt('"{name}" has no mounted space yet · chatting in lightweight read-only mode.', {
                 name: botName,
               })}
-              submitLabel={gt("Send to Bot")}
-              busy={sending}
-              sendDisabled={sending || isPausedOrHeld || composerText.trim().length === 0}
-            />
-          </>
-        )}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSelectTab("access")}
+              className="cursor-pointer font-medium text-primary hover:underline"
+            >
+              {gt("Spaces & permissions")}
+            </button>
+          </div>
+        ) : null}
+
+        {composerError ? (
+          <p role="alert" className="mb-2 text-xs text-destructive">
+            {composerError}
+          </p>
+        ) : null}
+
+        <SilanComposerBox
+          textareaRef={composerRef}
+          disabled={isPausedOrHeld}
+          value={composerText}
+          onChange={onChangeComposerText}
+          onSubmit={onSubmit}
+          placeholder={
+            isPausedOrHeld
+              ? gt("Resume delegation before assigning new tasks…")
+              : gt("Send a task or message to {name}…", {
+                  name: botName,
+                })
+          }
+          ariaLabel={gt("Send a task or message to {name}…", {
+            name: botName,
+          })}
+          submitLabel={gt("Send to Bot")}
+          busy={sending}
+          sendDisabled={sending || isPausedOrHeld || composerText.trim().length === 0}
+        />
       </div>
     </div>
   );

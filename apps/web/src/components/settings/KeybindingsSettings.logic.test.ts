@@ -12,6 +12,7 @@ import {
 import { resolveShortcutCommand } from "../../keybindings";
 
 import {
+  buildKeybindingCommandOptions,
   buildKeybindingRows,
   buildWhenVariableOptions,
   isSilanVisibleKeybindingCommand,
@@ -333,6 +334,7 @@ describe("KeybindingsSettings.logic", () => {
       "workspace.focusPrevious",
       "composer.sendAlternate",
       "thread.stop",
+      "thread.regenerateTitle",
       "appearance.cycle",
       "usage.open",
     ] as const satisfies ReadonlyArray<KeybindingCommand>) {
@@ -341,22 +343,42 @@ describe("KeybindingsSettings.logic", () => {
 
     for (const hidden of [
       "rightPanel.new",
+      "threadPanel.toggle",
       "chat.find",
+      "chat.newWithoutProject",
       "composer.stash",
       "composer.effort",
       "composer.increaseEffort",
       "composer.decreaseEffort",
+      "composer.dictation",
+      "composer.workspace",
+      "composer.cycleHost",
       "modelPicker.toggle",
+      "modelPicker.previousProvider",
+      "modelPicker.nextProvider",
       "thread.steerQueuedMessage",
       "thread.editQueuedMessage",
       "thread.previous",
       "thread.next",
+      "thread.settle",
+      "thread.pin",
       "thread.undo",
       "terminal.toggle",
       "terminal.split",
+      "terminal.splitVertical",
+      "terminal.new",
+      "terminal.close",
       "filePicker.toggle",
       "projectSearch.toggle",
+      "editor.openFavorite",
+      "view.reopenClosed",
       "preview.toggle",
+      "preview.refresh",
+      "preview.zoomIn",
+      "preview.zoomOut",
+      "preview.resetZoom",
+      "preview.focusUrl",
+      "preview.find",
       "diff.toggle",
       "pullRequest.copyNumber",
       "thread.copyReference",
@@ -382,8 +404,32 @@ describe("KeybindingsSettings.logic", () => {
     expect(visibleStatic.length).toBeLessThanOrEqual(20);
     expect(
       visibleStatic.filter((cmd) =>
-        /^(?:terminal|preview|diff|pullRequest|filePicker|projectSearch|script)\./.test(cmd),
+        /^(?:terminal|preview|diff|pullRequest|filePicker|projectSearch|editor|view|threadPanel|chat|modelPicker|theme|themeEditor|script)\./.test(
+          cmd,
+        ),
       ),
     ).toEqual([]);
+
+    const mixedBindings = compileResolvedKeybindingsConfig([
+      { command: "commandPalette.toggle", key: "mod+k" },
+      { command: "terminal.toggle", key: "mod+j" },
+      { command: "diff.toggle", key: "mod+d" },
+      { command: "pullRequest.copyNumber", key: "mod+shift+c" },
+      { command: "filePicker.toggle", key: "mod+p" },
+      { command: "projectSearch.toggle", key: "mod+shift+f" },
+      { command: "preview.toggle", key: "mod+shift+b" },
+      { command: "composer.previousWorktree", key: "mod+shift+w" },
+      { command: "composer.sendBackground", key: "mod+shift+enter" },
+    ]);
+    const commandOptions = buildKeybindingCommandOptions(mixedBindings);
+    expect(commandOptions).toContain("commandPalette.toggle");
+    expect(commandOptions).not.toContain("terminal.toggle");
+    expect(commandOptions).not.toContain("diff.toggle");
+    expect(commandOptions).not.toContain("pullRequest.copyNumber");
+    expect(commandOptions).not.toContain("filePicker.toggle");
+    expect(commandOptions).not.toContain("projectSearch.toggle");
+    expect(commandOptions).not.toContain("preview.toggle");
+    expect(commandOptions).not.toContain("composer.previousWorktree");
+    expect(commandOptions).not.toContain("composer.sendBackground");
   });
 });

@@ -354,6 +354,7 @@ function makeBotRunnerHelpers(deps: SilanBotDeps) {
     owner: SilanOwner,
     botId: SilanBotId,
     spaceId: SilanSpaceId | null,
+    conversationKind?: "main" | "botDirect" | "group" | null,
   ) {
     const [row] = yield* sql<{ readonly json: string }>`
       SELECT bot_json AS json FROM silan_bots
@@ -365,7 +366,9 @@ function makeBotRunnerHelpers(deps: SilanBotDeps) {
     if (!row) return undefined;
     const bot = decodeBot(row.json);
     if (bot.lifecycle !== "active" || bot.holds.length > 0) return undefined;
-    if (bot.defaultRunner.kind !== "silanModel") return undefined;
+    if (conversationKind === "botDirect" && bot.defaultRunner.kind !== "silanModel") {
+      return undefined;
+    }
     if (bot.tenancy === "temporary" && bot.spaceId && spaceId !== bot.spaceId) {
       return undefined;
     }

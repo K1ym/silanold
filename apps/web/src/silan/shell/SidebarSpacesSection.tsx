@@ -4,10 +4,14 @@ import {
   type SilanSidebarProjectChild,
 } from "@t3tools/client-runtime/state/silan";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { SilanConversation, SilanConversationId } from "@t3tools/contracts/silan/domain";
+import type { SilanBotId } from "@t3tools/contracts/silan/bots";
+import type {
+  SilanConversation,
+  SilanConversationId,
+  SilanWorkObjectId,
+} from "@t3tools/contracts/silan/domain";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, EllipsisIcon, GitForkIcon, PlusIcon } from "lucide-react";
-import type { ReactElement } from "react";
 
 import type {
   ArchivedSpaceRow,
@@ -25,29 +29,19 @@ import {
   type SilanSidebarSpaceRow,
 } from "../spaces/silanSpaces.logic";
 import type { parseActiveSilanCompanionRoute } from "./silanCompanionNavigation";
-
-const rowHoverRevealClass =
-  "inline-flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100";
+import {
+  NoteTreeKindIcon,
+  SidebarIconBtnTooltip as IconBtnTooltip,
+  SidebarPersonalTopicsSection,
+  SidebarPinnedSection,
+} from "./SidebarPinnedAndPersonalSections";
+import type {
+  SilanSidebarPinnedItem,
+  SilanSidebarSpaceNotesBucket,
+} from "./silanSidebarSections.logic";
 
 const projHoverRevealClass =
   "inline-flex opacity-0 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100";
-
-function IconBtnTooltip({
-  label,
-  side = "top",
-  children,
-}: {
-  readonly label: string;
-  readonly side?: "top" | "right" | "bottom";
-  readonly children: ReactElement;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipPopup side={side}>{label}</TooltipPopup>
-    </Tooltip>
-  );
-}
 
 function formatSpaceHoverSummary(
   row: SilanSidebarSpaceRow,
@@ -99,13 +93,19 @@ export interface SidebarSpacesSectionProps {
   readonly environmentId: EnvironmentId | null;
   readonly pathname: string;
   readonly onSilanRoute: boolean;
+  readonly isNotesRoute: boolean;
   readonly isMobile: boolean;
   readonly isChinese: boolean;
   readonly activeSpaceId: string | null;
   readonly activeConversationId: SilanConversationId | undefined;
+  readonly activeNotePageId: SilanWorkObjectId | null;
   readonly activeCompanion: ReturnType<typeof parseActiveSilanCompanionRoute>;
+  readonly pinnedItems: ReadonlyArray<SilanSidebarPinnedItem>;
+  readonly pinnedCollapsed: boolean;
+  readonly pinnedTopicIdSet: ReadonlySet<string>;
   readonly visibleSpaceRows: ReadonlyArray<SilanSidebarSpaceRow>;
   readonly spaceGroupsBySpaceId: ReadonlyMap<string, ReadonlyArray<SilanSidebarGroupRow>>;
+  readonly spaceNotesBySpaceId: ReadonlyMap<string, SilanSidebarSpaceNotesBucket>;
   readonly groupMetaById: ReadonlyMap<
     string,
     { readonly spaceId: string | null; readonly participantCount: number }
@@ -134,6 +134,10 @@ export interface SidebarSpacesSectionProps {
   readonly sidebarPinLabel: string;
   readonly sidebarUnpinLabel: string;
   readonly groupBadgeWord: string;
+  readonly onTogglePinnedCollapsed: () => void;
+  readonly onTogglePinTopic: (conversationId: SilanConversationId) => void;
+  readonly onOpenNote: (pageId: SilanWorkObjectId) => void;
+  readonly onGoToBot: (botId: SilanBotId) => void;
   readonly onOpenNewSpace: (seedConvId: SilanConversationId | null) => void;
   readonly onToggleSpaceExpand: (spaceId: string) => void;
   readonly onGoToSpace: (spaceId: string, dialog?: "mount" | "edit") => void;
@@ -160,13 +164,19 @@ export function SidebarSpacesSection({
   environmentId,
   pathname,
   onSilanRoute,
+  isNotesRoute,
   isMobile,
   isChinese,
   activeSpaceId,
   activeConversationId,
+  activeNotePageId,
   activeCompanion,
+  pinnedItems,
+  pinnedCollapsed,
+  pinnedTopicIdSet,
   visibleSpaceRows,
   spaceGroupsBySpaceId,
+  spaceNotesBySpaceId,
   groupMetaById,
   toggledSpaceIds,
   conversationById,
@@ -186,6 +196,10 @@ export function SidebarSpacesSection({
   sidebarPinLabel,
   sidebarUnpinLabel,
   groupBadgeWord,
+  onTogglePinnedCollapsed,
+  onTogglePinTopic,
+  onOpenNote,
+  onGoToBot,
   onOpenNewSpace,
   onToggleSpaceExpand,
   onGoToSpace,
@@ -205,12 +219,29 @@ export function SidebarSpacesSection({
   const youBadgeLabel = gt("You", {
     $context: "silan project child user badge",
   });
+  const untitledNoteLabel = gt("Untitled");
 
   return (
     <>
-      {/* 1. Spaces Section */}
+      <SidebarPinnedSection
+        onSilanRoute={onSilanRoute}
+        isNotesRoute={isNotesRoute}
+        activeConversationId={activeConversationId}
+        activeNotePageId={activeNotePageId}
+        activeCompanion={activeCompanion}
+        pinnedItems={pinnedItems}
+        pinnedCollapsed={pinnedCollapsed}
+        conversationDetails={conversationDetails}
+        sidebarUnpinLabel={sidebarUnpinLabel}
+        onTogglePinnedCollapsed={onTogglePinnedCollapsed}
+        onTogglePinTopic={onTogglePinTopic}
+        onOpenTopicConversation={onOpenTopicConversation}
+        onOpenNote={onOpenNote}
+        onGoToBot={onGoToBot}
+      />
+
       <section aria-label={gt("Spaces")} data-silan-sidebar-spaces="">
-        <div className="flex h-6 items-center ps-3 pe-1 pt-1 pb-1 text-2xs leading-3.75 font-medium text-muted-foreground">
+        <div className="flex h-6 items-center ps-2.5 pe-1 py-0.5 text-2xs leading-3.75 font-medium text-muted-foreground">
           <span>{gt("Spaces")}</span>
           <span className="flex-1" />
           <IconBtnTooltip label={gt("New space")}>
@@ -228,7 +259,7 @@ export function SidebarSpacesSection({
         {visibleSpaceRows.length === 0 ? (
           <p
             data-silan-no-spaces=""
-            className="px-3 py-1 text-xs leading-relaxed text-muted-foreground"
+            className="px-2.5 py-1 text-xs leading-relaxed text-muted-foreground"
           >
             {gt("No spaces yet. Create one whenever ongoing work takes shape.")}{" "}
             <InlineButton onClick={() => onOpenNewSpace(null)}>
@@ -238,8 +269,16 @@ export function SidebarSpacesSection({
         ) : (
           visibleSpaceRows.map((space) => {
             const spaceGroups = spaceGroupsBySpaceId.get(space.id) ?? [];
-            const hasChildren = spaceGroups.length > 0 || space.activeChildren.length > 0;
-            const defaultExpanded = spaceGroups.length > 0;
+            const spaceNotesBucket = spaceNotesBySpaceId.get(space.id);
+            const spaceNotes = spaceNotesBucket?.notes ?? [];
+            const overflowNoteCount = spaceNotesBucket?.overflowCount ?? 0;
+            const hasChildren =
+              spaceGroups.length > 0 || space.activeChildren.length > 0 || spaceNotes.length > 0;
+            const hasActiveNoteChild =
+              isNotesRoute &&
+              activeNotePageId !== null &&
+              spaceNotes.some((note) => note.id === activeNotePageId);
+            const defaultExpanded = spaceGroups.length > 0 || hasActiveNoteChild;
             const expanded = defaultExpanded
               ? !toggledSpaceIds.has(space.id)
               : toggledSpaceIds.has(space.id);
@@ -251,15 +290,13 @@ export function SidebarSpacesSection({
                 type="button"
                 aria-current={isSelected ? "page" : undefined}
                 onClick={() => onGoToSpace(space.id)}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg py-1.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
-                <span
-                  className={cn("relative inline-block shrink-0", isMobile ? "size-5" : "size-6")}
-                >
+                <span className="relative inline-block size-5 shrink-0">
                   <SilanSpaceSeal
                     space={space}
                     state={space.ringState}
-                    size={isMobile ? "sm" : "md"}
+                    size="sm"
                     dimmed={space.status === "completed" || space.status === "abandoned"}
                   />
                   {space.leadBot ? (
@@ -269,7 +306,7 @@ export function SidebarSpacesSection({
                     >
                       <SilanCompanionAvatar
                         avatar={space.leadBot.avatar}
-                        diameterPx={14}
+                        diameterPx={13}
                         state="idle"
                       />
                     </span>
@@ -277,7 +314,7 @@ export function SidebarSpacesSection({
                 </span>
                 <span
                   className={cn(
-                    "min-w-0 flex-1 truncate text-sm leading-5",
+                    "min-w-0 flex-1 truncate text-xs leading-5",
                     isSelected ? "font-medium text-foreground" : "text-foreground",
                     (space.status === "completed" || space.status === "abandoned") &&
                       "text-muted-foreground",
@@ -286,7 +323,7 @@ export function SidebarSpacesSection({
                   {space.title}
                 </span>
                 {hoverSummary ? (
-                  <span className="hidden max-w-28 truncate text-xs text-muted-foreground group-hover/proj:inline">
+                  <span className="hidden max-w-24 truncate text-2xs text-muted-foreground group-hover/proj:inline">
                     {hoverSummary}
                   </span>
                 ) : null}
@@ -298,7 +335,7 @@ export function SidebarSpacesSection({
                 <div
                   data-silan-row=""
                   data-selected={isSelected ? "" : undefined}
-                  className="group/proj relative flex min-h-(--silan-row-h) items-center gap-1 ps-1.5 pe-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+                  className="group/proj relative flex min-h-8 items-center gap-1 ps-1 pe-2 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
                 >
                   {hasChildren ? (
                     <button
@@ -348,6 +385,9 @@ export function SidebarSpacesSection({
                         <MenuItem onClick={() => onGoToSpace(space.id)}>
                           {gt("Open space")}
                         </MenuItem>
+                        <MenuItem onClick={() => onGoToSpace(space.id, "edit")}>
+                          {gt("Rename")}
+                        </MenuItem>
                         <MenuItem onClick={() => onGoToSpace(space.id, "mount")}>
                           {gt("Manage mounts…")}
                         </MenuItem>
@@ -374,7 +414,10 @@ export function SidebarSpacesSection({
                 </div>
 
                 {expanded && hasChildren ? (
-                  <div data-silan-space-children={space.id} className="flex flex-col pb-1">
+                  <div
+                    data-silan-space-children={space.id}
+                    className="relative ms-3.5 flex flex-col gap-0.5 border-s border-border/60 ps-2 pb-1"
+                  >
                     {spaceGroups.map((spaceGroup) => {
                       const isGroupSelected =
                         activeCompanion?.kind === "group" &&
@@ -386,13 +429,13 @@ export function SidebarSpacesSection({
                           data-silan-row=""
                           data-silan-group-row={spaceGroup.id}
                           data-selected={isGroupSelected ? "" : undefined}
-                          className="group/row relative flex h-8.5 items-center rounded-lg ps-7 pe-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+                          className="group/row relative flex h-7.5 items-center rounded-md px-2 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
                         >
                           <button
                             type="button"
                             aria-current={isGroupSelected ? "page" : undefined}
                             onClick={() => onGoToGroup(spaceGroup.id)}
-                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg py-1 text-start text-xs leading-4.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start text-xs leading-4.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                           >
                             <SilanGroupAvatar
                               front={spaceGroup.frontAvatar}
@@ -404,7 +447,7 @@ export function SidebarSpacesSection({
                                 "min-w-0 flex-1 truncate",
                                 isGroupSelected
                                   ? "font-medium text-foreground"
-                                  : "text-foreground/90 group-hover/row:text-foreground",
+                                  : "text-muted-foreground group-hover/row:text-foreground",
                               )}
                             >
                               {spaceGroup.title}
@@ -418,6 +461,7 @@ export function SidebarSpacesSection({
                         </div>
                       );
                     })}
+
                     {space.activeChildren.map((child) => {
                       const childConv =
                         child.jump.kind === "conversation"
@@ -446,7 +490,7 @@ export function SidebarSpacesSection({
                           aria-current={isChildSelected ? "page" : undefined}
                           onClick={() => onChildJump(child)}
                           className={cn(
-                            "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg ps-8 pe-3 text-start text-xs leading-4.5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
+                            "flex h-7.5 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs leading-4.5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
                             isChildSelected
                               ? "font-medium text-foreground"
                               : "text-muted-foreground",
@@ -456,14 +500,14 @@ export function SidebarSpacesSection({
                             <span
                               aria-hidden="true"
                               data-silan-me-badge={child.ringState}
-                              className="grid size-4.5 shrink-0 place-items-center rounded-full text-3xs leading-none text-foreground select-none"
+                              className="grid size-4 shrink-0 place-items-center rounded-full text-3xs leading-none text-foreground select-none"
                             >
                               {youBadgeLabel}
                             </span>
                           ) : (
                             <SilanCompanionAvatar
                               avatar={child.actor.avatar}
-                              diameterPx={18}
+                              diameterPx={16}
                               state={child.ringState}
                             />
                           )}
@@ -479,7 +523,7 @@ export function SidebarSpacesSection({
                           </span>
                           {child.actor.kind === "you" || child.actor.kind === "work" ? (
                             child.actor.runnerLabel ? (
-                              <span className="shrink-0 text-xs text-muted-foreground">
+                              <span className="shrink-0 text-2xs text-muted-foreground">
                                 {child.actor.runnerLabel}
                               </span>
                             ) : null
@@ -503,6 +547,44 @@ export function SidebarSpacesSection({
                         rowButton
                       );
                     })}
+
+                    {spaceNotes.map((note) => {
+                      const isNoteSelected = isNotesRoute && activeNotePageId === note.id;
+                      return (
+                        <button
+                          key={`note:${note.id}`}
+                          type="button"
+                          data-silan-row=""
+                          data-silan-space-note={note.id}
+                          data-note-kind={note.kind}
+                          data-selected={isNoteSelected ? "" : undefined}
+                          aria-current={isNoteSelected ? "page" : undefined}
+                          onClick={() => onOpenNote(note.id)}
+                          className={cn(
+                            "flex h-7.5 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs leading-4.5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
+                            isNoteSelected
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          <NoteTreeKindIcon note={note} />
+                          <span className="min-w-0 flex-1 truncate">
+                            {note.title || untitledNoteLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {overflowNoteCount > 0 ? (
+                      <button
+                        type="button"
+                        data-silan-space-notes-more={space.id}
+                        onClick={() => onGoToSpace(space.id)}
+                        className="flex h-6.5 w-full cursor-pointer items-center rounded-md px-2 text-start text-2xs text-muted-foreground hover:bg-silan-row hover:text-foreground"
+                      >
+                        {gt("+{count} more notes", { count: overflowNoteCount })}
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -516,7 +598,7 @@ export function SidebarSpacesSection({
               type="button"
               aria-expanded={setAsideExpanded}
               onClick={onToggleSetAsideExpanded}
-              className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 text-xs text-muted-foreground transition-colors hover:bg-silan-row hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className="flex h-7.5 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:bg-silan-row hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 <ChevronRightIcon
@@ -555,7 +637,7 @@ export function SidebarSpacesSection({
                       className="silan-collapse-row"
                       data-collapsed={isCollapsed ? "true" : undefined}
                     >
-                      <div className="flex h-8.5 items-center justify-between gap-2 rounded-lg px-2 text-xs text-muted-foreground hover:bg-silan-row">
+                      <div className="flex h-8 items-center justify-between gap-2 rounded-md px-2 text-xs text-muted-foreground hover:bg-silan-row">
                         <span className="inline-flex min-w-0 items-center gap-2">
                           <SilanSpaceSeal space={row.space} size="sm" dimmed />
                           <span className="truncate">{row.space.title}</span>
@@ -582,151 +664,30 @@ export function SidebarSpacesSection({
         ) : null}
       </section>
 
-      {/* 2. Other Topics Section */}
-      <section aria-label={gt("Other topics")} data-silan-sidebar-other-topics="">
-        <div
-          className={cn(
-            "flex items-center ps-3 pe-1 pb-1 text-2xs leading-3.75 font-medium text-muted-foreground",
-            isMobile ? "pt-2.5" : "pt-3.5",
-          )}
-        >
-          <button
-            type="button"
-            aria-expanded={!otherTopicsCollapsed}
-            onClick={onToggleOtherTopicsCollapsed}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded py-0.5 text-start outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          >
-            <span>{gt("Other topics")}</span>
-            {(isMobile || otherTopicsCollapsed) && otherTopics.length > 0 ? (
-              <span className="tabular-nums text-muted-foreground">· {otherTopics.length}</span>
-            ) : null}
-          </button>
-          <IconBtnTooltip label={gt("New topic")}>
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt("New topic")}
-              onClick={onStartLooseTopic}
-            >
-              <PlusIcon strokeWidth={1.5} />
-            </Button>
-          </IconBtnTooltip>
-        </div>
-
-        {!otherTopicsCollapsed && otherTopics.length > 0 ? (
-          <div className="flex flex-col">
-            {shownOtherTopics.map((topic) => {
-              const isSelectedTopic = onSilanRoute && activeConversationId === topic.id;
-              const topicConv = conversationById.get(topic.id);
-              const isForkedTopic = Boolean(topicConv?.forkedFrom);
-              const forkTooltip = topicConv ? formatForkSidebarTooltip(topicConv) : undefined;
-              const displayTitle = resolveSilanTopicDisplayTitle({
-                title: topic.title,
-                messages: conversationDetails.get(topic.id)?.messages,
-                fallback: gt("New topic"),
-              });
-              const topicButton = (
-                <button
-                  type="button"
-                  aria-current={isSelectedTopic ? "page" : undefined}
-                  onClick={() => onOpenTopicConversation(topic.id)}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                >
-                  {topic.busy ? (
-                    <span data-silan-spin-ring="" aria-hidden="true" className="size-3 shrink-0" />
-                  ) : null}
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1 truncate text-xs leading-5",
-                      isSelectedTopic
-                        ? "font-medium text-foreground"
-                        : "text-muted-foreground group-hover/row:text-foreground",
-                    )}
-                  >
-                    {displayTitle}
-                  </span>
-                  {isForkedTopic ? (
-                    <GitForkIcon
-                      aria-hidden="true"
-                      strokeWidth={1.5}
-                      data-silan-fork-cue=""
-                      className="size-3 shrink-0 text-muted-foreground/70"
-                    />
-                  ) : null}
-                </button>
-              );
-
-              return (
-                <div
-                  key={topic.id}
-                  data-silan-row=""
-                  data-silan-loose-topic={topic.id}
-                  data-selected={isSelectedTopic ? "" : undefined}
-                  className={cn(
-                    "group/row relative flex items-center gap-1 px-3 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
-                    isMobile ? "min-h-7.5" : "min-h-8.5",
-                  )}
-                >
-                  {forkTooltip ? (
-                    <Tooltip>
-                      <TooltipTrigger delay={400} render={topicButton} />
-                      <TooltipPopup side="right">{forkTooltip}</TooltipPopup>
-                    </Tooltip>
-                  ) : (
-                    topicButton
-                  )}
-
-                  <span className={rowHoverRevealClass}>
-                    <Menu>
-                      <IconBtnTooltip label={gt("More actions")}>
-                        <MenuTrigger
-                          render={
-                            <Button
-                              size="icon-xs"
-                              variant="ghost-muted"
-                              aria-label={gt("More actions for {name}", {
-                                name: displayTitle,
-                              })}
-                            />
-                          }
-                        >
-                          <EllipsisIcon strokeWidth={1.5} />
-                        </MenuTrigger>
-                      </IconBtnTooltip>
-                      <MenuPopup align="end">
-                        {visibleSpaceRows.map((sp) => (
-                          <MenuItem
-                            key={sp.id}
-                            onClick={() => void onAssignConversationToSpace(topic.id, sp.id)}
-                          >
-                            {gt("Move to “{space}”", { space: sp.title })}
-                          </MenuItem>
-                        ))}
-                        {visibleSpaceRows.length > 0 ? <MenuSeparator /> : null}
-                        <MenuItem onClick={() => onOpenNewSpace(topic.id)}>
-                          {gt("New space with this topic…")}
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  </span>
-                </div>
-              );
-            })}
-
-            {otherTopics.length > defaultTopicLimit ? (
-              <button
-                type="button"
-                onClick={onToggleShowAllOtherTopics}
-                className="flex h-7 w-full cursor-pointer items-center rounded-lg px-3 text-start text-xs text-muted-foreground hover:bg-silan-row hover:text-foreground"
-              >
-                {showAllOtherTopics
-                  ? gt("Show fewer topics")
-                  : gt("Show all {count} topics", { count: otherTopics.length })}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
+      <SidebarPersonalTopicsSection
+        isMobile={isMobile}
+        onSilanRoute={onSilanRoute}
+        activeConversationId={activeConversationId}
+        pinnedTopicIdSet={pinnedTopicIdSet}
+        visibleSpaceRows={visibleSpaceRows}
+        conversationById={conversationById}
+        conversationDetails={conversationDetails}
+        formatForkSidebarTooltip={formatForkSidebarTooltip}
+        otherTopics={otherTopics}
+        shownOtherTopics={shownOtherTopics}
+        defaultTopicLimit={defaultTopicLimit}
+        otherTopicsCollapsed={otherTopicsCollapsed}
+        showAllOtherTopics={showAllOtherTopics}
+        sidebarPinLabel={sidebarPinLabel}
+        sidebarUnpinLabel={sidebarUnpinLabel}
+        onToggleOtherTopicsCollapsed={onToggleOtherTopicsCollapsed}
+        onToggleShowAllOtherTopics={onToggleShowAllOtherTopics}
+        onStartLooseTopic={onStartLooseTopic}
+        onOpenTopicConversation={onOpenTopicConversation}
+        onTogglePinTopic={onTogglePinTopic}
+        onAssignConversationToSpace={onAssignConversationToSpace}
+        onOpenNewSpace={onOpenNewSpace}
+      />
     </>
   );
 }
