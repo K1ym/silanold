@@ -5,8 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import * as AuthSessions from "../../persistence/AuthSessions.ts";
+import { AuthSessions, ServerEnvironment } from "../ports/HostPort.ts";
 import { captureSilanAttachmentServices } from "./SilanAttachments.ts";
 import { SilanOutbox } from "./SilanOutbox.ts";
 import { SilanRunStore } from "./SilanRunStore.ts";

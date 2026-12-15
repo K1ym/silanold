@@ -1,8 +1,7 @@
 import * as Layer from "effect/Layer";
 
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { AuthSessions, Scheduler, ServerSecretStore } from "./ports/HostPort.ts";
 import * as SilanMcp from "./execution/SilanMcp.ts";
-import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as SilanDelegation from "./execution/SilanDelegationService.ts";
 import * as SilanBots from "./execution/SilanBotService.ts";
 import * as T3ExecutionPortLive from "./execution/port/T3ExecutionPortLive.ts";
@@ -20,7 +19,6 @@ import * as SilanModelDriver from "./model/SilanModelDriver.ts";
 import * as SilanRuntime from "./runtime/SilanRuntime.ts";
 import * as SilanService from "./runtime/SilanService.ts";
 
-import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SilanPrompts from "./context/SilanPrompts.ts";
 import * as SilanExperiences from "./memory/SilanExperiences.ts";
 import * as SilanMemoryConsolidator from "./memory/SilanMemoryConsolidator.ts";

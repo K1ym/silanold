@@ -6,14 +6,14 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#1b1b1e" />
+    <meta name="theme-color" content="#1e1e21" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
         const LIGHT_BACKGROUND = "#ffffff";
-        const DARK_BACKGROUND = "#1b1b1e";
+        const DARK_BACKGROUND = "#1e1e21";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
@@ -24,12 +24,12 @@
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
-            foreground: "#1b1b1b",
+            foreground: "#18181b",
             accent: "#2f5fa8",
           },
           dark: {
-            background: "#1b1b1e",
-            foreground: "#f0f0f0",
+            background: "#1e1e21",
+            foreground: "#f2f2f4",
             accent: "#95b9f1",
           },
         };
@@ -45,10 +45,10 @@
             chrome: "oklch(1 0 0)",
           },
           dark: {
-            background: "oklch(0.2234 0.005771 285.923)",
+            background: "oklch(0.23628 0.005688 285.956)",
             foreground: "oklch(0.95514 0 0)",
             accent: "oklch(0.780106 0.089553 259.071)",
-            chrome: "oklch(0.2234 0.005771 285.923)",
+            chrome: "oklch(0.23628 0.005688 285.956)",
           },
         };
         // Keep this small boot-time copy in sync with the built-in palettes so
@@ -408,15 +408,15 @@
 
       body {
         background: #ffffff;
-        color: #1b1b1b;
+        color: #18181b;
         font-family:
           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", "PingFang SC",
           "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
       }
 
       html.dark body {
-        background: #1b1b1e;
-        color: #f0f0f0;
+        background: #1e1e21;
+        color: #f2f2f4;
       }
 
       #boot-shell {
@@ -636,7 +636,7 @@
       }
 
       #boot-error {
-        --boot-error-fg: #1b1b1b;
+        --boot-error-fg: #18181b;
         --boot-error-bg: #ffffff;
         --boot-error-line: color-mix(in srgb, currentColor 12%, transparent);
         display: flex;
@@ -650,8 +650,8 @@
       }
 
       html.dark #boot-error {
-        --boot-error-fg: #f0f0f0;
-        --boot-error-bg: #1b1b1e;
+        --boot-error-fg: #f2f2f4;
+        --boot-error-bg: #1e1e21;
       }
 
       html[data-theme-selected="true"] #boot-error {

@@ -14,13 +14,15 @@ import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
-import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
-import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
-import * as AuthHttp from "../../auth/http.ts";
-import * as ServerConfig from "../../config.ts";
-import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
+import {
+  AuthHttp,
+  EnvironmentAuth,
+  ManagedPolicy,
+  ServerConfig,
+  ServerEnvironment,
+  ServerSecretStore,
+  SqlitePersistence,
+} from "../ports/HostPort.ts";
 import * as SilanDeskHttp from "./SilanDeskHttp.ts";
 import * as SilanDeskService from "./SilanDeskService.ts";
 import type { SilanDeskTurnSseEvent } from "./SilanDeskTypes.ts";

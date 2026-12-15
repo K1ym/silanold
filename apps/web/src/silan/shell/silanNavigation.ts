@@ -126,27 +126,26 @@ export function useSilanReturnToChat() {
 /**
  * Opens a specific note on `/notes`. The notes panel store is keyed by the resolved
  * environment, so selecting the page there is what makes the click land on that note.
+ * `pageId: null` opens the standalone notes index and clears the stored selection.
  */
 export function openSilanNote(
   navigate: Navigate,
   input: {
     readonly environmentId: EnvironmentId;
     readonly explicitEnvironmentId: EnvironmentId | undefined;
-    readonly pageId: SilanWorkObjectId | null;
+    readonly pageId: SilanWorkObjectId | null | undefined;
     readonly blockId?: SilanNoteBlockId | undefined;
     readonly replace?: boolean;
   },
 ): Promise<void> {
-  if (input.pageId !== null) {
-    useRightPanelStore
-      .getState()
-      .updateSilanNotesPanel(input.environmentId, { pageId: input.pageId });
-  }
+  useRightPanelStore
+    .getState()
+    .updateSilanNotesPanel(input.environmentId, { pageId: input.pageId ?? null });
   return navigate({
     to: "/notes",
     search: {
       ...silanEnvironmentSearch(input.explicitEnvironmentId),
-      ...(input.pageId === null ? {} : { pageId: input.pageId }),
+      ...(input.pageId == null ? {} : { pageId: input.pageId }),
       ...(input.blockId === undefined ? {} : { blockId: input.blockId }),
     },
     ...(input.replace ? { replace: true } : {}),

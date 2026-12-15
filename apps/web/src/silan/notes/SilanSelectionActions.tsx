@@ -29,7 +29,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   computeSelectionToolbarPosition,
   type SilanSelectionRewritePreset,
-} from "./silanNotes.logic";
+} from "./silanNotesEditing.logic";
 
 function isImeComposing(event: {
   readonly nativeEvent: KeyboardEvent;

@@ -9,7 +9,7 @@ import {
 import { SilanSpaceId } from "@t3tools/contracts/silan/domain";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { type RedactableSecret } from "../../../secrets/credentialRedaction.ts";
+import { CredentialRedaction } from "../../ports/HostPort.ts";
 
 import {
   utf8Decoder,
@@ -152,10 +152,10 @@ export function makeCredentialExecution(
   const readSecretsForRedaction = Effect.fn("SilanCredentials.readSecretsForRedaction")(function* (
     owner: SilanOwner,
     credentialIds: ReadonlyArray<SilanCredentialId>,
-  ): Effect.fn.Return<ReadonlyArray<RedactableSecret>> {
+  ): Effect.fn.Return<ReadonlyArray<CredentialRedaction.RedactableSecret>> {
     const uniqueIds = [...new Set(credentialIds)];
     if (uniqueIds.length === 0) return [];
-    const results: Array<RedactableSecret> = [];
+    const results: Array<CredentialRedaction.RedactableSecret> = [];
     for (const credentialId of uniqueIds) {
       const row = yield* readRow(owner, credentialId);
       if (!row || row.revokedAt !== null) continue;

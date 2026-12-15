@@ -14,9 +14,7 @@ import {
 } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
-import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
-import { authenticateMediaRequest } from "../../auth/http.ts";
-import { requestUrl } from "../../requestUrl.ts";
+import { AuthHttp, EnvironmentAuth, RequestUrl } from "../ports/HostPort.ts";
 import { SilanDeskService } from "./SilanDeskService.ts";
 import {
   SilanDeskLegacyImportError,
@@ -88,21 +86,21 @@ const readJsonBody = Effect.gen(function* () {
 
 const handleBootstrap = Effect.fn("SilanDeskHttp.bootstrap")(function* (desk: DeskServiceShape) {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const url = requestUrl(request);
+  const url = RequestUrl.requestUrl(request);
   if (Option.isNone(url)) {
     return HttpServerResponse.jsonUnsafe(
       { error: "invalid_url" },
       { status: 400, headers: NO_STORE_HEADERS },
     );
   }
-  yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  yield* AuthHttp.authenticateMediaRequest(AuthOrchestrationReadScope);
   const topicId = url.value.searchParams.get("topicId") ?? undefined;
   const payload = yield* desk.bootstrap(topicId !== undefined ? { topicId } : undefined);
   return HttpServerResponse.jsonUnsafe(payload, { status: 200, headers: NO_STORE_HEADERS });
 }, Effect.catchTags(deskRouteCatch));
 
 const handleTurn = Effect.fn("SilanDeskHttp.turn")(function* (desk: DeskServiceShape) {
-  yield* authenticateMediaRequest(AuthOrchestrationOperateScope);
+  yield* AuthHttp.authenticateMediaRequest(AuthOrchestrationOperateScope);
   const rawBody = yield* readJsonBody;
   const decoded = decodeDeskTurnRequest(rawBody);
   if (Result.isFailure(decoded)) {
@@ -124,7 +122,7 @@ const handleTurn = Effect.fn("SilanDeskHttp.turn")(function* (desk: DeskServiceS
 }, Effect.catchTags(deskRouteCatch));
 
 const handleCanvas = Effect.fn("SilanDeskHttp.canvas")(function* (desk: DeskServiceShape) {
-  yield* authenticateMediaRequest(AuthOrchestrationOperateScope);
+  yield* AuthHttp.authenticateMediaRequest(AuthOrchestrationOperateScope);
   const rawBody = yield* readJsonBody;
   const decoded = decodeDeskCanvasRequest(rawBody);
   if (Result.isFailure(decoded)) {
@@ -135,7 +133,7 @@ const handleCanvas = Effect.fn("SilanDeskHttp.canvas")(function* (desk: DeskServ
 }, Effect.catchTags(deskRouteCatch));
 
 const handlePulse = Effect.fn("SilanDeskHttp.pulse")(function* (desk: DeskServiceShape) {
-  yield* authenticateMediaRequest(AuthOrchestrationOperateScope);
+  yield* AuthHttp.authenticateMediaRequest(AuthOrchestrationOperateScope);
   const rawBody = yield* readJsonBody;
   const decoded = decodeDeskPulseRequest(rawBody);
   if (Result.isFailure(decoded)) {
@@ -146,7 +144,7 @@ const handlePulse = Effect.fn("SilanDeskHttp.pulse")(function* (desk: DeskServic
 }, Effect.catchTags(deskRouteCatch));
 
 const handleMemory = Effect.fn("SilanDeskHttp.memory")(function* (desk: DeskServiceShape) {
-  yield* authenticateMediaRequest(AuthOrchestrationOperateScope);
+  yield* AuthHttp.authenticateMediaRequest(AuthOrchestrationOperateScope);
   const rawBody = yield* readJsonBody;
   const decoded = decodeDeskMemoryRequest(rawBody);
   if (Result.isFailure(decoded)) {
@@ -159,7 +157,7 @@ const handleMemory = Effect.fn("SilanDeskHttp.memory")(function* (desk: DeskServ
 const handleImportLegacy = Effect.fn("SilanDeskHttp.importLegacy")(function* (
   desk: DeskServiceShape,
 ) {
-  yield* authenticateMediaRequest(AuthOrchestrationOperateScope);
+  yield* AuthHttp.authenticateMediaRequest(AuthOrchestrationOperateScope);
   const rawBody = yield* readJsonBody;
   const decoded = decodeDeskImportLegacyRequest(rawBody);
   if (Result.isFailure(decoded)) {

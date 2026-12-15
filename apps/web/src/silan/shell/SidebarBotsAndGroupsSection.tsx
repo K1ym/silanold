@@ -100,9 +100,7 @@ export function SidebarBotsAndGroupsSection({
   onArchiveGroup,
 }: SidebarBotsAndGroupsSectionProps) {
   const gt = useGT();
-  const companionsLabel = gt("Companions", {
-    $context: "silan sidebar companions section",
-  });
+  const botsLabel = gt("Bots");
   const createBotMenuLabel = gt("Create a Bot…", { $context: "silan sidebar bot menu" });
   const draftBotMenuLabel = gt("Draft a Bot…", { $context: "silan sidebar bot menu" });
   const newGroupMenuLabel = gt("New group…", { $context: "silan sidebar bot menu" });
@@ -132,9 +130,9 @@ export function SidebarBotsAndGroupsSection({
 
   if (companionEntries.length === 0) {
     return (
-      <section aria-label={companionsLabel} data-silan-sidebar-companions="">
+      <section aria-label={botsLabel} data-silan-sidebar-companions="">
         <div className="flex h-6.5 items-center ps-2.5 pe-1 pt-2.5 pb-0.5 text-2xs leading-3.75 font-medium text-muted-foreground">
-          <span className="truncate">{companionsLabel}</span>
+          <span className="truncate">{botsLabel}</span>
           <span className="flex-1" />
           {addMenuControl}
         </div>
@@ -170,7 +168,7 @@ export function SidebarBotsAndGroupsSection({
   })();
 
   return (
-    <section aria-label={companionsLabel} data-silan-sidebar-companions="">
+    <section aria-label={botsLabel} data-silan-sidebar-companions="">
       <div className="flex items-center ps-2.5 pe-1 pt-3 pb-0.5 text-2xs leading-3.75 font-medium text-muted-foreground">
         <button
           type="button"
@@ -186,12 +184,12 @@ export function SidebarBotsAndGroupsSection({
               !companionsCollapsed && "rotate-90",
             )}
           />
-          <span className="truncate">{companionsLabel}</span>
+          <span className="truncate">{botsLabel}</span>
           {companionsCollapsed ? (
-            <span className="tabular-nums text-muted-foreground">· {companionEntries.length}</span>
+            <span className="text-muted-foreground tabular-nums">· {companionEntries.length}</span>
           ) : null}
           {waitingBotCount > 0 ? (
-            <span className="shrink-0 font-medium text-silan-ochre-foreground">
+            <span className="shrink-0 font-medium text-silan-ochre-foreground tabular-nums">
               {gt("· {count} waiting", { count: waitingBotCount })}
             </span>
           ) : null}
@@ -238,7 +236,7 @@ export function SidebarBotsAndGroupsSection({
             <button
               type="button"
               onClick={onToggleShowAllCompanions}
-              className="flex h-7 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-xs text-muted-foreground hover:bg-silan-row hover:text-foreground"
+              className="flex h-7 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-xs text-muted-foreground tabular-nums hover:bg-silan-row hover:text-foreground"
             >
               {showAllCompanions
                 ? gt("Show fewer")

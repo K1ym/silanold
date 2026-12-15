@@ -690,8 +690,8 @@ describe("context chip colors", () => {
 
   it("reads at 5:1 on the standard surfaces as index.css paints them", () => {
     const painted = {
-      light: ["#ffffff", "#f7f7f7", "#f0f0f0"],
-      dark: ["#121212", "#1b1b1b", "#242424", "#2e2e2e"],
+      light: ["#ffffff", "#f7f7f8", "#f3f3f5"],
+      dark: ["#161618", "#1e1e21", "#26262a"],
     } as const;
     const properties = new Map<string, string>();
     vi.stubGlobal("window", { localStorage: { getItem: () => null } });

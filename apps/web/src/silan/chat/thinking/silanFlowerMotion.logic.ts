@@ -36,40 +36,6 @@ export function extractLatestSilanThoughtHeading(text: string, maxChars = 56): s
   return `${glyphs.slice(0, maxChars).join("").trimEnd()}…`;
 }
 
-/** Constant petal rotation step (1.3s/petal = 6.5s per full 5-petal revolution). */
-const SILAN_FLOWER_PETAL_CYCLE_MS = 1300;
-
-export function computeSilanFlowerSettleAngles(input: {
-  readonly previousStage: "thinking" | "streaming";
-  readonly elapsedMs: number;
-}): {
-  readonly primaryFromDeg: number;
-  readonly ochreFromDeg: number;
-  readonly targetDeg: 0 | 72;
-} {
-  const cycleMs = SILAN_FLOWER_PETAL_CYCLE_MS;
-  const lagMs = 200;
-  const elapsed = Math.max(0, input.elapsedMs);
-  const primaryFromDeg = Number((((elapsed % cycleMs) / cycleMs) * 72).toFixed(2));
-  const ochrePhaseMs = (((elapsed - lagMs) % cycleMs) + cycleMs) % cycleMs;
-  const ochreRawDeg = Number(((ochrePhaseMs / cycleMs) * 72).toFixed(2));
-
-  if (primaryFromDeg < 2) {
-    return {
-      primaryFromDeg,
-      ochreFromDeg: ochreRawDeg > 36 ? Number((ochreRawDeg - 72).toFixed(2)) : ochreRawDeg,
-      targetDeg: 0,
-    };
-  }
-
-  return {
-    primaryFromDeg,
-    ochreFromDeg:
-      ochreRawDeg > primaryFromDeg ? Number((ochreRawDeg - 72).toFixed(2)) : ochreRawDeg,
-    targetDeg: 72,
-  };
-}
-
 export function stepSilanStreamBuffer(input: {
   readonly targetLength: number;
   readonly displayedLength: number;

@@ -260,6 +260,12 @@ describe("silanPalette.logic", () => {
       buildSilanPaletteSearchGroups({ ...baseInput, rawQuery: "她记得" }).flatMap((g) => g.rows),
     ).toContainEqual({ kind: "open-her", key: "act:open-her" });
     expect(
+      buildSilanPaletteSearchGroups({ ...baseInput, rawQuery: "notes" }).flatMap((g) => g.rows),
+    ).toContainEqual({ kind: "open-notes", key: "act:open-notes" });
+    expect(
+      buildSilanPaletteSearchGroups({ ...baseInput, rawQuery: "笔记" }).flatMap((g) => g.rows),
+    ).toContainEqual({ kind: "open-notes", key: "act:open-notes" });
+    expect(
       buildSilanPaletteSearchGroups({ ...baseInput, rawQuery: "新话题" }).flatMap((g) => g.rows),
     ).toContainEqual({ kind: "new-topic", key: "act:new-topic" });
 

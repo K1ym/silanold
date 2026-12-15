@@ -22,7 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ServerSettingsService } from "../../serverSettings.ts";
+import { ServerSettings } from "../ports/HostPort.ts";
 import * as SilanExecutionPort from "./port/SilanExecutionPort.ts";
 import { SilanBotService } from "./SilanBotService.ts";
 import { SilanCredentials } from "../foundation/SilanCredentials.ts";
@@ -56,7 +56,9 @@ const make = Effect.gen(function* () {
   const scope = yield* Scope.Scope;
   const sha = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const settingsService = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettingsService));
+  const settingsService = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
   const bots = Option.getOrUndefined(yield* Effect.serviceOption(SilanBotService));
   const spaces = Option.getOrUndefined(yield* Effect.serviceOption(SilanSpaces));
   const credentials = Option.getOrUndefined(yield* Effect.serviceOption(SilanCredentials));

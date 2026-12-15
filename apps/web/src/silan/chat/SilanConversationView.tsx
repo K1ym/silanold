@@ -65,6 +65,7 @@ import { SilanRightPanelHost } from "../../components/silan/SilanRightPanelHost"
 import { type TopicBotSummary } from "../../components/silan/SilanTopicDetailsCard";
 import { SilanTopicsPopover } from "../../components/silan/SilanTopicsPopover";
 import { resolveSilanConversationMount } from "../spaces/silanSpaces.logic";
+import { projectSilanArtifacts } from "./stream/silanArtifactCard.logic";
 import { classifySilanWork, type WorkAvatarState } from "./thinking/WorkApproval.logic";
 import {
   emptyNotes,
@@ -75,6 +76,7 @@ import {
   noSilanState,
   panelAvailable,
   PinnedTopicIdsSchema,
+  topicCandidateMemoryParams,
 } from "./state";
 import { SilanEnvironmentView } from "./SilanEnvironmentView";
 import { SilanForkOriginRow } from "./SilanForkOriginRow";
@@ -426,6 +428,14 @@ export function SilanConversation({
   const canViewUnderstanding = useAtomValue(
     id === null ? noCapability : silan.understandingCapability(id),
   );
+  const candidateMemoriesQuery = useEnvironmentQuery(
+    id !== null && selection.status === "ready" && canViewMemory && search.conversationId
+      ? silan.memoryEntriesAtom(id, topicCandidateMemoryParams(search.conversationId))
+      : null,
+  );
+  const topicNeedsReview =
+    (candidateMemoriesQuery.data?.entries.length ?? 0) > 0 ||
+    projectSilanArtifacts(topicWorks).some((artifact) => artifact.mergeState === "ready");
 
   const isTopicPinned = search.conversationId
     ? pinnedTopicIds.includes(search.conversationId)
@@ -453,8 +463,15 @@ export function SilanConversation({
       }
       aria-label={gt("This topic")}
       data-testid="silan-topic-details-trigger"
+      data-attention={topicNeedsReview ? "" : undefined}
     >
       <SquareMenuIcon className="size-4" />
+      {topicNeedsReview ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute end-1 top-1 size-[5.5px] rounded-full bg-silan-ochre ring-2 ring-background"
+        />
+      ) : null}
     </Toggle>
   );
 
@@ -465,7 +482,11 @@ export function SilanConversation({
         role="main"
         className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
       >
-        <WorkspacePageHeader ref={topicDetailsAnchorRef} electron={isElectron}>
+        <WorkspacePageHeader
+          ref={topicDetailsAnchorRef}
+          electron={isElectron}
+          className="border-b border-border"
+        >
           <SilanTopicTitle
             environmentId={id}
             explicitEnvironmentId={search.environmentId}
@@ -663,8 +684,6 @@ export function SilanConversation({
               detailsCardMode={detailsCardMode}
               forceDetailsPopover={rightPanelState.isOpen}
               select={select}
-              panel={panel}
-              closePanel={() => setSilanActivePanel(null)}
               memorySupported={canViewMemory}
               understandingSupported={canViewUnderstanding}
               notesSupported={notesSupported}

@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 
-import * as ServerConfig from "../../../config.ts";
+import { ServerConfig } from "../../ports/HostPort.ts";
 import * as SilanActionGate from "../../execution/SilanActionGate.ts";
 import { SilanBotService } from "../../execution/SilanBotService.ts";
 import { SilanDelegationService } from "../../execution/SilanDelegationService.ts";

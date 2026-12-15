@@ -18,7 +18,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
-import { forkParked } from "../../../serverActivation.ts";
+import { ServerActivation } from "../../ports/HostPort.ts";
 
 import {
   type CredentialRow,
@@ -440,7 +440,7 @@ export const makeCredentialMaintenance = Effect.fn("SilanCredentials.makeMainten
     ),
   );
   yield* sweepExpiredRequests;
-  yield* forkParked(
+  yield* ServerActivation.forkParked(
     Effect.gen(function* () {
       const delayMs = yield* nextExpiringRequestDelayMs();
       if (delayMs === null) {

@@ -39,8 +39,6 @@ import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import type { CodingProviderSetupReadyItem } from "../../../components/silan/CodingProviderSetupCard";
 import { SilanMessageAttachments } from "../../../components/silan/SilanComposerPillControls";
 import { SilanContinuationDivider } from "../inlineBlocks/SilanContinuationDivider";
-import { SilanWorkMergeProposalList } from "../inlineBlocks/SilanWorkMergeProposalBlock";
-import { SilanWorkWaveMatrix } from "../inlineBlocks/SilanWorkWaveMatrix";
 import type { SilanCitationEntity, SilanEntityPauseState } from "./SilanEntityChip";
 import { WorkEntries } from "../thinking/WorkApproval";
 import {
@@ -51,6 +49,7 @@ import type { SilanOptimisticUserMessage } from "../types";
 import { startsNewDay } from "./citations.logic";
 import { CopyMessageButton } from "./CopyMessageButton";
 import { ForkMessage } from "./ForkMessage";
+import { SilanArtifactCards } from "./SilanArtifactCard";
 import { SilanEditLastMessageForm } from "./SilanEditLastMessage";
 import { SilanBotAvatar } from "../../bots/SilanBotAvatar";
 import { SilanResponse } from "./SilanResponse";
@@ -277,7 +276,7 @@ export function SilanTimelineMessageRow({
           ) : null}
         </span>
       ) : null}
-      <div className="flex max-w-3/4 flex-col items-end gap-1.5">
+      <div data-silan-user-column="" className="flex flex-col items-end gap-1.5">
         {message.attachments && message.attachments.length > 0 ? (
           <SilanMessageAttachments
             environmentId={environmentId}
@@ -425,20 +424,10 @@ export function SilanTimelineMessageRow({
         responseNode
       )}
       {continuationReviewWorks && continuationReviewWorks.length > 0 ? (
-        <div className="flex flex-col gap-4">
-          <SilanWorkWaveMatrix
-            environmentId={environmentId}
-            works={continuationReviewWorks}
-            onSelectWork={(work) => onOpenWorkInPanel(work, "diff")}
-            onRefresh={refreshWorks}
-          />
-          <SilanWorkMergeProposalList
-            environmentId={environmentId}
-            works={continuationReviewWorks}
-            onOpenWorkInPanel={(work) => onOpenWorkInPanel(work, "diff")}
-            onRefresh={refreshWorks}
-          />
-        </div>
+        <SilanArtifactCards
+          works={continuationReviewWorks}
+          onOpenWorkInPanel={(work) => onOpenWorkInPanel(work, "diff")}
+        />
       ) : null}
       {anchoredCredentialRequests?.map((request) => (
         <SilanCredentialRequestCard
@@ -491,7 +480,7 @@ export function SilanOptimisticMessageRow({
         className="group/timeline-row flex items-center justify-end gap-2"
         aria-label={gt("You")}
       >
-        <div className="flex max-w-3/4 flex-col items-end gap-1.5">
+        <div data-silan-user-column="" className="flex flex-col items-end gap-1.5">
           {optimisticMessage.attachments && optimisticMessage.attachments.length > 0 ? (
             <SilanMessageAttachments
               environmentId={environmentId}

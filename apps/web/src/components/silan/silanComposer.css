@@ -1,11 +1,12 @@
-/* Silan Sculpted-Pill Composer (DESIGN.md §4): 54px single-line idle pill -> 24px 2-tier expanded card */
+/* Silan ComposerBox (DESIGN.md §3): one permanent two-row 14px card. data-pill-layout is a state
+   hook only; idle and expanded render identically. */
 
 [data-silan-composer-root] {
   position: relative;
   --silan-comp-bg: var(--silan-paper, #ffffff);
-  --silan-comp-bd: var(--silan-paper-border, rgba(27, 27, 27, 0.075));
-  --silan-comp-lift: 0 4px 16px rgba(27, 27, 27, 0.045);
-  --silan-comp-focus-lift: 0 4px 18px rgba(24, 24, 27, 0.075);
+  --silan-comp-bd: var(--border);
+  --silan-comp-lift: 0 2px 8px rgba(24, 24, 27, 0.03);
+  --silan-comp-focus-bd: color-mix(in srgb, var(--foreground) 32%, transparent);
   --silan-pop-bg: var(--silan-paper, #ffffff);
   --silan-pop-sh: var(
     --silan-overlay-shadow,
@@ -24,10 +25,8 @@
   --silan-pill-err-tint: color-mix(in srgb, var(--destructive) 10%, var(--background));
 
   @variant dark {
-    --silan-comp-bg: var(--color-silan-mist, #222226);
-    --silan-comp-bd: rgba(255, 255, 255, 0.09);
-    --silan-comp-lift: 0 2px 10px rgba(0, 0, 0, 0.22);
-    --silan-comp-focus-lift: 0 2px 12px rgba(0, 0, 0, 0.28);
+    --silan-comp-bg: var(--silan-paper, #1e1e21);
+    --silan-comp-lift: 0 2px 8px rgba(0, 0, 0, 0.18);
     --silan-pop-bg: var(--silan-paper, #1b1b1e);
     --silan-pop-sh: var(
       --silan-overlay-shadow,
@@ -88,10 +87,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Sculpted Pill Container: hairline inner stroke + ultra-light lift (zero frosted glass) */
 [data-silan-composer][data-pill-layout] {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
+  border-radius: 14px;
   background: var(--silan-comp-bg);
   box-shadow:
     inset 0 0 0 1px var(--silan-comp-bd),
@@ -100,88 +101,10 @@
     var(--silan-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-[data-silan-composer][data-pill-layout="idle"] {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  min-height: 54px;
-  padding: 10px;
-  border-radius: 27px;
-}
-
-[data-silan-composer][data-pill-layout="idle"] [data-silan-pill-top] {
-  display: none;
-}
-
-[data-silan-composer][data-pill-layout="idle"] [data-silan-composer-toolbar] {
-  display: contents;
-}
-
-[data-silan-composer][data-pill-layout="idle"] [data-silan-composer-toolbar-left] {
-  order: 1;
-}
-
-[data-silan-composer][data-pill-layout="idle"] [data-silan-composer-toolbar-left]:empty {
-  display: none;
-}
-
-[data-silan-composer][data-pill-layout="idle"] [data-silan-composer-input-wrap] {
-  order: 2;
-  flex: 1 1 0%;
-  min-width: 0;
-  min-height: 0;
-  padding: 0 2px;
-  align-items: center;
-}
-
-[data-silan-composer][data-pill-layout="idle"]:not(
-    :has([data-silan-composer-toolbar-left]:not(:empty))
-  )
-  [data-silan-composer-input-wrap] {
-  padding-inline-start: 8px;
-}
-
-[data-silan-composer][data-pill-layout="idle"] [data-silan-pill-trailing] {
-  order: 3;
-  margin-inline-start: 0;
-}
-
-[data-silan-composer][data-pill-layout="expanded"] {
-  display: grid;
-  grid-template-rows: auto auto auto;
-  border-radius: 24px;
-  transition:
-    grid-template-rows var(--silan-dur-drawer, 160ms)
-      var(--silan-ease-drawer, cubic-bezier(0.22, 1, 0.36, 1)),
-    box-shadow var(--silan-dur-enter, 150ms) var(--silan-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
-
-[data-silan-composer][data-pill-layout="expanded"] [data-silan-composer-toolbar] {
-  animation: silan-composer-tier-in var(--silan-dur-enter, 150ms)
-    var(--silan-ease-drawer, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
-@keyframes silan-composer-tier-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-[data-silan-composer][data-pill-layout]:focus-within:not([data-popover-open="true"]) {
-  box-shadow:
-    inset 0 0 0 1.5px var(--silan-cobalt),
-    var(--silan-comp-focus-lift);
-}
-
+[data-silan-composer][data-pill-layout]:focus-within:not([data-popover-open="true"]),
 [data-silan-composer][data-pill-layout][data-drag-active="true"] {
   box-shadow:
-    inset 0 0 0 1.5px var(--silan-cobalt),
+    inset 0 0 0 1px var(--silan-comp-focus-bd),
     var(--silan-comp-lift);
 }
 
@@ -190,19 +113,19 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px 0;
+  padding: 11px 14px 0;
 }
 
 [data-silan-pill-top]:empty {
   display: none;
 }
 
-/* Top input tier in expanded layout */
+/* Top row: the textarea */
 [data-silan-composer-input-wrap] {
   display: flex;
   align-items: flex-start;
-  min-height: 44px;
-  padding: 13px 16px 6px;
+  min-height: 37px;
+  padding: 11px 14px 4px;
 }
 
 [data-silan-pill-top]:not(:empty) + [data-silan-composer-input-wrap] {
@@ -226,7 +149,7 @@
   color: var(--foreground);
   font-size: 14px;
   line-height: 22px;
-  caret-color: var(--silan-cobalt);
+  caret-color: var(--foreground);
 }
 
 /* iOS zooms the page into any focused input under 16px. */
@@ -236,21 +159,22 @@
   }
 }
 
-/* Bottom toolbar tier — NO top border, NO separate background */
+/* Bottom row: + and model/effort on the left, queue/voice/send on the right */
 [data-silan-composer-toolbar] {
-  min-height: 44px;
-  padding: 4px 10px 10px;
+  min-height: 38px;
+  padding: 3px 8px 8px 9px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 [data-silan-composer-toolbar-left] {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 [data-silan-pill-trailing] {
@@ -264,11 +188,11 @@
 }
 
 [data-silan-pill-ic] {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   border: 0;
-  background: var(--color-silan-mist);
+  background: transparent;
   color: var(--muted-foreground);
   display: grid;
   place-items: center;
@@ -279,10 +203,6 @@
     background-color var(--silan-dur-press, 120ms) var(--silan-ease-out, ease-out),
     color var(--silan-dur-press, 120ms) var(--silan-ease-out, ease-out),
     transform var(--silan-dur-press, 120ms) var(--silan-ease-out, ease-out);
-
-  @variant dark {
-    background: var(--color-silan-row);
-  }
 }
 
 [data-silan-pill-ic]:hover:not(:disabled) {
@@ -295,7 +215,8 @@
 }
 
 [data-silan-pill-ic]:focus-visible {
-  box-shadow: 0 0 0 2px var(--silan-cobalt);
+  outline: 1.5px solid var(--silan-link, #2f5fa8);
+  outline-offset: 1px;
 }
 
 [data-silan-pill-ic]:disabled {
@@ -304,9 +225,9 @@
 }
 
 [data-silan-pill-send] {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   border: 0;
   background: var(--color-silan-row);
   color: var(--muted-foreground);
@@ -352,19 +273,20 @@
 }
 
 [data-silan-pill-send]:focus-visible {
-  box-shadow: 0 0 0 2px var(--silan-cobalt);
+  outline: 1.5px solid var(--silan-link, #2f5fa8);
+  outline-offset: 1px;
 }
 
 [data-silan-pill-send]:disabled:not([data-state="stop"]) {
   cursor: default;
 }
 
-/* Quiet Right Model Capsule (30px height / 20px line-height -> ZERO descender clipping) */
+/* Quiet left model/effort button: vendor icon + label + chevron, 12px muted */
 [data-silan-pill-chip],
 [data-silan-model-capsule] {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -401,14 +323,14 @@
 
 [data-silan-pill-chip][data-open="true"],
 [data-silan-model-capsule][data-open="true"] {
-  background: var(--silan-cobalt-tint);
-  color: var(--silan-cobalt);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--silan-cobalt) 32%, transparent);
+  background: var(--color-silan-row-on);
+  color: var(--foreground);
 }
 
 [data-silan-pill-chip]:focus-visible,
 [data-silan-model-capsule]:focus-visible {
-  box-shadow: 0 0 0 2px var(--silan-cobalt);
+  outline: 1.5px solid var(--silan-link, #2f5fa8);
+  outline-offset: 1px;
 }
 
 [data-silan-model-capsule-name] {
@@ -431,8 +353,8 @@
 [data-silan-model-capsule-word] {
   font-size: 12px;
   line-height: 20px;
-  font-weight: 500;
-  color: var(--silan-cobalt);
+  font-weight: 400;
+  color: var(--muted-foreground);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -458,7 +380,7 @@
    ============================================================ */
 [data-silan-model-popover] {
   position: absolute;
-  inset-inline-end: 10px;
+  inset-inline-start: 10px;
   bottom: calc(100% + 8px);
   width: 316px;
   max-width: calc(100% - 20px);
@@ -1325,7 +1247,6 @@
     transform: none;
   }
 
-  [data-silan-composer][data-pill-layout="expanded"] [data-silan-composer-toolbar],
   [data-silan-model-popover],
   [data-silan-drawer-scrim],
   [data-silan-att-spin],

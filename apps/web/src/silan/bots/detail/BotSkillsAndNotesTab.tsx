@@ -393,9 +393,7 @@ export function BotSkillsAndNotesTab({
         <p className="py-1 text-xs text-muted-foreground">{gt("Loading skill note…")}</p>
       ) : blocks.length === 0 ? (
         <p className="py-1 text-xs leading-5 text-muted-foreground">
-          {gt(
-            "No skill entries recorded yet. Add working rules below, or let this Bot jot lessons down as it finishes tasks.",
-          )}
+          {gt("No skill entries yet.")}
         </p>
       ) : (
         <div className="flex flex-col divide-y divide-border/60">

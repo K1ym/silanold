@@ -6,12 +6,11 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import {
-  redactCredentialValues,
-  type RedactableSecret,
-} from "../../secrets/credentialRedaction.ts";
-import * as RuntimeCredentialLease from "../../secrets/RuntimeCredentialLease.ts";
+  CredentialRedaction,
+  RuntimeCredentialLease,
+  ServerSecretStore,
+} from "../ports/HostPort.ts";
 
 import { makeCredentialVault } from "./credentials/credentialVault.ts";
 import { makeCredentialExecution } from "./credentials/credentialExecution.ts";
@@ -32,7 +31,8 @@ export type {
   SilanPendingCredentialContinuation,
 } from "./credentials/shared.ts";
 
-export { redactCredentialValues, type RedactableSecret };
+export const { redactCredentialValues } = CredentialRedaction;
+export type RedactableSecret = CredentialRedaction.RedactableSecret;
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;

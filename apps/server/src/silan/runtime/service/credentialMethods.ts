@@ -1,9 +1,5 @@
-import {
-  CommandId,
-  type AuthSessionId,
-  type IsoDateTime,
-  type SecretRequestAnswerInput,
-} from "@t3tools/contracts";
+import { CommandId, type AuthSessionId, type IsoDateTime } from "@t3tools/contracts";
+import type { SilanSecretRequestAnswerInput } from "@t3tools/contracts/silan/execution";
 import {
   SilanCredentialError,
   SilanCredentialRequestId,
@@ -336,7 +332,7 @@ export function makeCredentialMethods(
   const answerCredentialRequest = Effect.fn("SilanService.answerCredentialRequest")(
     function* (caller: SilanStore.SilanCaller, input: SilanAnswerCredentialRequestInput) {
       const owner = yield* actions.authorizeClient(caller);
-      const answerBotSecret = (answerInput: SecretRequestAnswerInput) => {
+      const answerBotSecret = (answerInput: SilanSecretRequestAnswerInput) => {
         if (!execution?.answerSecretRequest) {
           return Effect.fail(new SilanCredentialError({ reason: "secretUnavailable" }));
         }

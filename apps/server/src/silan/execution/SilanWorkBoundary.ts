@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { SilanExecutionTurnItem } from "@t3tools/contracts/silan/execution";
 
 export interface WorkBoundaryViolation {
   readonly kind: "write" | "externalAction";
@@ -301,7 +301,7 @@ function outsideTokenIn(command: string, cwd: string): boolean {
  */
 export function detectWorkBoundaryViolations(input: {
   readonly cwd: string;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly turnItems: ReadonlyArray<SilanExecutionTurnItem>;
 }): WorkBoundaryViolation[] {
   const violations: WorkBoundaryViolation[] = [];
   for (const item of input.turnItems) {

@@ -202,11 +202,11 @@ export function SilanSpaceLiveWorksSection({
   return (
     <section data-silan-space-live-works="" aria-label={gt("Live works")} className="space-y-1">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
           <h2 className="font-medium text-foreground">
             <T>Decisions & active branches</T>
           </h2>
-          {totalCount > 0 ? <span className="tabular-nums">{totalCount}</span> : null}
+          {totalCount > 0 ? <span>{totalCount}</span> : null}
           {partition.running.length > 0 ? (
             <span>· {gt("{count} running", { count: partition.running.length })}</span>
           ) : null}
@@ -260,7 +260,7 @@ export function SilanSpaceLiveWorksSection({
                 data-dimmed={dimmed ? "true" : "false"}
                 className={cn(
                   "flex flex-wrap items-center justify-between gap-3 py-3 text-xs transition-opacity duration-(--silan-dur-press,120ms)",
-                  highlighted && "-mx-2.5 rounded-lg bg-silan-mist px-2.5",
+                  highlighted && "-mx-2.5 rounded-lg border-transparent bg-silan-mist px-2.5",
                   dimmed && "opacity-40",
                 )}
               >
@@ -301,7 +301,7 @@ export function SilanSpaceLiveWorksSection({
                       {tests && tests.total > 0 ? (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span data-silan-mono="" className="text-primary">
+                          <span data-silan-mono="" className="text-primary tabular-nums">
                             {tests.passed}/{tests.total}
                           </span>
                         </>
@@ -368,7 +368,7 @@ export function SilanSpaceLiveWorksSection({
                 data-dimmed={dimmed ? "true" : "false"}
                 className={cn(
                   "py-3 text-xs transition-opacity duration-(--silan-dur-press,120ms)",
-                  highlighted && "-mx-2.5 rounded-lg bg-silan-mist px-2.5",
+                  highlighted && "-mx-2.5 rounded-lg border-transparent bg-silan-mist px-2.5",
                   dimmed && "opacity-40",
                 )}
               >
@@ -432,7 +432,7 @@ export function SilanSpaceLiveWorksSection({
                           </>
                         ) : null}
                         {gitHandoff && gitHandoff.highRiskPaths.length > 0 ? (
-                          <span className="inline-flex items-center gap-0.5 text-silan-ochre-foreground">
+                          <span className="inline-flex items-center gap-0.5 text-silan-ochre-foreground tabular-nums">
                             <ShieldAlertIcon aria-hidden="true" className="size-3" />
                             <span>
                               {gt("{count} high-risk", {

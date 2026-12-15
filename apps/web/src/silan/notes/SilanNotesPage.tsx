@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { resolveSilanSurfaceGate } from "@t3tools/client-runtime/state/silan";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { SilanWorkObjectId } from "@t3tools/contracts/silan/domain";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -10,25 +9,22 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 
 import type { SilanNotesSearch } from "../../components/silan/SilanConversation.logic";
 import { silanEnvironmentSelectionAtom } from "../../components/silan/SilanConversation";
-import { SilanPaper, SilanPaperCallout } from "../../components/silan/SilanPaper";
 import { SilanRightPanelHost } from "../../components/silan/SilanRightPanelHost";
 import { SidebarInset } from "../../components/ui/sidebar";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { isElectron } from "../../env";
 import { silanNotesPanelRef, useRightPanelStore } from "../../rightPanelStore";
 import { silan } from "../../state/silan";
-import { openSilanNote } from "../shell/silanNavigation";
-import { SilanEmptyIllustration } from "../silanEmptyIllustration";
 import { resolveSilanNotesUrlSync } from "./silanNotes.logic";
 import "./silanNotes.css";
 
 const SilanNotesPanel = lazy(() => import("../../components/silan/SilanNotesPanel"));
+const SilanNotesIndexView = lazy(() => import("./SilanNotesIndexView"));
 const noCapability = Atom.make(false);
 const validNotePageId = Schema.is(SilanWorkObjectId);
 
 export function SilanNotesPage({ search }: { readonly search: SilanNotesSearch }) {
   const gt = useGT();
-  const navigate = useNavigate();
   const selection = useAtomValue(silanEnvironmentSelectionAtom(search.environmentId));
   const environmentId = selection.status === "select-environment" ? null : selection.environmentId;
   const storePageId = useRightPanelStore((store) => {
@@ -68,15 +64,8 @@ export function SilanNotesPage({ search }: { readonly search: SilanNotesSearch }
     };
     if (action.kind === "sync-store") {
       useRightPanelStore.getState().updateSilanNotesPanel(environmentId, { pageId: action.pageId });
-    } else if (action.kind === "replace-url") {
-      void openSilanNote(navigate, {
-        environmentId,
-        explicitEnvironmentId: search.environmentId,
-        pageId: action.pageId,
-        replace: true,
-      });
     }
-  }, [environmentId, navigate, search.environmentId, search.pageId, storePageId]);
+  }, [environmentId, search.pageId, storePageId]);
   const notesSupported = useAtomValue(
     environmentId === null ? noCapability : silan.notesCapability(environmentId),
   );
@@ -101,14 +90,23 @@ export function SilanNotesPage({ search }: { readonly search: SilanNotesSearch }
       <SidebarInset role="main" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
         {message === null && environmentId !== null ? (
           <Suspense fallback={null}>
-            <SilanNotesPanel
-              key={environmentId}
-              environmentId={environmentId}
-              explicitEnvironmentId={search.environmentId}
-              urlPageId={search.pageId}
-              urlBlockId={search.blockId}
-              online={selection.status === "ready"}
-            />
+            {search.pageId === undefined ? (
+              <SilanNotesIndexView
+                key={environmentId}
+                environmentId={environmentId}
+                explicitEnvironmentId={search.environmentId}
+                online={selection.status === "ready"}
+              />
+            ) : (
+              <SilanNotesPanel
+                key={environmentId}
+                environmentId={environmentId}
+                explicitEnvironmentId={search.environmentId}
+                urlPageId={search.pageId}
+                urlBlockId={search.blockId}
+                online={selection.status === "ready"}
+              />
+            )}
           </Suspense>
         ) : (
           <>
@@ -116,18 +114,7 @@ export function SilanNotesPage({ search }: { readonly search: SilanNotesSearch }
               <h1 className="min-w-0 truncate text-sm font-medium">{gt("Notes")}</h1>
             </WorkspacePageHeader>
             <div className="flex flex-1 items-center justify-center overflow-auto scrollbar-gutter-both">
-              <SilanPaper
-                width="note"
-                className="mx-auto flex w-full max-w-165 flex-col items-center gap-4 px-6 text-center sm:px-12 lg:px-16"
-              >
-                <SilanEmptyIllustration
-                  id={selection.status === "offline" ? "offline" : "no-notes"}
-                  maxWidthPx={180}
-                />
-                <SilanPaperCallout className="justify-center text-center text-muted-foreground">
-                  {message}
-                </SilanPaperCallout>
-              </SilanPaper>
+              <p className="px-6 text-center text-sm text-muted-foreground">{message}</p>
             </div>
           </>
         )}

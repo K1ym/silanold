@@ -251,6 +251,17 @@ describe("DesktopBackendConfiguration", () => {
         assert.isUndefined(first.env.T3CODE_PORT);
         assert.isUndefined(first.env.T3CODE_MODE);
         assert.isUndefined(first.env.T3CODE_DESKTOP_LAN_HOST);
+        // SILAN_* names are scrubbed like their T3CODE_* counterparts.
+        assert.isUndefined(first.env.SILAN_PORT);
+        assert.isUndefined(first.env.SILAN_MODE);
+        assert.isUndefined(first.env.SILAN_HOST);
+        assert.isUndefined(first.env.SILAN_LAN);
+        assert.isUndefined(first.env.SILAN_NO_BROWSER);
+        assert.isUndefined(first.env.SILAN_STATE_DIR);
+        assert.isUndefined(first.env.SILAN_AUTH_TOKEN);
+        assert.isUndefined(first.env.SILAN_DEV_AUTH_TOKEN);
+        assert.isUndefined(first.env.SILAN_LOG_LEVEL);
+        assert.isUndefined(first.env.SILAN_LOG_WS_EVENTS);
 
         assert.equal(first.bootstrap.mode, "desktop");
         assert.equal(first.bootstrap.noBrowser, true);

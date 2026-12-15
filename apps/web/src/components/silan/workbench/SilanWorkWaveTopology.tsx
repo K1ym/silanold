@@ -4,14 +4,14 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { useNowSecond } from "../../../hooks/useNowSecond";
 import { observeResize } from "../../../lib/observeResize";
-import { extractWorkFileBasename } from "../thinking/WorkApproval.logic";
+import { extractWorkFileBasename } from "../../../silan/chat/thinking/WorkApproval.logic";
 import {
   buildWaveTopologyLayout,
   detectWaveFileOverlap,
   formatTopologyClock,
   selectCodingWaveWorks,
   type WaveTopologyLaneLayout,
-} from "./workWaveTopology.logic";
+} from "../../../silan/chat/inlineBlocks/workWaveTopology.logic";
 
 export function SilanWorkWaveTopology({
   works,

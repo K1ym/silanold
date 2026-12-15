@@ -331,8 +331,6 @@ export default function SilanChatSurfacePanel({
             detailsCardMode="popover"
             forceDetailsPopover
             select={handleSelectConversation}
-            panel={null}
-            closePanel={() => {}}
             memorySupported={memorySupported}
             understandingSupported={understandingSupported}
             notesSupported={notesSupported}

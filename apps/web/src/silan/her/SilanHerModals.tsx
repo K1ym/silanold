@@ -1,7 +1,8 @@
 import type { SilanSpaceId } from "@t3tools/contracts/silan/domain";
+import { SILAN_MEMORY_PINNED_LIMIT } from "@t3tools/contracts/silan/memory";
 import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
 import { T, useGT } from "gt-react";
-import { GlobeIcon } from "lucide-react";
+import { CircleHelpIcon, GlobeIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
 import {
@@ -13,7 +14,13 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
+import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
+import { isElectron } from "../../env";
+import { cn, isMacPlatform } from "../../lib/utils";
+import { SilanQuarterGlyph } from "../onboarding/SilanBrandMarks";
 import { SilanSpaceSeal } from "../spaces/SilanSpaceSeal";
+import type { SilanHerTab } from "./silanHer.logic";
 
 export function SilanHerShortcutsDialog({
   open,
@@ -286,5 +293,203 @@ export function SilanHerUndoBatchDialog({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+export function SilanHerTopbar({
+  canRunConsolidation,
+  llmConsolidationEnabled,
+  busyKey,
+  onRunConsolidation,
+  onOpenHelp,
+}: {
+  readonly canRunConsolidation: boolean;
+  readonly llmConsolidationEnabled: boolean;
+  readonly busyKey: string | null;
+  readonly onRunConsolidation: () => void;
+  readonly onOpenHelp: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      {isElectron ? (
+        <div
+          aria-hidden="true"
+          className={cn(
+            "drag-region shrink-0",
+            isMacPlatform(navigator.platform) ? "h-7 md:h-4" : "h-3",
+          )}
+        />
+      ) : null}
+      <WorkspacePageHeader electron={isElectron} className="justify-between">
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+          <SilanQuarterGlyph size={14} className="text-muted-foreground" />
+          <span className="truncate">
+            <T context="silan her page title">Memory</T>
+          </span>
+        </span>
+        <div className="flex items-center gap-1.5">
+          {canRunConsolidation ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost-muted"
+                    size="compact"
+                    disabled={busyKey !== null}
+                    onClick={onRunConsolidation}
+                  />
+                }
+              >
+                {busyKey === "consolidate" ? (
+                  <T context="silan her consolidation trigger">Organizing…</T>
+                ) : (
+                  <T context="silan her consolidation trigger">Organize</T>
+                )}
+              </TooltipTrigger>
+              <TooltipPopup>
+                {llmConsolidationEnabled
+                  ? gt("Run model organization within daily limit", {
+                      $context: "silan her consolidation trigger tooltip",
+                    })
+                  : gt("Local checks only (model organization is off in Settings)", {
+                      $context: "silan her consolidation trigger tooltip",
+                    })}
+              </TooltipPopup>
+            </Tooltip>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost-muted"
+            size="icon-xs"
+            aria-label={gt("Keyboard shortcuts", { $context: "silan her shortcuts button" })}
+            onClick={onOpenHelp}
+          >
+            <CircleHelpIcon aria-hidden="true" />
+          </Button>
+        </div>
+      </WorkspacePageHeader>
+    </>
+  );
+}
+
+export function SilanHerHeadingAndTabs({
+  activeCount,
+  pinnedCount,
+  waitingCount,
+  activeTab,
+  inProgressActiveCount,
+  inProgressHasAttention,
+  hasUnacknowledgedRestorations,
+  onSelectTab,
+}: {
+  readonly activeCount: number;
+  readonly pinnedCount: number;
+  readonly waitingCount: number;
+  readonly activeTab: SilanHerTab;
+  readonly inProgressActiveCount: number;
+  readonly inProgressHasAttention: boolean;
+  readonly hasUnacknowledgedRestorations: boolean;
+  readonly onSelectTab: (tab: SilanHerTab) => void;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      <section className="pt-2 pb-4.5">
+        <div className="flex items-center gap-2">
+          <SilanQuarterGlyph size={16} className="text-muted-foreground" />
+          <h1 className="text-lg leading-7 font-medium tracking-tight text-balance text-foreground sm:text-xl">
+            <T>Memory &amp; habits</T>
+          </h1>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+          <span>
+            <span className="font-medium text-foreground">{activeCount}</span>{" "}
+            <T context="silan her stats">active</T>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            <span className="font-medium text-foreground">
+              {`${pinnedCount} / ${SILAN_MEMORY_PINNED_LIMIT}`}
+            </span>{" "}
+            <T context="silan her stats">always-on</T>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            <span className={cn(waitingCount > 0 && "font-medium text-foreground")}>
+              {waitingCount}
+            </span>{" "}
+            <T context="silan her stats">to review</T>
+          </span>
+        </div>
+      </section>
+
+      <div className="mb-4.5 flex items-center justify-between gap-4 border-b border-border">
+        <div className="flex items-center gap-5.5 overflow-x-auto" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            data-silan-her-tab=""
+            aria-selected={activeTab === "about"}
+            onClick={() => onSelectTab("about")}
+          >
+            <T context="silan her tab">About you</T>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-silan-her-tab=""
+            aria-selected={activeTab === "inProgress"}
+            onClick={() => onSelectTab("inProgress")}
+          >
+            <span>
+              <T context="silan her tab">In progress</T>
+            </span>
+            {inProgressActiveCount > 0 ? (
+              <span className="text-2xs text-muted-foreground tabular-nums">
+                {inProgressActiveCount}
+              </span>
+            ) : null}
+            {inProgressHasAttention ? (
+              <span
+                data-silan-her-tab-dot=""
+                aria-label={gt("Overdue items or due reminders", {
+                  $context: "silan her in progress tab dot",
+                })}
+              />
+            ) : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-silan-her-tab=""
+            aria-selected={activeTab === "tidy"}
+            onClick={() => onSelectTab("tidy")}
+          >
+            <span>
+              <T context="silan her tab">Organize history</T>
+            </span>
+            {hasUnacknowledgedRestorations ? (
+              <span
+                data-silan-her-tab-dot=""
+                aria-label={gt("System-restored memories to review", {
+                  $context: "silan her tidy tab dot",
+                })}
+              />
+            ) : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-silan-her-tab=""
+            aria-selected={activeTab === "decided"}
+            onClick={() => onSelectTab("decided")}
+          >
+            <T context="silan her tab">Decided for you</T>
+          </button>
+        </div>
+      </div>
+    </>
   );
 }

@@ -19,10 +19,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import * as SecretResolverLayer from "../../secrets/SecretResolver.ts";
-import { requireSettingsSecret } from "../../secrets/settingsSecretValue.ts";
-import * as ServerSettings from "../../serverSettings.ts";
-import { SECRET_REDACTED } from "../../settingsSecrets.ts";
+import {
+  SecretResolver as SecretResolverLayer,
+  ServerSettings,
+  SettingsSecretValue,
+  SettingsSecrets,
+} from "../ports/HostPort.ts";
 import { SILAN_DEFAULT_WINDOW } from "../context/SilanContext.ts";
 import * as AnthropicMessagesDriver from "./AnthropicMessagesDriver.ts";
 import { isOfficialAnthropicBaseUrl, shouldUseAnthropicProtocol } from "./AnthropicWire.ts";
@@ -526,10 +528,10 @@ const make = Effect.gen(function* () {
     ) {
       return yield* unconfigured;
     }
-    const apiKey = yield* requireSettingsSecret(secrets, generator.apiKey).pipe(
+    const apiKey = yield* SettingsSecretValue.requireSettingsSecret(secrets, generator.apiKey).pipe(
       Effect.mapError(() => unconfigured),
     );
-    if (apiKey === SECRET_REDACTED) return yield* unconfigured;
+    if (apiKey === SettingsSecrets.SECRET_REDACTED) return yield* unconfigured;
 
     const selection = configured
       ? { instanceId: silanInstanceId, model: configured.model }

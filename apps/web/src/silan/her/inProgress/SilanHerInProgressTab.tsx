@@ -367,10 +367,7 @@ export function SilanHerInProgressTab({
                 </>
               ) : (
                 <p className="max-w-105 leading-5.5">
-                  <T context="silan temporal empty">
-                    No in-progress items yet. Mention a date or next step in conversation and Silan
-                    will track it here.
-                  </T>
+                  <T context="silan temporal empty">No in-progress items.</T>
                 </p>
               )}
             </div>

@@ -7,11 +7,8 @@ import { T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import {
-  extractWorkGitErrorReason,
-  shortGitSha,
-} from "../../../components/silan/SilanWorkGitHandoffPanel.logic";
-import { InlineButton } from "../../../components/ui/button";
+import { extractWorkGitErrorReason, shortGitSha } from "../SilanWorkGitHandoffPanel.logic";
+import { InlineButton } from "../../ui/button";
 import { observeResize } from "../../../lib/observeResize";
 import { cn } from "../../../lib/utils";
 import { silan } from "../../../state/silan";
@@ -20,7 +17,7 @@ import {
   buildLinearMergeCommitChain,
   extractMergeProposalEntries,
   type WorkMergeProposalEntry,
-} from "./workWaveMatrix.logic";
+} from "../../../silan/chat/inlineBlocks/workWaveMatrix.logic";
 
 const fallbackDenyAtom = Atom.make(false);
 

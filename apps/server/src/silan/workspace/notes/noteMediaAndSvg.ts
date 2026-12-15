@@ -37,12 +37,8 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-import {
-  parseThreadSegmentFromAttachmentId,
-  resolveAttachmentPath,
-  toSafeThreadAttachmentSegment,
-} from "../../../attachmentStore.ts";
-import type * as ServerConfig from "../../../config.ts";
+import { AttachmentStore } from "../../ports/HostPort.ts";
+import type { ServerConfig } from "../../ports/HostPort.ts";
 import type * as SilanStore from "../../foundation/SilanStore.ts";
 import type * as SilanNoteFiles from "../SilanNoteFiles.ts";
 import type * as SilanWorkObjects from "../SilanWorkObjects.ts";
@@ -99,8 +95,11 @@ export const resolveConversationImageAttachment = Effect.fn(
   conversationId: SilanConversationId,
   attachmentId: string,
 ): Effect.fn.Return<VerifiedConversationAttachment, SilanAccessDeniedError> {
-  const expectedSegment = toSafeThreadAttachmentSegment(`silan-${conversationId}`);
-  if (!expectedSegment || parseThreadSegmentFromAttachmentId(attachmentId) !== expectedSegment) {
+  const expectedSegment = AttachmentStore.toSafeThreadAttachmentSegment(`silan-${conversationId}`);
+  if (
+    !expectedSegment ||
+    AttachmentStore.parseThreadSegmentFromAttachmentId(attachmentId) !== expectedSegment
+  ) {
     return yield* new SilanAccessDeniedError({});
   }
   const rows = yield* sql<{ readonly attachmentsJson: string }>`
@@ -241,10 +240,12 @@ export function makeNoteMediaOps(deps: NoteMediaOpsDeps) {
       };
     } else if (resolvedAttachment !== undefined) {
       const { conversationId, attachment } = resolvedAttachment;
-      const expectedSegment = toSafeThreadAttachmentSegment(`silan-${conversationId}`);
+      const expectedSegment = AttachmentStore.toSafeThreadAttachmentSegment(
+        `silan-${conversationId}`,
+      );
       if (
         !expectedSegment ||
-        parseThreadSegmentFromAttachmentId(attachment.id) !== expectedSegment ||
+        AttachmentStore.parseThreadSegmentFromAttachmentId(attachment.id) !== expectedSegment ||
         !fileSystem ||
         !config
       ) {
@@ -256,7 +257,7 @@ export function makeNoteMediaOps(deps: NoteMediaOpsDeps) {
         yield* authorize;
         return yield* invalid;
       }
-      const diskPath = resolveAttachmentPath({
+      const diskPath = AttachmentStore.resolveAttachmentPath({
         attachmentsDir: config.attachmentsDir,
         attachment,
       });

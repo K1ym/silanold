@@ -25,7 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ServerConfig } from "../../../config.ts";
+import { ServerConfig } from "../../ports/HostPort.ts";
 import { SilanBotService } from "../SilanBotService.ts";
 import { evaluateSelfApproval } from "../SilanDelegationScope.ts";
 import { hasDuplicateWorkModelOptions } from "../workModelOptions.ts";
@@ -85,7 +85,7 @@ export function makeWorkPolicyApproval({
   runs: SilanRunStore["Service"];
   sql: SqlClient.SqlClient;
   random: SecureRandom.SecureRandom["Service"];
-  config: ServerConfig["Service"] | undefined;
+  config: ServerConfig.ServerConfig["Service"] | undefined;
   path: Path.Path | undefined;
   bots: SilanBotService["Service"] | undefined;
   spaces: SilanSpaces["Service"] | undefined;

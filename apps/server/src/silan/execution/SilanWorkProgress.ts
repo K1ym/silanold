@@ -10,7 +10,8 @@ import {
   SILAN_WORK_PROGRESS_MAX_STEP_LENGTH,
   SILAN_WORK_PROGRESS_MAX_STEPS,
 } from "@t3tools/contracts/silan/work";
-import { IsoDateTime, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { IsoDateTime } from "@t3tools/contracts";
+import type { SilanExecutionTurnItem } from "@t3tools/contracts/silan/execution";
 
 /** The fields of the `workProgress` run event that change for one turn item. */
 export interface SilanWorkProgressDelta {
@@ -36,7 +37,7 @@ const activityTypes = new Set([
   "error",
 ]);
 
-export const isWorkProgressItem = (item: OrchestrationV2TurnItem): boolean =>
+export const isWorkProgressItem = (item: SilanExecutionTurnItem): boolean =>
   item.type === "todo_list" || activityTypes.has(item.type);
 
 const ANSI_ESCAPE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -59,7 +60,7 @@ const sameSteps = (
   a.length === b.length &&
   a.every((step, index) => step.text === b[index]!.text && step.status === b[index]!.status);
 
-const windowSteps = (item: Extract<OrchestrationV2TurnItem, { type: "todo_list" }>) => {
+const windowSteps = (item: Extract<SilanExecutionTurnItem, { type: "todo_list" }>) => {
   const steps = item.steps.map((step) => ({
     text: truncate(step.text, SILAN_WORK_PROGRESS_MAX_STEP_LENGTH) || "…",
     status: step.status,
@@ -218,7 +219,7 @@ export const safeProgressText = (text: string, max: number, tail = false) => {
   return truncate(tail ? clean.slice(-max) : clean, max) || undefined;
 };
 
-function activityFor(item: OrchestrationV2TurnItem, at: string): Activity | undefined {
+function activityFor(item: SilanExecutionTurnItem, at: string): Activity | undefined {
   if (!item.id || !activityTypes.has(item.type)) return;
   const status =
     item.status === "failed" ||
@@ -275,7 +276,7 @@ function activityFor(item: OrchestrationV2TurnItem, at: string): Activity | unde
   };
 }
 
-function activityProgress(previous: SilanWorkProgress | undefined, item: OrchestrationV2TurnItem) {
+function activityProgress(previous: SilanWorkProgress | undefined, item: SilanExecutionTurnItem) {
   if (!item.updatedAt) return;
   const at = DateTime.formatIso(item.updatedAt);
   const next = activityFor(item, at);
@@ -326,7 +327,7 @@ function activityProgress(previous: SilanWorkProgress | undefined, item: Orchest
  */
 export const nextWorkProgress = (
   previous: SilanWorkProgress | undefined,
-  item: OrchestrationV2TurnItem,
+  item: SilanExecutionTurnItem,
   directory: string,
   path: Path.Path,
 ): { readonly progress: SilanWorkProgress; readonly delta: SilanWorkProgressDelta } | undefined => {

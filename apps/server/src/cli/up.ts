@@ -18,7 +18,7 @@ import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { envFromNames, projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import {
   connectSubcommands,
   disconnectCloud,
@@ -65,9 +65,9 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
   const service = yield* (yield* BootService.BootService).status;
   const { entries } = yield* CliService.readServiceEnv(baseDir);
   // Parsed as the server parses it.
-  const lan = yield* Config.Boolean("T3CODE_LAN")
-    .pipe(Config.option)
-    .parse(ConfigProvider.fromEnv({ env: entries }));
+  const lan = yield* envFromNames(Config.Boolean, ["SILAN_LAN", "T3CODE_LAN"]).parse(
+    ConfigProvider.fromEnv({ env: entries }),
+  );
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const connectRevoked =
     hasCloudPublicConfig && Option.isSome(yield* secrets.get(CLOUD_LINK_REVOKED));
@@ -374,10 +374,16 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     ]);
     yield* Console.log(`${reason} Keep this command running:\n  ${command}`);
     // A host wins over --lan and --no-lan, as it does in service.env.
-    const shellHost = (yield* HostProcess.Environment).T3CODE_HOST;
+    const shellEnv = yield* HostProcess.Environment;
+    const shellHost =
+      shellEnv.SILAN_HOST !== undefined
+        ? ({ name: "SILAN_HOST", value: shellEnv.SILAN_HOST } as const)
+        : shellEnv.T3CODE_HOST !== undefined
+          ? ({ name: "T3CODE_HOST", value: shellEnv.T3CODE_HOST } as const)
+          : undefined;
     if (shellHost !== undefined) {
       yield* Console.warn(
-        `T3CODE_HOST=${shellHost} in this shell overrides that choice. Unset it before you run the command.`,
+        `${shellHost.name}=${shellHost.value} in this shell overrides that choice. Unset it before you run the command.`,
       );
     }
   });

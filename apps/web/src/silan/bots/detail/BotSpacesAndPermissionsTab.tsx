@@ -42,24 +42,19 @@ function formatSpaceBoundarySubtitle(
   gt: (text: string, vars?: Record<string, unknown>) => string,
 ): string {
   if (space.access === "readOnly" || space.role === "reviewer") {
-    return gt(
-      "Read-only isolation: file edits and write commands are blocked; outputs review findings only",
-    );
+    return gt("Read-only review; file edits blocked.");
   }
   if (space.isPureResearch) {
-    return gt(
-      "Reads and writes notes and joins topic discussions in this space, with no mount attached",
-    );
+    return gt("Notes and topics only (no folder mounted).");
   }
   if (space.role === "lead") {
-    return gt("Coordinates work in this space in an isolated copy · up to {count} helpers", {
+    return gt("Coordinates tasks in an isolated copy · up to {count} helpers.", {
       count: space.maxHelpers,
     });
   }
-  return gt(
-    "Reads, writes, and runs checks in an isolated copy · up to {count} helpers · Silan handles merging changes back",
-    { count: space.maxHelpers },
-  );
+  return gt("Edits files in an isolated copy · up to {count} helpers.", {
+    count: space.maxHelpers,
+  });
 }
 
 export function BotSpacesAndPermissionsTab({
@@ -227,18 +222,14 @@ export function BotSpacesAndPermissionsTab({
         </div>
 
         {spaceLocked ? (
-          <p data-silan-bot-mist="" className="rounded-lg px-3 py-2 text-xs text-muted-foreground">
-            {gt(
-              "This temporary Bot is locked to its bound space. Keep it as permanent to grant access to other spaces.",
-            )}
+          <p className="text-xs text-muted-foreground">
+            {gt("Temporary bot is scoped to this space. Convert to permanent to join others.")}
           </p>
         ) : null}
 
         {joinedSpaces.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border px-4 py-4 text-xs text-muted-foreground">
-            {spaces.length === 0
-              ? gt("No spaces created yet. Create a space with Silan first.")
-              : gt("Not assigned to any space yet. Click “+ Join space…” above to grant access.")}
+          <p className="py-2 text-xs text-muted-foreground">
+            {spaces.length === 0 ? gt("No spaces yet.") : gt("Not assigned to any space.")}
           </p>
         ) : (
           <div className="flex flex-col gap-2">

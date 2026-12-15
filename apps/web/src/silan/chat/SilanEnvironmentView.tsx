@@ -15,12 +15,10 @@ import {
 import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { TriangleAlertIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { silanTopicPanelRef, type SilanWorkSubtab } from "../../rightPanelStore";
-import { type SilanPanel } from "../../silan/shell/silanShellState";
 import { useEnvironmentQuery } from "../../state/query";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { useSilanBotWorkspace } from "../../silan/bots/botOperations";
@@ -38,7 +36,6 @@ import {
   SilanTopicDetailsCard,
   type TopicBotSummary,
 } from "../../components/silan/SilanTopicDetailsCard";
-import { UnderstandingPanel } from "../../components/silan/UnderstandingPanel";
 import {
   emptyMessages,
   emptyMemories,
@@ -66,8 +63,6 @@ export function SilanEnvironmentView({
   detailsCardMode,
   forceDetailsPopover,
   select,
-  panel,
-  closePanel,
   memorySupported,
   understandingSupported,
   notesSupported,
@@ -101,8 +96,6 @@ export function SilanEnvironmentView({
     conversationId?: SilanConversationId,
     options?: { readonly replace?: boolean; readonly pinEnvironment?: boolean },
   ) => Promise<void>;
-  readonly panel: SilanPanel | null;
-  readonly closePanel: () => void;
   readonly memorySupported: boolean;
   readonly understandingSupported: boolean;
   readonly notesSupported: boolean;
@@ -396,13 +389,10 @@ export function SilanEnvironmentView({
                   <div
                     role="status"
                     data-silan-unconfigured-banner=""
-                    className="mb-3.5 flex w-full items-center justify-between gap-3 rounded-xl bg-silan-ochre-surface px-3.5 py-2.5 text-xs leading-5 text-silan-ochre-foreground ring-1 ring-inset ring-silan-ochre/40"
+                    className="mb-3.5 flex w-full items-center justify-between gap-3 rounded-lg bg-silan-mist px-3 py-2 text-xs leading-5 text-muted-foreground"
                   >
                     <span className="inline-flex min-w-0 items-center gap-2">
-                      <TriangleAlertIcon
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 text-silan-ochre"
-                      />
+                      <span data-silan-card-dot="" aria-hidden="true" />
                       <span className="min-w-0">
                         <T context="silan unconfigured model banner">No model configured</T>
                       </span>
@@ -410,9 +400,10 @@ export function SilanEnvironmentView({
                     <Link
                       to="/settings/silan-model"
                       search={{ machine: environmentId }}
-                      className="inline-flex h-7 shrink-0 items-center justify-center rounded-lg bg-silan-action px-2.75 text-xs font-medium whitespace-nowrap text-silan-action-foreground transition-colors hover:bg-silan-action-hover focus-visible:outline-2 focus-visible:outline-ring"
+                      data-silan-artifact-btn="ink"
+                      className="inline-flex shrink-0 items-center whitespace-nowrap"
                     >
-                      <T context="silan unconfigured model banner">Set up</T>
+                      <T context="silan unconfigured model banner">Settings</T>
                     </Link>
                   </div>
                 ) : null}
@@ -490,23 +481,11 @@ export function SilanEnvironmentView({
             activeGroup={activeGroup}
             understandingSupported={understandingSupported}
             onOpenNoteInPanel={(pageId, title) => onOpenNotes(pageId, title)}
-            onOpenWorkInPanel={(work) => onOpenWorkInPanel(work)}
+            onOpenWorkInPanel={onOpenWorkInPanel}
           />
         ) : null}
       </ChatCanvas>
 
-      {status === "ready" &&
-      panel === "understanding" &&
-      conversationId &&
-      understandingSupported ? (
-        <UnderstandingPanel
-          environmentId={environmentId}
-          conversationId={conversationId}
-          conversationSpaceId={active?.conversation?.spaceId ?? null}
-          editable={active?.conversation?.lifecycle === "active"}
-          onClose={closePanel}
-        />
-      ) : null}
       {status === "ready" && draftBotDialogOpen ? (
         <SilanChatDraftBotDialog
           environmentId={environmentId}
@@ -548,10 +527,6 @@ function SilanChatDraftBotDialog({
     />
   );
 }
-// Mirrors assets/silan/symbol/silan-quarter.svg (viewBox -1 -1 1 1) so fill tracks the active theme cobalt token.
-const SILAN_QUARTER_MARK_PATH =
-  "M-0.4261 -0.5864C-0.4315 -0.6224 -0.4329 -0.6576 -0.4295 -0.6913C-0.4235 -0.7518 -0.4017 -0.8073 -0.3641 -0.8536C-0.3265 -0.8998 -0.2732 -0.9369 -0.2098 -0.9619C-0.1688 -0.9782 -0.1236 -0.9893 -0.0769 -0.9952C-0.0554 -0.9794 -0.0288 -0.97 0 -0.97L0 -0.2C-0.1105 -0.2 -0.2 -0.1105 -0.2 0L-0.9623 0C-0.9717 -0.0305 -0.9776 -0.0634 -0.9797 -0.0977C-0.9824 -0.1418 -0.9791 -0.1882 -0.9703 -0.2344C-0.9375 -0.258 -0.9162 -0.2964 -0.9162 -0.3399C-0.9162 -0.3542 -0.9185 -0.3679 -0.9227 -0.3807C-0.9027 -0.4233 -0.8781 -0.4628 -0.85 -0.4968C-0.8066 -0.5493 -0.7549 -0.5886 -0.6993 -0.61C-0.6436 -0.6315 -0.5842 -0.6351 -0.5248 -0.6222C-0.4917 -0.615 -0.4586 -0.6027 -0.4261 -0.5864Z";
-
 function NewTopicHeader({ compact = false }: { readonly compact?: boolean }) {
   const gt = useGT();
   const [now] = useState(() => new Date());
@@ -569,9 +544,6 @@ function NewTopicHeader({ compact = false }: { readonly compact?: boolean }) {
   return (
     <div data-silan-nt-header="" data-compact={compact ? "true" : undefined}>
       <div data-silan-nt-lockup="">
-        <svg viewBox="-1 -1 1 1" aria-hidden="true" data-silan-nt-mark="">
-          <path d={SILAN_QUARTER_MARK_PATH} fill="currentColor" />
-        </svg>
         <h1 data-silan-nt-greeting="" className="text-foreground">
           {greeting}
         </h1>

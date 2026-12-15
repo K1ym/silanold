@@ -10,7 +10,6 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  computeSilanFlowerSettleAngles,
   extractLatestSilanThoughtHeading,
   projectSilanTurnTrace,
   sliceSilanCodePoints,
@@ -76,35 +75,6 @@ describe("SilanTurnTrace.logic", () => {
         bufferDraining: false,
       }).stage,
     ).toBe("settled");
-  });
-
-  it("computes forward-gliding 72deg petal settle angles at constant 1.3s/petal speed across thinking and streaming", () => {
-    const midCycleStreaming = computeSilanFlowerSettleAngles({
-      previousStage: "streaming",
-      elapsedMs: 325,
-    });
-    const midCycleThinking = computeSilanFlowerSettleAngles({
-      previousStage: "thinking",
-      elapsedMs: 325,
-    });
-    expect(midCycleThinking).toEqual(midCycleStreaming);
-    expect(midCycleStreaming.targetDeg).toBe(72);
-    expect(midCycleStreaming.primaryFromDeg).toBe(18);
-    expect(midCycleStreaming.ochreFromDeg).toBeLessThan(midCycleStreaming.primaryFromDeg);
-
-    const wrappedLag = computeSilanFlowerSettleAngles({
-      previousStage: "thinking",
-      elapsedMs: 1350,
-    });
-    expect(wrappedLag.targetDeg).toBe(72);
-    expect(wrappedLag.primaryFromDeg).toBeCloseTo(2.77, 1);
-    expect(wrappedLag.ochreFromDeg).toBeLessThan(0);
-
-    const nearRest = computeSilanFlowerSettleAngles({
-      previousStage: "thinking",
-      elapsedMs: 1305,
-    });
-    expect(nearRest.targetDeg).toBe(0);
   });
 
   it("paces burst streaming smoothly and preserves emoji surrogate pairs", () => {

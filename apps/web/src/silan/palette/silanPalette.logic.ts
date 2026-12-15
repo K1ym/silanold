@@ -132,6 +132,7 @@ export type SilanPaletteRow =
       readonly key: string;
       readonly noteId: SilanWorkObjectId;
       readonly title: string;
+      readonly noteKind?: "document" | "database" | undefined;
       readonly spaceId: SilanSpaceId | null;
       readonly spaceTitle: string | null;
       readonly blockId?: SilanNoteBlockId | undefined;
@@ -196,6 +197,10 @@ export type SilanPaletteRow =
       readonly key: string;
     }
   | {
+      readonly kind: "open-notes";
+      readonly key: string;
+    }
+  | {
       readonly kind: "setting";
       readonly key: string;
       readonly to: SettingsPath;
@@ -248,6 +253,7 @@ export function buildSilanPaletteSearchGroups(input: {
   readonly hasEnvironment?: boolean | undefined;
   readonly canViewInbox?: boolean | undefined;
   readonly canViewMemory?: boolean | undefined;
+  readonly canViewNotes?: boolean | undefined;
   readonly spaces: ReadonlyArray<SilanSpaceEntry>;
   readonly conversations: ReadonlyArray<SilanConversation>;
   readonly notes: ReadonlyArray<SilanNotePage>;
@@ -289,22 +295,27 @@ export function buildSilanPaletteSearchGroups(input: {
 
   const groups: SilanPaletteGroup[] = [];
 
-  if (hasEnvironment && (input.scope === "all" || input.scope === "topics")) {
+  if (
+    hasEnvironment &&
+    (input.scope === "all" || input.scope === "topics" || input.scope === "notes")
+  ) {
     const quickActionRows: SilanPaletteRow[] = [];
-    const newTopicMatches =
-      !q ||
-      matchesQueryTerms(
-        q,
-        "new topic",
-        "new conversation",
-        "new chat",
-        "start topic",
-        "新话题",
-        "新建话题",
-        "新对话",
-      );
-    if (newTopicMatches) {
-      quickActionRows.push({ kind: "new-topic", key: "act:new-topic" });
+    if (input.scope === "all" || input.scope === "topics") {
+      const newTopicMatches =
+        !q ||
+        matchesQueryTerms(
+          q,
+          "new topic",
+          "new conversation",
+          "new chat",
+          "start topic",
+          "新话题",
+          "新建话题",
+          "新对话",
+        );
+      if (newTopicMatches) {
+        quickActionRows.push({ kind: "new-topic", key: "act:new-topic" });
+      }
     }
     if (input.scope === "all") {
       if (
@@ -342,6 +353,24 @@ export function buildSilanPaletteSearchGroups(input: {
       ) {
         quickActionRows.push({ kind: "open-her", key: "act:open-her" });
       }
+    }
+    if (
+      (input.scope === "all" || input.scope === "notes") &&
+      input.canViewNotes !== false &&
+      (!q ||
+        matchesQueryTerms(
+          q,
+          "notes",
+          "note",
+          "all notes",
+          "databases",
+          "笔记",
+          "全部笔记",
+          "文档",
+          "数据表",
+        ))
+    ) {
+      quickActionRows.push({ kind: "open-notes", key: "act:open-notes" });
     }
     if (quickActionRows.length > 0) {
       groups.push({ id: "quick-actions", rows: quickActionRows });
@@ -487,11 +516,13 @@ export function buildSilanPaletteSearchGroups(input: {
           const localNote = activeNotesById.get(ftsPage.objectId);
           const spaceId = localNote?.spaceId ?? null;
           const spaceTitle = spaceId ? (spaceTitleById.get(spaceId) ?? null) : null;
+          const noteKind = localNote?.fields?.kind;
           topicNoteRows.push({
             kind: "note",
             key: `note:${ftsPage.objectId}`,
             noteId: ftsPage.objectId,
             title: ftsPage.title.trim(),
+            ...(noteKind === "database" || noteKind === "document" ? { noteKind } : {}),
             spaceId,
             spaceTitle,
             ...(ftsPage.match
@@ -517,11 +548,13 @@ export function buildSilanPaletteSearchGroups(input: {
 
         for (const { note, spaceTitle } of matchedNotes.slice(0, noteCap - addedNotes)) {
           addedNoteIds.add(note.id);
+          const noteKind = note.fields?.kind;
           topicNoteRows.push({
             kind: "note",
             key: `note:${note.id}`,
             noteId: note.id,
             title: note.title.trim(),
+            ...(noteKind === "database" || noteKind === "document" ? { noteKind } : {}),
             spaceId: note.spaceId ?? null,
             spaceTitle,
           });

@@ -24,7 +24,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ServerSettingsService } from "../../../serverSettings.ts";
+import { ServerSettings } from "../../ports/HostPort.ts";
 import * as SilanExecutionPort from "../port/SilanExecutionPort.ts";
 import { SilanCredentials, type RedactableSecret } from "../../foundation/SilanCredentials.ts";
 import { SilanStore, type SilanOwner } from "../../foundation/SilanStore.ts";
@@ -59,7 +59,7 @@ export function makeWorkAttemptStore({
   fs: FileSystem.FileSystem;
   path: Path.Path;
   sha: Digest.Digest["Service"];
-  settingsService: ServerSettingsService["Service"] | undefined;
+  settingsService: ServerSettings.ServerSettingsService["Service"] | undefined;
   credentials: SilanCredentials["Service"] | undefined;
 }) {
   const releaseThreadLease = (threadId: ThreadId) =>

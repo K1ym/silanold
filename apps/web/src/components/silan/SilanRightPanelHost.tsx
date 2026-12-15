@@ -52,7 +52,7 @@ import {
   type RightPanelSurface,
 } from "../../rightPanelStore";
 import { openSilanNote } from "../../silan/shell/silanNavigation";
-import { silanHomeSearch } from "../../silan/shell/silanSearch";
+import { silanEnvironmentSearch, silanHomeSearch } from "../../silan/shell/silanSearch";
 import { useDeviceState } from "../../state/device";
 import { previewEnvironment } from "../../state/preview";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
@@ -416,7 +416,8 @@ export function SilanRightPanelHost({
       ? () => useRightPanelStore.getState().openSilanNote(hostRef, { pageId: defaultNotePageId })
       : undefined;
 
-  const canOpenFullPage = canOpenSilanSurfaceFullPage(activeSurface);
+  const canOpenFullPage =
+    canOpenSilanSurfaceFullPage(activeSurface) || activeSurface?.kind === "silan-memory";
 
   const handleOpenFullPage = () => {
     if (!activeSurface) return;
@@ -429,6 +430,17 @@ export function SilanRightPanelHost({
         environmentId,
         explicitEnvironmentId,
         pageId: activeSurface.pageId,
+      });
+      return;
+    }
+    if (activeSurface.kind === "silan-memory") {
+      handleClosePanel({ restoreFocus: false });
+      void navigate({
+        to: "/her",
+        search: {
+          ...silanEnvironmentSearch(explicitEnvironmentId),
+          ...(activeSurface.spaceId ? { space: activeSurface.spaceId } : {}),
+        },
       });
       return;
     }

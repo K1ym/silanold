@@ -42,7 +42,6 @@ import {
 } from "./silanTraceToolMap.logic";
 
 export {
-  computeSilanFlowerSettleAngles,
   extractLatestSilanThoughtHeading,
   sliceSilanCodePoints,
   stepSilanStreamBuffer,

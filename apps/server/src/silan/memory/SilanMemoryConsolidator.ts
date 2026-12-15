@@ -11,15 +11,12 @@ import {
   type SilanMemoryConsolidationScope,
   type SilanMemoryConsolidationStatus,
   type SilanMemoryConsolidationTrigger,
-  type SilanMemoryEntry,
   type SilanMemoryRestorationId,
   type SilanMemoryRestorationRecord,
 } from "@t3tools/contracts/silan/memory";
 import {
   SilanMemoryConsolidationError,
   type SilanListConsolidationRunsInput,
-  type SilanModelRequest,
-  type SilanModelTokenUsage,
 } from "@t3tools/contracts/silan/protocol";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,58 +24,41 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 
-import * as ServerSettings from "../../serverSettings.ts";
+import { ServerSettings } from "../ports/HostPort.ts";
 import { SilanPrompts } from "../context/SilanPrompts.ts";
 import { SilanStore, type SilanOwner } from "../foundation/SilanStore.ts";
-import { resolveLightweightReasoningEffort } from "../model/OpenAIResponsesDriver.ts";
 import { SilanModelDriver } from "../model/SilanModelDriver.ts";
 import { makeMemoryAntiDelete } from "./consolidation/antiDelete.ts";
+import { makeConsolidationBatchStore } from "./consolidation/batchStore.ts";
+import { makeDeterministicPass } from "./consolidation/deterministicPass.ts";
+import { makeConsolidationModelCall } from "./consolidation/modelCall.ts";
 import {
   batchFromRow,
-  buildDeterministicSummary,
   buildLlmSummary,
   decodeDailyUsage,
-  encodeOperations,
-  encodeSnapshots,
   restorationFromRow,
-  serializeRow,
   type BatchRow,
-  type ConsolidationSnapshot,
   type IdleConsolidationEligibility,
   type RestorationRow,
   type RunMemoryGuard,
 } from "./consolidation/shared.ts";
 import { makeConsolidationUndoAndApply } from "./consolidation/undoAndApply.ts";
 import {
-  compareMemoryRetentionPriority,
-  detectDeterministicConflict,
-  memoryScopeBucketKey,
-  normalizeMemoryBodyForDedupe,
   parseConsolidationDraftJson,
   protectedMemoryReasonForConsolidation,
   validateConsolidationDraft,
 } from "./SilanMemoryGuard.ts";
 import { SilanMemoryStore } from "./SilanMemoryStore.ts";
 import { makeMemoryStoreShared } from "./store/shared.ts";
-import {
-  entryFromRow,
-  formatMemoryScopeLabel,
-  type EntryRow,
-  type SilanMemoryOwner,
-} from "./store/types.ts";
+import { entryFromRow, type SilanMemoryOwner } from "./store/types.ts";
 
 export type { RunMemoryGuard };
 
 const SILAN_CONSOLIDATION_IDLE_DELAY_MS = 10 * 60_000;
-const SILAN_CONSOLIDATION_MAX_OUTPUT_TOKENS = 1_024;
-const SILAN_CONSOLIDATION_MAX_INPUT_CHARS = 36_000;
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 100;
-const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -99,6 +79,9 @@ const make = Effect.gen(function* () {
     );
   }
   const undoAndApply = makeConsolidationUndoAndApply({ sql, random, store, shared });
+  const batches = makeConsolidationBatchStore({ sql, shared });
+  const deterministicPass = makeDeterministicPass({ sql, random, store, shared, batches });
+  const modelCall = makeConsolidationModelCall({ model, prompts });
 
   const readConsolidationSettings = Effect.fn("SilanMemoryConsolidator.readSettings")(function* () {
     if (!settingsService) return DEFAULT_SILAN_MEMORY_CONSOLIDATION_SETTINGS;
@@ -113,168 +96,8 @@ const make = Effect.gen(function* () {
       ? Effect.succeed(explicit)
       : DateTime.now.pipe(Effect.map((now) => DateTime.formatIso(now)));
 
-  const scopeFilterSql = (scope: SilanMemoryConsolidationScope | undefined) => {
-    if (!scope) return sql``;
-    if (scope.kind === "global") return sql`AND e.scope_kind = 'global'`;
-    return sql`AND e.scope_kind IN ('space', 'botInSpace') AND e.space_id = ${scope.spaceId}`;
-  };
-
-  // Internal SQL helpers share the caller's span to avoid per-query tracing churn.
-  const loadActiveRowsInScope = Effect.fnUntraced(function* (
-    owner: SilanMemoryOwner,
-    scope?: SilanMemoryConsolidationScope,
-  ) {
-    return yield* sql<EntryRow>`
-      SELECT ${shared.columns}
-      FROM silan_memory_entries e
-      WHERE e.environment_id = ${owner.environmentId}
-        AND e.owner_scope = ${owner.ownerScope}
-        AND e.status = 'active'
-        ${scopeFilterSql(scope)}
-      ORDER BY e.position ASC
-    `.pipe(Effect.orDie);
-  });
-
-  const upsertWatermark = Effect.fnUntraced(function* (
-    owner: SilanMemoryOwner,
-    input: {
-      readonly conversationId: string;
-      readonly lastConsolidatedOrdinal: number;
-      readonly now: string;
-      readonly ftsSynced?: boolean | undefined;
-    },
-  ) {
-    const ftsAt = input.ftsSynced ? input.now : null;
-    yield* sql`
-      INSERT INTO silan_memory_consolidation_watermarks (
-        environment_id, owner_scope, conversation_id,
-        last_consolidated_ordinal, last_consolidated_at, last_fts_sync_at, updated_at
-      ) VALUES (
-        ${owner.environmentId}, ${owner.ownerScope}, ${input.conversationId},
-        ${input.lastConsolidatedOrdinal}, ${input.now}, ${ftsAt}, ${input.now}
-      )
-      ON CONFLICT (environment_id, owner_scope, conversation_id) DO UPDATE SET
-        last_consolidated_ordinal = max(last_consolidated_ordinal, excluded.last_consolidated_ordinal),
-        last_consolidated_at = excluded.last_consolidated_at,
-        last_fts_sync_at = coalesce(excluded.last_fts_sync_at, last_fts_sync_at),
-        updated_at = excluded.updated_at
-    `.pipe(Effect.orDie);
-  });
-
-  const insertBatchRow = Effect.fnUntraced(function* (input: {
-    readonly batchId: SilanMemoryConsolidationBatchId;
-    readonly owner: SilanMemoryOwner;
-    readonly trigger: SilanMemoryConsolidationTrigger;
-    readonly mode: SilanMemoryConsolidationMode;
-    readonly status: SilanMemoryConsolidationStatus;
-    readonly scope: SilanMemoryConsolidationScope | null;
-    readonly conversationId: SilanConversationId | null;
-    readonly summary: string;
-    readonly operations: ReadonlyArray<SilanMemoryConsolidationOperation>;
-    readonly snapshots: ReadonlyArray<ConsolidationSnapshot>;
-    readonly model: string | null;
-    readonly usageDay: string;
-    readonly inputTokens: number;
-    readonly outputTokens: number;
-    readonly costUsd: number;
-    readonly createdAt: string;
-  }) {
-    const operationsJson = encodeOperations(input.operations);
-    const snapshotsJson = encodeSnapshots(input.snapshots);
-    const [inserted] = yield* sql<{ readonly position: number }>`
-      INSERT INTO silan_memory_consolidation_batches (
-        batch_id, environment_id, owner_scope, trigger, mode, status,
-        scope_kind, space_id, conversation_id, summary, operations_json, snapshots_json,
-        model, usage_day, input_tokens, output_tokens, cost_usd, created_at, undone_at
-      ) VALUES (
-        ${input.batchId}, ${input.owner.environmentId}, ${input.owner.ownerScope},
-        ${input.trigger}, ${input.mode}, ${input.status},
-        ${input.scope?.kind ?? null},
-        ${input.scope?.kind === "space" ? input.scope.spaceId : null},
-        ${input.conversationId},
-        ${input.summary},
-        ${operationsJson},
-        ${snapshotsJson},
-        ${input.model},
-        ${input.usageDay},
-        ${input.inputTokens},
-        ${input.outputTokens},
-        ${input.costUsd},
-        ${input.createdAt},
-        ${null}
-      ) RETURNING position
-    `.pipe(Effect.orDie);
-    if (!inserted) return yield* Effect.die("Consolidation batch insert returned no position.");
-    return batchFromRow({
-      position: inserted.position,
-      batchId: input.batchId,
-      environmentId: input.owner.environmentId,
-      ownerScope: input.owner.ownerScope,
-      trigger: input.trigger,
-      mode: input.mode,
-      status: input.status,
-      scopeKind: input.scope?.kind ?? null,
-      spaceId: input.scope?.kind === "space" ? input.scope.spaceId : null,
-      conversationId: input.conversationId,
-      summary: input.summary,
-      operationsJson,
-      snapshotsJson,
-      model: input.model,
-      usageDay: input.usageDay,
-      inputTokens: input.inputTokens,
-      outputTokens: input.outputTokens,
-      costUsd: input.costUsd,
-      createdAt: input.createdAt,
-      undoneAt: null,
-    });
-  });
-
-  const syncFtsIndexInTx = Effect.fnUntraced(function* (owner: SilanMemoryOwner) {
-    const activeRows = yield* sql<EntryRow>`
-      SELECT ${shared.columns}
-      FROM silan_memory_entries e
-      WHERE e.environment_id = ${owner.environmentId}
-        AND e.owner_scope = ${owner.ownerScope}
-        AND e.status = 'active'
-        AND e.kind <> 'workingRule'
-    `.pipe(Effect.orDie);
-
-    const existingFts = yield* sql<{
-      readonly rowid: number;
-      readonly memoryId: string;
-      readonly updatedAt: string;
-    }>`
-      SELECT rowid, memory_id AS memoryId, updated_at AS updatedAt
-      FROM silan_memory_entry_fts
-      WHERE environment_id = ${owner.environmentId}
-        AND owner_scope = ${owner.ownerScope}
-    `.pipe(Effect.orDie);
-
-    const ftsByRowId = new Map(existingFts.map((row) => [row.rowid, row]));
-    const activeRowIds = new Set<number>();
-    let repairedCount = 0;
-
-    for (const row of activeRows) {
-      activeRowIds.add(row.position);
-      const indexed = ftsByRowId.get(row.position);
-      if (!indexed || indexed.memoryId !== row.id || indexed.updatedAt !== row.updatedAt) {
-        yield* shared.upsertFts(row.position, entryFromRow(row));
-        repairedCount += 1;
-      }
-    }
-
-    let removedCount = 0;
-    for (const indexed of existingFts) {
-      if (!activeRowIds.has(indexed.rowid)) {
-        yield* shared.removeFts(indexed.rowid);
-        removedCount += 1;
-      }
-    }
-    return { repairedCount, removedCount };
-  });
-
   const syncFtsIndex = Effect.fn("SilanMemoryConsolidator.syncFtsIndex")(
-    (owner: SilanMemoryOwner) => syncFtsIndexInTx(owner),
+    (owner: SilanMemoryOwner) => batches.syncFtsIndexInTx(owner),
     (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
   );
 
@@ -321,281 +144,6 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const runDeterministicPass = Effect.fn("SilanMemoryConsolidator.runDeterministicPass")(
-    function* (
-      owner: SilanOwner,
-      options: {
-        readonly trigger: SilanMemoryConsolidationTrigger;
-        readonly scope?: SilanMemoryConsolidationScope | undefined;
-        readonly conversationId?: SilanConversationId | undefined;
-        readonly latestOrdinal?: number | undefined;
-        readonly now?: string | undefined;
-      },
-    ) {
-      const now = yield* nowIsoString(options.now);
-      const usageDay = now.slice(0, 10);
-      if (options.scope?.kind === "space") {
-        const exists = yield* shared.spaceExists(owner, options.scope.spaceId);
-        if (!exists) {
-          return yield* new SilanMemoryConsolidationError({ reason: "spaceNotFound" });
-        }
-      }
-
-      const batchId = SilanMemoryConsolidationBatchId.make(yield* random.uuidV4());
-      const operations: SilanMemoryConsolidationOperation[] = [];
-      const snapshots: ConsolidationSnapshot[] = [];
-
-      const activeRows = yield* loadActiveRowsInScope(owner, options.scope);
-      const rowById = new Map<string, EntryRow>(activeRows.map((row) => [row.id, row]));
-      const touchedIds = new Set<string>();
-
-      // 1. Auto-pause expired active entries.
-      for (const row of activeRows) {
-        if (row.expiresAt !== null && row.expiresAt <= now) {
-          const before = serializeRow(row);
-          const nextRevision = row.revision + 1;
-          yield* sql`
-            UPDATE silan_memory_entries
-            SET status = 'paused',
-                revision = ${nextRevision},
-                consolidation_batch_id = ${batchId},
-                updated_at = ${now}
-            WHERE position = ${row.position}
-          `.pipe(Effect.orDie);
-          yield* shared.removeFts(row.position);
-          snapshots.push({
-            memoryId: row.id,
-            before,
-            after: serializeRow({
-              ...row,
-              status: "paused",
-              revision: nextRevision,
-              consolidationBatchId: batchId,
-              updatedAt: now,
-            }),
-          });
-          operations.push({ op: "pauseExpired", memoryId: SilanMemoryId.make(row.id) });
-          touchedIds.add(row.id);
-        }
-      }
-
-      // 2. Deterministic exact/normalized duplicate dedupe within the same scope & kind.
-      const remainingActiveEntries = activeRows
-        .filter((row) => !touchedIds.has(row.id))
-        .map((row) => entryFromRow(row));
-      const dedupeGroups = new Map<string, SilanMemoryEntry[]>();
-      for (const entry of remainingActiveEntries) {
-        const key = `${memoryScopeBucketKey(entry.scope)}\0${entry.kind}\0${entry.ruleKey ?? ""}\0${entry.ruleValue ?? ""}\0${normalizeMemoryBodyForDedupe(entry.body)}`;
-        const group = dedupeGroups.get(key) ?? [];
-        group.push(entry);
-        dedupeGroups.set(key, group);
-      }
-
-      for (const group of dedupeGroups.values()) {
-        if (group.length < 2) continue;
-        const sorted = [...group].toSorted(compareMemoryRetentionPriority);
-        const keep = sorted[0]!;
-        const supersededIds: SilanMemoryId[] = [];
-        for (const dup of sorted.slice(1)) {
-          if (protectedMemoryReasonForConsolidation(dup) !== null) continue;
-          const dupRow = rowById.get(dup.id);
-          if (!dupRow) continue;
-          const before = serializeRow(dupRow);
-          yield* sql`
-            UPDATE silan_memory_entries
-            SET status = 'superseded',
-                superseded_by = ${keep.id},
-                valid_until = ${now},
-                pinned = 0,
-                consolidation_batch_id = ${batchId},
-                updated_at = ${now}
-            WHERE position = ${dupRow.position}
-          `.pipe(Effect.orDie);
-          yield* shared.removeFts(dupRow.position);
-          snapshots.push({
-            memoryId: dupRow.id,
-            before,
-            after: serializeRow({
-              ...dupRow,
-              status: "superseded",
-              supersededBy: keep.id,
-              validUntil: now,
-              pinned: 0,
-              consolidationBatchId: batchId,
-              updatedAt: now,
-            }),
-          });
-          supersededIds.push(dup.id);
-          touchedIds.add(dup.id);
-        }
-        if (supersededIds.length > 0) {
-          operations.push({ op: "dedupe", keepId: keep.id, supersededIds, body: keep.body });
-        }
-      }
-
-      // 3. Deterministic conflict detection: move conflicting entry to pending review (`candidate`).
-      const survivors = remainingActiveEntries
-        .filter((entry) => !touchedIds.has(entry.id))
-        .toSorted(compareMemoryRetentionPriority);
-      for (let i = 0; i < survivors.length; i += 1) {
-        const anchor = survivors[i]!;
-        if (touchedIds.has(anchor.id)) continue;
-        for (let j = i + 1; j < survivors.length; j += 1) {
-          const challenger = survivors[j]!;
-          if (touchedIds.has(challenger.id)) continue;
-          const conflictReason = detectDeterministicConflict(anchor, challenger);
-          if (conflictReason === null) continue;
-          if (protectedMemoryReasonForConsolidation(challenger) !== null) continue;
-          const challengerRow = rowById.get(challenger.id);
-          if (!challengerRow) continue;
-          const before = serializeRow(challengerRow);
-          const nextRevision = challengerRow.revision + 1;
-          yield* sql`
-            UPDATE silan_memory_entries
-            SET status = 'candidate',
-                conflict_with_id = ${anchor.id},
-                revision = ${nextRevision},
-                consolidation_batch_id = ${batchId},
-                updated_at = ${now}
-            WHERE position = ${challengerRow.position}
-          `.pipe(Effect.orDie);
-          yield* shared.removeFts(challengerRow.position);
-          snapshots.push({
-            memoryId: challengerRow.id,
-            before,
-            after: serializeRow({
-              ...challengerRow,
-              status: "candidate",
-              conflictWithId: anchor.id,
-              revision: nextRevision,
-              consolidationBatchId: batchId,
-              updatedAt: now,
-            }),
-          });
-          operations.push({
-            op: "flagConflict",
-            memoryId: challenger.id,
-            conflictWithId: anchor.id,
-            reason: conflictReason,
-          });
-          touchedIds.add(challenger.id);
-        }
-      }
-
-      // 4. Local FTS5 index sync.
-      const ftsSync = yield* syncFtsIndexInTx(owner);
-      if (ftsSync.repairedCount > 0 || ftsSync.removedCount > 0) {
-        operations.push({
-          op: "syncFts",
-          repairedCount: ftsSync.repairedCount,
-          removedCount: ftsSync.removedCount,
-        });
-      }
-
-      const mutatedEntries = snapshots.length > 0;
-      const batch =
-        mutatedEntries || options.trigger === "manual"
-          ? yield* insertBatchRow({
-              batchId,
-              owner,
-              trigger: options.trigger,
-              mode: "deterministic",
-              status: mutatedEntries ? "applied" : "noop",
-              scope: options.scope ?? null,
-              conversationId: options.conversationId ?? null,
-              summary: buildDeterministicSummary(operations),
-              operations,
-              snapshots,
-              model: null,
-              usageDay,
-              inputTokens: 0,
-              outputTokens: 0,
-              costUsd: 0,
-              createdAt: now,
-            })
-          : null;
-
-      yield* upsertWatermark(owner, {
-        conversationId: options.conversationId ?? "",
-        lastConsolidatedOrdinal: options.latestOrdinal ?? 0,
-        now,
-        ftsSynced: true,
-      });
-
-      const scopeContextEpoch = mutatedEntries
-        ? yield* store.advanceEpoch(owner, now)
-        : yield* store.readEpoch(owner);
-
-      return { batch, ftsSync, mutatedEntries, scopeContextEpoch };
-    },
-    (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
-  );
-
-  const callConsolidationModel = Effect.fn("SilanMemoryConsolidator.callModel")(
-    function* (entries: ReadonlyArray<SilanMemoryEntry>) {
-      const binding = yield* model.binding;
-      const items: Array<Record<string, unknown>> = [];
-      let chars = 0;
-      for (const entry of entries) {
-        const item = {
-          id: entry.id,
-          scope: formatMemoryScopeLabel(entry.scope),
-          ...(entry.scope.kind === "space" || entry.scope.kind === "botInSpace"
-            ? { spaceId: entry.scope.spaceId }
-            : {}),
-          kind: entry.kind,
-          summary: entry.summary,
-          body: entry.body,
-          updatedAt: entry.updatedAt,
-        };
-        const serialized = encodeUnknownJson(item);
-        if (chars + serialized.length > SILAN_CONSOLIDATION_MAX_INPUT_CHARS && items.length > 0) {
-          break;
-        }
-        chars += serialized.length;
-        items.push(item);
-      }
-      const reasoningEffort = resolveLightweightReasoningEffort(
-        binding.selection.model,
-        binding.reasoningEffort,
-      );
-      const request: SilanModelRequest = {
-        selection: binding.selection,
-        messages: [
-          prompts.consolidation,
-          { role: "user", content: encodeUnknownJson({ memories: items }) },
-        ],
-        // Reply-only: no tools are exposed during consolidation.
-        maxTokens: SILAN_CONSOLIDATION_MAX_OUTPUT_TOKENS,
-        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-      };
-
-      let rawText = "";
-      let usage: SilanModelTokenUsage | undefined;
-      let sawToolCall = false;
-      yield* binding.stream(request).pipe(
-        Stream.runForEach((event) =>
-          Effect.sync(() => {
-            if (event.type === "textDelta") rawText += event.text;
-            else if (event.type === "toolCallCompleted" || event.type === "toolCallDelta") {
-              sawToolCall = true;
-            } else if (event.type === "completed") usage = event.usage;
-          }),
-        ),
-      );
-
-      return {
-        model: binding.selection.model,
-        rawText,
-        sawToolCall,
-        inputTokens: usage?.inputTokens ?? 0,
-        outputTokens: usage?.outputTokens ?? 0,
-        costUsd: usage?.costUsd ?? 0,
-      };
-    },
-    Effect.mapError(() => new SilanMemoryConsolidationError({ reason: "modelUnavailable" })),
-  );
-
   const runLlmConsolidation = Effect.fn("SilanMemoryConsolidator.runLlmConsolidation")(function* (
     owner: SilanOwner,
     options: {
@@ -621,7 +169,7 @@ const make = Effect.gen(function* () {
       return yield* new SilanMemoryConsolidationError({ reason: "budgetExceeded" });
     }
 
-    const activeRows = yield* loadActiveRowsInScope(owner, options.scope);
+    const activeRows = yield* batches.loadActiveRowsInScope(owner, options.scope);
     const allEntries = activeRows.map((row) => entryFromRow(row));
     const eligibleEntries = allEntries.filter(
       (entry) => protectedMemoryReasonForConsolidation(entry) === null,
@@ -632,7 +180,7 @@ const make = Effect.gen(function* () {
       const committed = yield* sql
         .withTransaction(
           Effect.gen(function* () {
-            const batch = yield* insertBatchRow({
+            const batch = yield* batches.insertBatchRow({
               batchId,
               owner,
               trigger: options.trigger,
@@ -650,7 +198,7 @@ const make = Effect.gen(function* () {
               costUsd: 0,
               createdAt: now,
             });
-            yield* upsertWatermark(owner, {
+            yield* batches.upsertWatermark(owner, {
               conversationId: options.conversationId ?? "",
               lastConsolidatedOrdinal: options.latestOrdinal ?? 0,
               now,
@@ -665,13 +213,13 @@ const make = Effect.gen(function* () {
     const expectedRevisions = new Map<SilanMemoryId, number>(
       allEntries.map((entry) => [entry.id, entry.revision]),
     );
-    const modelResult = yield* callConsolidationModel(eligibleEntries);
+    const modelResult = yield* modelCall.callConsolidationModel(eligibleEntries);
     const batchId = SilanMemoryConsolidationBatchId.make(yield* random.uuidV4());
 
     const recordRejectedDraft = (detail: string) =>
       sql
         .withTransaction(
-          insertBatchRow({
+          batches.insertBatchRow({
             batchId,
             owner,
             trigger: options.trigger,
@@ -728,7 +276,7 @@ const make = Effect.gen(function* () {
                 })
               : { appliedOps: [] as SilanMemoryConsolidationOperation[], snapshots: [] };
           const status: SilanMemoryConsolidationStatus = snapshots.length > 0 ? "applied" : "noop";
-          const batch = yield* insertBatchRow({
+          const batch = yield* batches.insertBatchRow({
             batchId,
             owner,
             trigger: options.trigger,
@@ -746,7 +294,7 @@ const make = Effect.gen(function* () {
             costUsd: modelResult.costUsd,
             createdAt: now,
           });
-          yield* upsertWatermark(owner, {
+          yield* batches.upsertWatermark(owner, {
             conversationId: options.conversationId ?? "",
             lastConsolidatedOrdinal: options.latestOrdinal ?? 0,
             now,
@@ -787,7 +335,7 @@ const make = Effect.gen(function* () {
         }
       }
 
-      const deterministic = yield* runDeterministicPass(owner, {
+      const deterministic = yield* deterministicPass.runDeterministicPass(owner, {
         trigger: "manual",
         scope: input.scope,
         now,
@@ -895,7 +443,7 @@ const make = Effect.gen(function* () {
       };
     }
 
-    const deterministic = yield* runDeterministicPass(owner, {
+    const deterministic = yield* deterministicPass.runDeterministicPass(owner, {
       trigger: "idle",
       conversationId: input.conversationId,
       latestOrdinal: eligibility.latestOrdinal,
@@ -1088,7 +636,7 @@ const make = Effect.gen(function* () {
   return {
     syncFtsIndex,
     getDailyBudgetUsage,
-    runDeterministicPass,
+    runDeterministicPass: deterministicPass.runDeterministicPass,
     runLlmConsolidation,
     runManualConsolidation,
     checkIdleEligibility,

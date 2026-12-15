@@ -18,7 +18,6 @@ import {
   readTailscaleServeRootHolder,
   readTailscaleStatus,
 } from "@t3tools/tailscale";
-import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -47,7 +46,7 @@ import {
   resolveHeadlessConnectionString,
 } from "../startupAccess.ts";
 import { authScopesFlag } from "./authScopes.ts";
-import { baseDirFlag, DurationFromString } from "./config.ts";
+import { baseDirFlag, DurationFromString, envBaseDirConfig } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
 
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
@@ -287,10 +286,7 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
       bases.push(worktreeHome);
       inLinkedWorktree = true;
     } else {
-      const rawSilanHome = yield* Config.String("SILAN_HOME").pipe(Config.option);
-      const silanHome = Option.filter(rawSilanHome, (value) => value.trim().length > 0);
-      const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
-      const envHome = Option.orElse(silanHome, () => t3Home);
+      const envHome = yield* envBaseDirConfig;
       bases.push(yield* resolveBaseDir(Option.getOrUndefined(envHome)));
     }
   }

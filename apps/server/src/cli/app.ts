@@ -192,6 +192,10 @@ async function sendDesktopAppActivationRequest(input: {
 }
 
 const appEnvironment = Config.all({
+  silanStateDir: Config.String("SILAN_STATE_DIR").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
   silanHome: Config.String("SILAN_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
   t3Home: Config.String("T3CODE_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
   sshConnection: Config.String("SSH_CONNECTION").pipe(Config.option),
@@ -212,7 +216,8 @@ const runAppCommand = Effect.fn("cli.app")(function* (flags: {
   }
 
   const path = yield* Path.Path;
-  const envHome = environment.silanHome?.trim() || environment.t3Home;
+  const envHome =
+    environment.silanStateDir?.trim() || environment.silanHome?.trim() || environment.t3Home;
   const configuredBaseDir = Option.getOrUndefined(flags.baseDir) ?? envHome;
   const baseDir = yield* resolveBaseDir(configuredBaseDir);
   const allowDevFallback = Option.isNone(flags.baseDir) && !envHome?.trim();

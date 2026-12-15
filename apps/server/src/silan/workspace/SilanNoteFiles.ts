@@ -29,8 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
-import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
-import * as ServerConfig from "../../config.ts";
+import { AttachmentPaths, ServerConfig } from "../ports/HostPort.ts";
 import * as SilanStore from "../foundation/SilanStore.ts";
 import * as SilanWorkObjects from "./SilanWorkObjects.ts";
 
@@ -164,7 +163,7 @@ const make = Effect.gen(function* () {
   const resolveStoragePath = (relativePath: string) =>
     filesDir === undefined
       ? null
-      : resolveAttachmentRelativePath({ attachmentsDir: filesDir, relativePath });
+      : AttachmentPaths.resolveAttachmentRelativePath({ attachmentsDir: filesDir, relativePath });
   const scoped = (owner: SilanStore.SilanOwner) =>
     sql`environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}`;
 

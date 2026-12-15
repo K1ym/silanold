@@ -11,8 +11,7 @@ import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ServerConfig } from "../../config.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
+import { ServerConfig, ServerSettings } from "../ports/HostPort.ts";
 import { SilanCredentials } from "../foundation/SilanCredentials.ts";
 import { SilanSpaces } from "../foundation/SilanSpaces.ts";
 import { SilanStore } from "../foundation/SilanStore.ts";
@@ -56,8 +55,10 @@ const make = Effect.gen(function* () {
   const credentials = Option.getOrUndefined(yield* Effect.serviceOption(SilanCredentials));
   const unifiedMemory = Option.getOrUndefined(yield* Effect.serviceOption(SilanMemoryStore));
   const modelDriver = Option.getOrUndefined(yield* Effect.serviceOption(SilanModelDriver));
-  const settingsService = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettingsService));
-  const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
+  const settingsService = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
+  const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
   const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
   const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
 

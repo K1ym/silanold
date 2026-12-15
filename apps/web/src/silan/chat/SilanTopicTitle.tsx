@@ -7,10 +7,9 @@ import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 import { randomUUID } from "../../lib/utils";
 import { rememberSilanRouteSelection } from "../../silan/shell/silanShellState";
-import { SilanSpaceSeal, useSilanSpacesState } from "../../silan/spaces";
+import { useSilanSpacesState } from "../../silan/spaces";
 import { silan } from "../../state/silan";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { noCapability, noConversation, noTitle } from "./state";
@@ -74,9 +73,9 @@ export function SilanTopicTitle({
             ...(explicitEnvironmentId ? { search: { environmentId: explicitEnvironmentId } } : {}),
           });
         }}
-        className="[-webkit-app-region:no-drag] inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-foreground hover:bg-silan-row outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        data-silan-crumb-space=""
+        className="[-webkit-app-region:no-drag]"
       >
-        <SilanSpaceSeal space={topicSpace} size="sm" />
         <span className="max-w-44 truncate">{topicSpace.title}</span>
       </button>
     ) : null;
@@ -84,7 +83,9 @@ export function SilanTopicTitle({
   // Blank New Topic: completely clean top-left when loose; Space crumb when scoped to a Space.
   if (!environmentId || !conversation) {
     return topicSpace ? (
-      <div className="flex min-w-0 items-center gap-1.5">{renderSpaceCrumb()}</div>
+      <div data-silan-crumb="" className="flex min-w-0 items-center gap-1">
+        {renderSpaceCrumb()}
+      </div>
     ) : (
       <div />
     );
@@ -135,19 +136,26 @@ export function SilanTopicTitle({
   );
 
   return (
-    <div className="[-webkit-app-region:no-drag] flex min-w-0 items-center gap-1.5">
+    <div
+      data-silan-crumb=""
+      className="[-webkit-app-region:no-drag] flex min-w-0 items-center gap-1"
+    >
       {topicSpace ? (
         <>
           {renderSpaceCrumb()}
-          <span aria-hidden="true" className="text-xs text-muted-foreground/60">
+          <span aria-hidden="true" className="text-muted-foreground">
             /
           </span>
         </>
       ) : null}
       <Menu>
-        <MenuTrigger render={<Button size="sm" variant="ghost" />} aria-label={shown}>
-          <h1 className="min-w-0 truncate text-sm font-medium">{shown}</h1>
-          <ChevronDownIcon />
+        <MenuTrigger render={<button type="button" data-silan-crumb-title="" />} aria-label={shown}>
+          <h1 className="min-w-0 truncate">{shown}</h1>
+          <ChevronDownIcon
+            aria-hidden="true"
+            data-silan-crumb-chev=""
+            className="size-3 shrink-0"
+          />
         </MenuTrigger>
         <MenuPopup align="start">
           <MenuItem disabled={!canRename} onClick={() => setRenaming(true)}>

@@ -476,7 +476,7 @@ export function SidebarPersonalTopicsSection({
             <button
               type="button"
               onClick={onToggleShowAllOtherTopics}
-              className="flex h-7 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-xs text-muted-foreground hover:bg-silan-row hover:text-foreground"
+              className="flex h-7 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-xs text-muted-foreground tabular-nums hover:bg-silan-row hover:text-foreground"
             >
               {showAllOtherTopics
                 ? gt("Show fewer topics")

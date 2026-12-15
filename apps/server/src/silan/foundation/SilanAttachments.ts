@@ -10,13 +10,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
-import {
-  parseThreadSegmentFromAttachmentId,
-  PENDING_ATTACHMENT_THREAD_SEGMENT,
-  resolveAttachmentPath,
-  toSafeThreadAttachmentSegment,
-} from "../../attachmentStore.ts";
-import * as ServerConfig from "../../config.ts";
+import { AttachmentStore, ServerConfig } from "../ports/HostPort.ts";
 import * as SilanExecutionPort from "../execution/port/SilanExecutionPort.ts";
 
 import type { SilanContextTurn } from "./SilanRunStore.ts";
@@ -141,19 +135,22 @@ export const claimConversationAttachments = Effect.fn(
     return yield* new SilanValidationError({ reason: "invalidAttachments" });
   }
   const threadId = silanAttachmentThreadId(conversationId);
-  const expectedSegment = toSafeThreadAttachmentSegment(threadId);
+  const expectedSegment = AttachmentStore.toSafeThreadAttachmentSegment(threadId);
   if (!expectedSegment) {
     return yield* new SilanValidationError({ reason: "invalidAttachments" });
   }
   // Non-pending attachments may only reference files already claimed by this same conversation.
   for (const attachment of attachments) {
-    if (parseThreadSegmentFromAttachmentId(attachment.id) === PENDING_ATTACHMENT_THREAD_SEGMENT) {
+    if (
+      AttachmentStore.parseThreadSegmentFromAttachmentId(attachment.id) ===
+      AttachmentStore.PENDING_ATTACHMENT_THREAD_SEGMENT
+    ) {
       continue;
     }
-    if (parseThreadSegmentFromAttachmentId(attachment.id) !== expectedSegment) {
+    if (AttachmentStore.parseThreadSegmentFromAttachmentId(attachment.id) !== expectedSegment) {
       return yield* new SilanValidationError({ reason: "invalidAttachments" });
     }
-    const existingPath = resolveAttachmentPath({
+    const existingPath = AttachmentStore.resolveAttachmentPath({
       attachmentsDir: services.config.attachmentsDir,
       attachment,
     });
@@ -198,7 +195,7 @@ export const extractAttachmentMaterials = Effect.fn("SilanAttachments.extractAtt
     for (const attachment of attachments) {
       if (extracted.length >= SILAN_ATTACHMENT_MATERIALS_MAX_COUNT) break;
       if (attachment.type !== "file") continue;
-      const attachmentPath = resolveAttachmentPath({
+      const attachmentPath = AttachmentStore.resolveAttachmentPath({
         attachmentsDir: services.config.attachmentsDir,
         attachment,
       });
@@ -285,7 +282,7 @@ const loadMessageImages = Effect.fn("SilanAttachments.loadMessageImages")(functi
       markers.push(formatImagePlaceholder(attachment.name));
       continue;
     }
-    const filePath = resolveAttachmentPath({
+    const filePath = AttachmentStore.resolveAttachmentPath({
       attachmentsDir: services.config!.attachmentsDir,
       attachment,
     });

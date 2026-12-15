@@ -18,7 +18,7 @@ import * as Queue from "effect/Queue";
 import * as Semaphore from "effect/Semaphore";
 import type * as SqlError from "effect/sql/SqlError";
 
-import { notifySilanRunChanged } from "../../background/KeepAwake.ts";
+import { KeepAwake } from "../ports/HostPort.ts";
 import * as SilanActionGate from "../execution/SilanActionGate.ts";
 import * as SilanOutbox from "../foundation/SilanOutbox.ts";
 import * as SilanRunStore from "../foundation/SilanRunStore.ts";
@@ -206,7 +206,7 @@ const make = Effect.gen(function* () {
       transientEvents: [],
     };
     textByConversation.set(run.conversationId, text);
-    notifySilanRunChanged();
+    KeepAwake.notifySilanRunChanged();
     return text;
   });
 
@@ -236,7 +236,7 @@ const make = Effect.gen(function* () {
       text.activeTools.clear();
       text.transientEvents.length = 0;
       textByConversation.delete(text.run.conversationId);
-      notifySilanRunChanged();
+      KeepAwake.notifySilanRunChanged();
     }
   }
 
@@ -624,7 +624,7 @@ const make = Effect.gen(function* () {
         if (result.run.status === "interrupted") {
           for (const controller of active.get(input.runId) ?? []) controller.abort();
         }
-        notifySilanRunChanged();
+        KeepAwake.notifySilanRunChanged();
       }
       yield* runs.publish(input.conversationId);
       return result;

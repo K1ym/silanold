@@ -23,6 +23,7 @@ import type { SilanMemoryEntry } from "@t3tools/contracts/silan/memory";
 import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
 import { SilanCommandId, type SilanRunSummary } from "@t3tools/contracts/silan/protocol";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
+import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -32,7 +33,7 @@ import { useDiffPanelStore } from "../../diffPanelStore";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { randomUUID } from "../../lib/utils";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { type SilanWorkSubtab, useRightPanelStore } from "../../rightPanelStore";
 import {
   extractBotCommandErrorMessage,
   isBotProviderUnavailableFailure,
@@ -44,6 +45,8 @@ import {
   type BotRunnerUnavailableNotice,
 } from "../../silan/bots/SilanBotAvatar";
 import { CreateGroupDialog } from "../../silan/bots/SilanGroupPage";
+import { topicCandidateMemoryParams } from "../../silan/chat/state";
+import { projectSilanArtifacts } from "../../silan/chat/stream/silanArtifactCard.logic";
 import type { WorkAvatarState } from "../../silan/chat/thinking/WorkApproval.logic";
 import { rememberSilanRouteSelection } from "../../silan/shell/silanShellState";
 import {
@@ -78,6 +81,7 @@ import {
   buildTopicContextWindowBreakdown,
   buildTopicMountSelectorOptions,
 } from "./topicDetails/topicContextAndMounts.logic";
+import { TopicDeliverablesSection } from "./topicDetails/TopicDeliverablesSection";
 import {
   TopicKnowledgeSection,
   type TopicMemoryPauseEntry,
@@ -86,6 +90,8 @@ import { TopicSpaceAndGitSection } from "./topicDetails/TopicSpaceAndGitSection"
 
 const TopicDetailsVisibilitySchema = Schema.Struct({
   workspace: Schema.Boolean,
+  // Added after v1 shipped; stored preferences without it keep the section visible.
+  deliverables: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   understanding: Schema.Boolean,
   memoriesAndNotes: Schema.Boolean,
   bots: Schema.Boolean,
@@ -163,7 +169,7 @@ export function SilanTopicDetailsCard({
   readonly activeGroup: SilanBotGroup | null;
   readonly understandingSupported: boolean;
   readonly onOpenNoteInPanel: (pageId: SilanWorkObjectId, title?: string) => void;
-  readonly onOpenWorkInPanel: (work: SilanWork) => void;
+  readonly onOpenWorkInPanel: (work: SilanWork, subtab?: SilanWorkSubtab) => void;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -357,7 +363,44 @@ export function SilanTopicDetailsCard({
       referencedNoteIds.add(page.id);
     }
   }
-  const topicNotes = notes.filter((page) => referencedNoteIds.has(page.id)).slice(0, 4);
+  const topicNotes = notes.filter((page) => referencedNoteIds.has(page.id));
+  const topicArtifacts = projectSilanArtifacts(works);
+
+  const memorySupported = useAtomValue(silan.memoryCapability(environmentId));
+  const candidateMemoriesQuery = useEnvironmentQuery(
+    memorySupported
+      ? silan.memoryEntriesAtom(environmentId, topicCandidateMemoryParams(conversationId))
+      : null,
+  );
+  const candidateMemoryCount = candidateMemoriesQuery.data?.entries.length ?? 0;
+
+  const closePopover = () => {
+    useRightPanelStore.getState().setThreadPanelOpen(hostRef, "popover", false);
+  };
+  const openWorkFromCard = (work: SilanWork) => {
+    closePopover();
+    onOpenWorkInPanel(work, "diff");
+  };
+  const openNoteFromCard = (pageId: SilanWorkObjectId, title?: string) => {
+    closePopover();
+    onOpenNoteInPanel(pageId, title);
+  };
+  const openDeliverablesPanel = () => {
+    const newest = topicArtifacts[0];
+    if (newest) {
+      openWorkFromCard(newest.work);
+      return;
+    }
+    const firstNote = topicNotes[0];
+    if (firstNote) openNoteFromCard(firstNote.id, firstNote.title.trim() || undefined);
+  };
+  const openMemoryPanel = () => {
+    closePopover();
+    useRightPanelStore.getState().openSilanMemoryPanel(hostRef, {
+      spaceId: conversationSpaceId,
+      conversationId,
+    });
+  };
 
   const botNameById = new Map(allBots.map((bot) => [bot.id, bot.name] as const));
   const usageSummary = summarizeSilanTopicUsage({
@@ -519,6 +562,8 @@ export function SilanTopicDetailsCard({
     editingUnderstanding ? "edit-u" : (primaryUnderstanding?.id ?? "no-u"),
     topicMemories.length,
     topicNotes.length,
+    topicArtifacts.length,
+    candidateMemoryCount,
     topicBots.length,
     usageSummary.totalRuns,
     contextWindowBreakdown.totalUsedTokens,
@@ -570,6 +615,16 @@ export function SilanTopicDetailsCard({
               />
             ) : null}
 
+            {visibility.deliverables ? (
+              <TopicDeliverablesSection
+                artifacts={topicArtifacts}
+                notes={topicNotes}
+                onOpenWork={openWorkFromCard}
+                onOpenNote={openNoteFromCard}
+                onOpenPanel={openDeliverablesPanel}
+              />
+            ) : null}
+
             <TopicKnowledgeSection
               explicitEnvironmentId={explicitEnvironmentId}
               showUnderstanding={visibility.understanding && understandingSupported}
@@ -591,10 +646,12 @@ export function SilanTopicDetailsCard({
               onChangeUnderstandingDraft={setUnderstandingDraft}
               onSaveUnderstanding={() => void handleSaveUnderstanding()}
               topicMemories={topicMemories}
-              topicNotes={topicNotes}
+              candidateMemoryCount={candidateMemoryCount}
+              topicNotes={visibility.deliverables ? [] : topicNotes.slice(0, 4)}
               memoryPauseMap={memoryPauseMap}
               onPauseMemory={(memory) => void handlePauseMemory(memory)}
-              onOpenNoteInPanel={onOpenNoteInPanel}
+              onOpenNoteInPanel={openNoteFromCard}
+              onOpenMemoryPanel={openMemoryPanel}
             />
 
             <TopicBotsAndUsageSection

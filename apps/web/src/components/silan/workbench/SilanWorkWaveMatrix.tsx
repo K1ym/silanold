@@ -5,25 +5,25 @@ import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import { ProviderInstanceIcon } from "../../../components/chat/ProviderInstanceIcon";
-import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
-import { SilanSwimlaneTrack } from "../../../components/silan/viz";
-import { InlineButton } from "../../../components/ui/button";
+import { ProviderInstanceIcon } from "../../chat/ProviderInstanceIcon";
+import { ModelVendorIcon } from "../ModelVendorIcon";
+import { SilanSwimlaneTrack } from "../viz";
+import { InlineButton } from "../../ui/button";
 import { cn, randomUUID } from "../../../lib/utils";
 import { silan } from "../../../state/silan";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
   formatWorkRunnerName,
   resolveWorkProviderDriverKind,
-} from "../thinking/WorkApproval.logic";
-import { SilanMicroDiffBar } from "./SilanMicroDiffBar";
+} from "../../../silan/chat/thinking/WorkApproval.logic";
+import { SilanMicroDiffBar } from "../../../silan/chat/inlineBlocks/SilanMicroDiffBar";
 import {
   buildWorkHealthMatrixRows,
   extractPendingBlindReviewDecisions,
   shouldShowWorkWaveMatrix,
   type PendingBlindReviewDecisionItem,
   type WorkHealthMatrixRow,
-} from "./workWaveMatrix.logic";
+} from "../../../silan/chat/inlineBlocks/workWaveMatrix.logic";
 
 const fallbackAllowAtom = Atom.make(false);
 const fallbackValidationAtom = Atom.make<

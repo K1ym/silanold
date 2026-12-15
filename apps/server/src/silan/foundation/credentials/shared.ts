@@ -43,8 +43,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
-import * as RuntimeCredentialLease from "../../../secrets/RuntimeCredentialLease.ts";
+import { RuntimeCredentialLease, ServerSecretStore } from "../../ports/HostPort.ts";
 
 export const utf8Encoder = new TextEncoder();
 export const utf8Decoder = new TextDecoder();

@@ -1,5 +1,6 @@
 import type { SilanOwner } from "../SilanStore.ts";
-import { IsoDateTime, type SecretRequestAnswerInput } from "@t3tools/contracts";
+import { IsoDateTime } from "@t3tools/contracts";
+import type { SilanSecretRequestAnswerInput } from "@t3tools/contracts/silan/execution";
 import {
   type SilanAnswerCredentialRequestInput,
   SilanCredentialError,
@@ -369,7 +370,7 @@ export function makeCredentialRequests(
       input: SilanAnswerCredentialRequestInput,
       options: {
         readonly answerBotSecret?: (
-          input: SecretRequestAnswerInput,
+          input: SilanSecretRequestAnswerInput,
         ) => Effect.Effect<void, SilanCredentialError>;
       } = {},
     ): Effect.fn.Return<SilanResolveCredentialRequestResult, SilanCredentialError> {

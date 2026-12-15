@@ -1,4 +1,6 @@
 import type { EnvironmentId, ResolvedKeybindingsConfig, ScopedThreadRef } from "@t3tools/contracts";
+import type { SilanConversationId } from "@t3tools/contracts/silan/domain";
+import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { T, useGT } from "gt-react";
 import { ArrowUpIcon, Columns2Icon } from "lucide-react";
 import { useRef } from "react";
@@ -6,8 +8,14 @@ import { useRef } from "react";
 import type { DraftId } from "../../composerDraftStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
-import type { SilanWorkSurface } from "../../rightPanelStore";
+import {
+  type SilanWorkSubtab,
+  type SilanWorkSurface,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { SilanCompanionAvatar } from "../../silan/silanAvatars";
+import { useEnvironmentQuery } from "../../state/query";
+import { silan } from "../../state/silan";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -21,6 +29,7 @@ import { WorkPipelineStepper } from "./workbench/WorkPipelineStepper";
 import { WorkTerminalSection } from "./workbench/WorkTerminalSection";
 import { WorkTraceSection } from "./workbench/WorkTraceSection";
 import { WorkValidationCharts } from "./workbench/WorkValidationCharts";
+import { WorkWaveOverviewSection } from "./workbench/WorkWaveOverviewSection";
 import {
   resolveWorkFollowUpAction,
   toggleSilanWideReviewMode,
@@ -46,6 +55,22 @@ export default function SilanWorkSurfacePanel({
   const scrollRootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const ctrl = useSilanWorkWorkbenchController({ hostRef, environmentId, surface });
+  const conversationId = (surface.conversationId as SilanConversationId | undefined) ?? null;
+  const conversationWorksQuery = useEnvironmentQuery(
+    conversationId ? silan.workAtom(environmentId, conversationId) : null,
+  );
+  const conversationWorks = conversationWorksQuery.data?.works ?? [];
+  const openSiblingWork = (work: SilanWork, subtab?: SilanWorkSubtab) => {
+    useRightPanelStore.getState().openSilanWork(hostRef, {
+      workKey: work.id,
+      workId: work.id,
+      conversationId: work.conversationId,
+      threadId: work.delegation?.threadId,
+      botId: work.botId,
+      title: work.title,
+      ...(subtab ? { subtab } : {}),
+    });
+  };
 
   const {
     effectiveWork,
@@ -251,6 +276,17 @@ export default function SilanWorkSurfacePanel({
         <ScrollArea>
           {activeTab === "review" ? (
             <div className="flex flex-col px-6 py-5">
+              {conversationWorks.length > 1 ? (
+                <>
+                  <WorkWaveOverviewSection
+                    environmentId={environmentId}
+                    works={conversationWorks}
+                    refresh={conversationWorksQuery.refresh}
+                    onOpenWorkInPanel={openSiblingWork}
+                  />
+                  <div className="my-6 h-px bg-border/70" />
+                </>
+              ) : null}
               {effectiveWork && gitHandoff ? (
                 <>
                   <WorkBlindReviewSection

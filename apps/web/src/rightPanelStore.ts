@@ -4,7 +4,11 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import type { SilanConversationId, SilanWorkObjectId } from "@t3tools/contracts/silan/domain";
+import type {
+  SilanConversationId,
+  SilanSpaceId,
+  SilanWorkObjectId,
+} from "@t3tools/contracts/silan/domain";
 import type { SilanObjectRef } from "@t3tools/contracts/silan/notes";
 import { msg } from "gt-react";
 import { create } from "zustand";
@@ -31,6 +35,7 @@ const RIGHT_PANEL_KINDS = [
   "silan-work",
   "silan-note",
   "silan-chat",
+  "silan-memory",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -58,6 +63,12 @@ export interface SilanChatSurfaceTarget {
   conversationId?: SilanConversationId | null | undefined;
   notePageId?: SilanWorkObjectId | undefined;
   noteBlockIds?: readonly string[] | undefined;
+  title?: string | undefined;
+}
+
+export interface SilanMemorySurfaceTarget {
+  spaceId?: SilanSpaceId | null | undefined;
+  conversationId?: SilanConversationId | null | undefined;
   title?: string | undefined;
 }
 
@@ -206,6 +217,13 @@ export type RightPanelSurface =
       notePageId?: SilanWorkObjectId;
       noteBlockIds?: readonly string[];
       title?: string;
+    }
+  | {
+      id: "silan-memory";
+      kind: "silan-memory";
+      spaceId?: SilanSpaceId | null;
+      conversationId?: SilanConversationId | null;
+      title?: string;
     };
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
@@ -289,6 +307,8 @@ interface RightPanelStoreState {
   openSilanNote: (ref: ScopedThreadRef, target: SilanNoteSurfaceTarget) => void;
   renameSilanNote: (ref: ScopedThreadRef, pageId: SilanWorkObjectId, title: string) => void;
   openSilanChat: (ref: ScopedThreadRef, target?: SilanChatSurfaceTarget) => string;
+  openSilanMemoryPanel: (ref: ScopedThreadRef, target?: SilanMemorySurfaceTarget) => void;
+  toggleSilanMemoryPanel: (ref: ScopedThreadRef, target?: SilanMemorySurfaceTarget) => void;
   bindSilanChatConversation: (
     ref: ScopedThreadRef,
     surfaceId: string,
@@ -419,12 +439,15 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "silan-memory":
+      return { id: "silan-memory", kind };
   }
 };
 
 export type SilanWorkSurface = Extract<RightPanelSurface, { kind: "silan-work" }>;
 export type SilanNoteSurface = Extract<RightPanelSurface, { kind: "silan-note" }>;
 export type SilanChatSurface = Extract<RightPanelSurface, { kind: "silan-chat" }>;
+export type SilanMemorySurface = Extract<RightPanelSurface, { kind: "silan-memory" }>;
 
 function silanWorkSurfaceId(workKey: string): SilanWorkSurface["id"] {
   return `silan-work:${encodeURIComponent(workKey)}`;
@@ -479,6 +502,18 @@ function silanChatSurface(
       ? { notePageId: target.notePageId }
       : {}),
     ...(blockIds && blockIds.length > 0 ? { noteBlockIds: blockIds } : {}),
+    ...(typeof target.title === "string" && target.title.trim().length > 0
+      ? { title: target.title.trim() }
+      : {}),
+  };
+}
+
+function silanMemorySurface(target: SilanMemorySurfaceTarget = {}): SilanMemorySurface {
+  return {
+    id: "silan-memory",
+    kind: "silan-memory",
+    ...(target.spaceId !== undefined ? { spaceId: target.spaceId } : {}),
+    ...(target.conversationId !== undefined ? { conversationId: target.conversationId } : {}),
     ...(typeof target.title === "string" && target.title.trim().length > 0
       ? { title: target.title.trim() }
       : {}),
@@ -875,6 +910,20 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       }
                       return [silanChatSurface(surface)];
                     }
+                    if (surface.kind === "silan-memory") {
+                      return [
+                        silanMemorySurface({
+                          ...(typeof surface.spaceId === "string" || surface.spaceId === null
+                            ? { spaceId: surface.spaceId }
+                            : {}),
+                          ...(typeof surface.conversationId === "string" ||
+                          surface.conversationId === null
+                            ? { conversationId: surface.conversationId }
+                            : {}),
+                          ...(typeof surface.title === "string" ? { title: surface.title } : {}),
+                        }),
+                      ];
+                    }
                     if (surface.kind !== "terminal") return [surface];
                     if (
                       !("resourceId" in surface) ||
@@ -1214,6 +1263,55 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         );
         return nextSurface.id;
       },
+      openSilanMemoryPanel: (ref, target = {}) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const nextSurface = silanMemorySurface(target);
+            const existing = current.surfaces.find(
+              (entry): entry is SilanMemorySurface =>
+                entry.id === "silan-memory" && entry.kind === "silan-memory",
+            );
+            if (!existing) {
+              return upsertSurface(current, nextSurface);
+            }
+            const merged: SilanMemorySurface = {
+              ...existing,
+              ...nextSurface,
+            };
+            return {
+              ...current,
+              isOpen: true,
+              activeSurfaceId: merged.id,
+              surfaces: current.surfaces.map((entry) => (entry.id === merged.id ? merged : entry)),
+            };
+          }),
+        ),
+      toggleSilanMemoryPanel: (ref, target = {}) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            if (current.isOpen && current.activeSurfaceId === "silan-memory") {
+              return { ...current, isOpen: false };
+            }
+            const nextSurface = silanMemorySurface(target);
+            const existing = current.surfaces.find(
+              (entry): entry is SilanMemorySurface =>
+                entry.id === "silan-memory" && entry.kind === "silan-memory",
+            );
+            if (!existing) {
+              return upsertSurface(current, nextSurface);
+            }
+            const merged: SilanMemorySurface = {
+              ...existing,
+              ...nextSurface,
+            };
+            return {
+              ...current,
+              isOpen: true,
+              activeSurfaceId: merged.id,
+              surfaces: current.surfaces.map((entry) => (entry.id === merged.id ? merged : entry)),
+            };
+          }),
+        ),
       bindSilanChatConversation: (ref, surfaceId, conversationId, title) =>
         set((state) => {
           const threadKey = scopedThreadKey(ref);
@@ -1856,6 +1954,20 @@ export function selectActiveRightPanelSurface(
   const state = selectThreadRightPanelState(byThreadKey, ref);
   if (!state.isOpen) return null;
   return selectSelectedRightPanelSurface(byThreadKey, ref);
+}
+
+export function openSilanMemoryPanel(
+  ref: ScopedThreadRef,
+  target?: SilanMemorySurfaceTarget,
+): void {
+  useRightPanelStore.getState().openSilanMemoryPanel(ref, target);
+}
+
+export function toggleSilanMemoryPanel(
+  ref: ScopedThreadRef,
+  target?: SilanMemorySurfaceTarget,
+): void {
+  useRightPanelStore.getState().toggleSilanMemoryPanel(ref, target);
 }
 
 export function selectSelectedRightPanelSurface(

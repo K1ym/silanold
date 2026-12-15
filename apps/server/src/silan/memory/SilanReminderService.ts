@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import * as Scheduler from "../../scheduling/Scheduler.ts";
+import { Scheduler } from "../ports/HostPort.ts";
 import { SilanService } from "../runtime/SilanService.ts";
 import { SilanMemoryTemporal } from "./SilanMemoryTemporal.ts";
 

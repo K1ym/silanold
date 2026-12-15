@@ -136,53 +136,73 @@ export function NotesMainTopBar({
       >
         {crumbs ? (
           <>
-            {crumbs.prefix.map((segment) => (
-              <span
-                key={
-                  segment.id ??
-                  (segment.spaceId ? `space:${segment.spaceId}` : `section:${segment.label}`)
-                }
-                className="inline-flex min-w-0 items-center gap-2"
+            <span className="inline-flex min-w-0 shrink-0 items-center gap-2">
+              <Link
+                to="/notes"
+                search={silanEnvironmentSearch(explicitEnvironmentId)}
+                className="shrink-0 rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
-                {segment.spaceId ? (
-                  <Link
-                    to="/spaces/$spaceId"
-                    params={{ spaceId: segment.spaceId }}
-                    search={silanEnvironmentSearch(explicitEnvironmentId)}
-                    className="inline-flex min-w-0 items-center gap-2 rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  >
-                    {segment.monogram ? (
-                      <SilanSpaceSeal
-                        space={{
-                          id: segment.spaceId,
-                          title: segment.label,
-                          monogram: segment.monogram,
-                        }}
-                        size="sm"
-                      />
-                    ) : null}
-                    <span className="max-w-44 truncate">{segment.label}</span>
-                  </Link>
-                ) : segment.id ? (
-                  <button
-                    type="button"
-                    onClick={() => onSelectAncestor(segment.id!)}
-                    className="max-w-40 cursor-pointer truncate rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  >
-                    {segment.label}
-                  </button>
-                ) : (
-                  <span className="max-w-44 truncate text-muted-foreground">{segment.label}</span>
-                )}
-                <span aria-hidden="true" className="text-muted-foreground/60">
-                  /
-                </span>
+                {gt("Notes")}
+              </Link>
+              <span aria-hidden="true" className="text-muted-foreground/60">
+                /
               </span>
-            ))}
+            </span>
+            {crumbs.prefix
+              .filter((segment) => segment.id !== null || segment.spaceId !== undefined)
+              .map((segment) => (
+                <span
+                  key={
+                    segment.id ??
+                    (segment.spaceId ? `space:${segment.spaceId}` : `section:${segment.label}`)
+                  }
+                  className="inline-flex min-w-0 items-center gap-2"
+                >
+                  {segment.spaceId ? (
+                    <Link
+                      to="/spaces/$spaceId"
+                      params={{ spaceId: segment.spaceId }}
+                      search={silanEnvironmentSearch(explicitEnvironmentId)}
+                      className="inline-flex min-w-0 items-center gap-2 rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      {segment.monogram ? (
+                        <SilanSpaceSeal
+                          space={{
+                            id: segment.spaceId,
+                            title: segment.label,
+                            monogram: segment.monogram,
+                          }}
+                          size="sm"
+                        />
+                      ) : null}
+                      <span className="max-w-44 truncate">{segment.label}</span>
+                    </Link>
+                  ) : segment.id ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectAncestor(segment.id!)}
+                      className="max-w-40 cursor-pointer truncate rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      {segment.label}
+                    </button>
+                  ) : (
+                    <span className="max-w-44 truncate text-muted-foreground">{segment.label}</span>
+                  )}
+                  <span aria-hidden="true" className="text-muted-foreground/60">
+                    /
+                  </span>
+                </span>
+              ))}
             <span className="truncate font-medium text-foreground">{crumbs.currentTitle}</span>
           </>
         ) : (
-          <span className="font-medium text-foreground">{gt("Notes")}</span>
+          <Link
+            to="/notes"
+            search={silanEnvironmentSearch(explicitEnvironmentId)}
+            className="rounded-sm font-medium text-foreground outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            {gt("Notes")}
+          </Link>
         )}
       </nav>
 

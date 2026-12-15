@@ -42,7 +42,8 @@ const runStep = Effect.fn("browserSetup.runStep")(function* (
 /** Under sudo, an unspecified home uses the invoking user's ~/.silan. */
 const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Option.Option<string>) {
   const env = yield* HostProcess.Environment;
-  const raw = Option.getOrUndefined(explicit) ?? env.SILAN_HOME ?? env.T3CODE_HOME;
+  const raw =
+    Option.getOrUndefined(explicit) ?? env.SILAN_STATE_DIR ?? env.SILAN_HOME ?? env.T3CODE_HOME;
   if (raw !== undefined || env.SUDO_USER === undefined) return yield* resolveBaseDir(raw);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const entry = yield* spawner
@@ -119,7 +120,10 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       // sudo resets the environment, so a chosen home has to be on the command line.
       const setupCommand = yield* resolveRootCliCommand(
         PreviewBrowserHost.SETUP_SUBCOMMAND,
-        Option.isSome(baseDir) || env.SILAN_HOME !== undefined || env.T3CODE_HOME !== undefined
+        Option.isSome(baseDir) ||
+          env.SILAN_STATE_DIR !== undefined ||
+          env.SILAN_HOME !== undefined ||
+          env.T3CODE_HOME !== undefined
           ? ["--base-dir", baseDirPath]
           : [],
       );

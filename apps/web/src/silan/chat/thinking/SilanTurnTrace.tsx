@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { SILAN_FLOWER_PATH } from "@t3tools/client-runtime/state/silan";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type { SilanBotId, SilanBotRunner } from "@t3tools/contracts/silan/bots";
 import type {
@@ -14,7 +13,7 @@ import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { cn } from "../../../lib/utils";
@@ -24,15 +23,16 @@ import type { ChatFileAttachment } from "../../../types";
 import type { SilanCitationEntity, SilanEntityPauseState } from "../stream/SilanEntityChip";
 import { formatSilanTraceVerb, SilanTraceExpandedItem } from "./SilanTraceExpandedItem";
 import {
-  computeSilanFlowerSettleAngles,
   projectSilanTurnTrace,
-  type SilanFlowerStage,
   type SilanLiveToolInput,
   type SilanReasoningSegmentInput,
   type SilanTraceSummaryMetrics,
 } from "./SilanTurnTrace.logic";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+// Mirrors assets/silan/symbol/silan-quarter.svg (viewBox -1 -1 1 1); spins about its corner while live.
+const SILAN_QUARTER_MARK_PATH =
+  "M-0.4261 -0.5864C-0.4315 -0.6224 -0.4329 -0.6576 -0.4295 -0.6913C-0.4235 -0.7518 -0.4017 -0.8073 -0.3641 -0.8536C-0.3265 -0.8998 -0.2732 -0.9369 -0.2098 -0.9619C-0.1688 -0.9782 -0.1236 -0.9893 -0.0769 -0.9952C-0.0554 -0.9794 -0.0288 -0.97 0 -0.97L0 -0.2C-0.1105 -0.2 -0.2 -0.1105 -0.2 0L-0.9623 0C-0.9717 -0.0305 -0.9776 -0.0634 -0.9797 -0.0977C-0.9824 -0.1418 -0.9791 -0.1882 -0.9703 -0.2344C-0.9375 -0.258 -0.9162 -0.2964 -0.9162 -0.3399C-0.9162 -0.3542 -0.9185 -0.3679 -0.9227 -0.3807C-0.9027 -0.4233 -0.8781 -0.4628 -0.85 -0.4968C-0.8066 -0.5493 -0.7549 -0.5886 -0.6993 -0.61C-0.6436 -0.6315 -0.5842 -0.6351 -0.5248 -0.6222C-0.4917 -0.615 -0.4586 -0.6027 -0.4261 -0.5864Z";
 const noCapabilityAtom = Atom.make(false);
 
 export function SilanTurnTrace({
@@ -190,64 +190,6 @@ export function SilanTurnTrace({
         ? "visible"
         : greetingFadeStep;
 
-  const primaryPathRef = useRef<SVGPathElement | null>(null);
-  const ochrePathRef = useRef<SVGPathElement | null>(null);
-  const stageTimingRef = useRef<{ stage: SilanFlowerStage; startedAtMs: number }>({
-    stage: trace.stage,
-    startedAtMs: 0,
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- glides the 5-petal flower to rest over 320ms via a one-shot Web Animation that detaches completely when finished
-  useLayoutEffect(() => {
-    const prev = stageTimingRef.current;
-    const nowMs = performance.now();
-    const prevActive = prev.stage === "thinking" || prev.stage === "streaming";
-    const nextActive = trace.stage === "thinking" || trace.stage === "streaming";
-    // Both active stages share the same continuous 1.3s/petal CSS rotation; keep startedAtMs across thinking <-> streaming so settle phase stays exact.
-    const nextStartedAtMs =
-      prevActive && nextActive && prev.startedAtMs > 0 ? prev.startedAtMs : nowMs;
-    stageTimingRef.current = { stage: trace.stage, startedAtMs: nextStartedAtMs };
-
-    if (
-      reducedMotion ||
-      trace.stage !== "settled" ||
-      (prev.stage !== "thinking" && prev.stage !== "streaming")
-    ) {
-      return;
-    }
-
-    const elapsedMs = prev.startedAtMs > 0 ? nowMs - prev.startedAtMs : 450;
-    const angles = computeSilanFlowerSettleAngles({
-      previousStage: prev.stage,
-      elapsedMs,
-    });
-    const options: KeyframeAnimationOptions = {
-      duration: 320,
-      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-      fill: "none",
-    };
-
-    const primaryAnim = primaryPathRef.current?.animate?.(
-      [
-        { transform: `rotate(${angles.primaryFromDeg}deg)` },
-        { transform: `rotate(${angles.targetDeg}deg)` },
-      ],
-      options,
-    );
-    const ochreAnim = ochrePathRef.current?.animate?.(
-      [
-        { transform: `rotate(${angles.ochreFromDeg}deg)` },
-        { transform: `rotate(${angles.targetDeg}deg)` },
-      ],
-      options,
-    );
-
-    return () => {
-      primaryAnim?.cancel();
-      ochreAnim?.cancel();
-    };
-  }, [reducedMotion, trace.stage]);
-
   if (greetingFadePhase === "hidden") {
     return null;
   }
@@ -353,48 +295,30 @@ export function SilanTurnTrace({
     return settledClauses.join(" · ");
   })();
 
-  const flowerSvg = (
-    <svg
-      aria-hidden="true"
-      data-silan-trace-flower=""
-      data-stage={trace.stage}
-      viewBox="-1.12 -1.12 2.24 2.24"
-      className="size-4.5 shrink-0 overflow-visible"
-    >
-      <g data-plate-group="ochre">
+  const liveMark =
+    trace.stage === "settled" ? null : (
+      <svg
+        aria-hidden="true"
+        data-silan-trace-mark=""
+        data-stage={trace.stage}
+        viewBox="-1.1 -1.1 2.2 2.2"
+        className="size-3.5 shrink-0"
+      >
         <path
-          ref={ochrePathRef}
-          data-plate="ochre"
-          d={SILAN_FLOWER_PATH}
+          d={SILAN_QUARTER_MARK_PATH}
           fill="none"
-          stroke="var(--color-silan-ochre)"
-          strokeWidth="1.15"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
-      </g>
-      <path
-        ref={primaryPathRef}
-        data-plate="primary"
-        d={SILAN_FLOWER_PATH}
-        fill="none"
-        stroke="var(--primary)"
-        strokeWidth="1.35"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
+      </svg>
+    );
 
   const triggerInner = (
     <>
-      {flowerSvg}
-      <span
-        className={cn(
-          "min-w-0 truncate",
-          trace.stage === "settled" ? "font-normal" : "font-medium text-foreground",
-        )}
-      >
-        {summaryText}
-      </span>
+      {liveMark}
+      <span className="min-w-0 truncate">{summaryText}</span>
       {trace.canExpand ? (
         <ChevronRightIcon
           aria-hidden="true"

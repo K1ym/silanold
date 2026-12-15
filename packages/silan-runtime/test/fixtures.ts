@@ -29,7 +29,7 @@ export const withTempDir = Effect.acquireRelease(
     }),
 );
 
-export const CROSS_DOMAIN_HOSPITAL_CARD: Omit<RecordTensionCardInput, "atMs"> = {
+const CROSS_DOMAIN_HOSPITAL_CARD: Omit<RecordTensionCardInput, "atMs"> = {
   cardId: "tc_hospital_passthrough",
   matterId: "matter_public_health",
   claim: "卫健总支出增长 7.8% 但公立医院临床营收并未增加",
@@ -64,7 +64,7 @@ export const CROSS_DOMAIN_HOSPITAL_CARD: Omit<RecordTensionCardInput, "atMs"> = 
   domainSig: "public_health.budget_execution",
 };
 
-export const NON_TRANSFERABLE_EMPTY_CARD: Omit<RecordTensionCardInput, "atMs"> = {
+const NON_TRANSFERABLE_EMPTY_CARD: Omit<RecordTensionCardInput, "atMs"> = {
   cardId: "tc_empty_roles",
   matterId: "matter_misc_notes",
   claim: "一般性会议纪要备忘",

@@ -6,7 +6,7 @@ import { formatShortSilanMonthDay } from "../../components/silan/SilanConversati
 import { InlineButton } from "../../components/ui/button";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
-import type { SilanNoteBlockAuthorship } from "./silanNotes.logic";
+import type { SilanNoteBlockAuthorship } from "./silanNotesEditing.logic";
 import "./silanNotes.css";
 
 const AUTHORSHIP_CARD_WIDTH = 280;

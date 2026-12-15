@@ -24,6 +24,7 @@
   font-weight: 500;
   letter-spacing: -0.02em;
   line-height: 1.75rem;
+  font-variant-numeric: tabular-nums;
   text-wrap: balance;
   color: var(--foreground);
 }

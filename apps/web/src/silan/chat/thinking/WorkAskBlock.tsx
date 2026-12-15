@@ -442,12 +442,8 @@ export function WorkAskBlock({
       <div data-silan-card-bar="ask" className="flex items-center gap-1.5 px-3.5 py-1 text-xs">
         <SilanCompanionAvatar avatar={avatarInput} state="wait" diameterPx={18} />
         <span className="min-w-0 truncate font-medium text-foreground">{actorName ?? "Silan"}</span>
-        <span aria-hidden="true" className="text-muted-foreground">
-          ·
-        </span>
-        <span className="shrink-0 font-medium text-silan-ochre-foreground">
-          {gt("Needs approval")}
-        </span>
+        <span data-silan-card-dot="" aria-hidden="true" className="ms-1" />
+        <span className="shrink-0 text-muted-foreground">{gt("Needs approval")}</span>
         {pager ? (
           <span
             data-silan-mono=""

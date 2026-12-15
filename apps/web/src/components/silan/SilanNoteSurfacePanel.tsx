@@ -33,12 +33,12 @@ import {
   useSilanWikiLinkOptions,
 } from "../../silan/notes/SilanNoteBacklinksFooter";
 import { SilanSelectionActions } from "../../silan/notes/SilanSelectionActions";
+import { resolveNoteEffectiveSpaceId } from "../../silan/notes/silanNotes.logic";
 import {
   mergeRestoredSilanBlockAuthors,
-  resolveNoteEffectiveSpaceId,
   resolveSilanNoteAuthorship,
   type SilanNoteBlockAuthorRecord,
-} from "../../silan/notes/silanNotes.logic";
+} from "../../silan/notes/silanNotesEditing.logic";
 import { useSilanNoteFocus } from "../../silan/notes/silanNotesBlockFocus";
 import { deleteSilanAuthoredBlockWithUndo } from "../../silan/notes/silanNotesGuards";
 import {
@@ -48,7 +48,6 @@ import {
 } from "../../silan/notes/silanNotesStorage";
 import { silanEnvironmentSearch } from "../../silan/shell/silanSearch";
 import { focusSilanComposer } from "../../silan/shell/silanShellState";
-import { SilanEmptyIllustration } from "../../silan/silanEmptyIllustration";
 import { SilanSpaceSeal } from "../../silan/spaces/SilanSpaceSeal";
 import { useSilanSpaces } from "../../silan/spaces/silanSpacesQuery";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
@@ -422,12 +421,9 @@ export default function SilanNoteSurfacePanel({
                       <T>Loading notes…</T>
                     </p>
                   ) : (
-                    <>
-                      <SilanEmptyIllustration id="no-notes" maxWidthPx={148} />
-                      <p className="text-sm text-muted-foreground">
-                        <T>Choose or create a note.</T>
-                      </p>
-                    </>
+                    <p className="text-sm text-muted-foreground">
+                      <T>Choose or create a note.</T>
+                    </p>
                   )}
                 </SilanPaper>
               )}

@@ -281,7 +281,10 @@ export function SilanResponse({
     ) : undefined;
   const citationRow =
     citationGroups.length > 0 ? (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+      <div
+        data-silan-cite-footer=""
+        className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground"
+      >
         {citationGroups.map((group) => (
           <CitationGroupRow
             key={group.kind}
@@ -297,7 +300,7 @@ export function SilanResponse({
     ) : null;
 
   return (
-    <article className="group/silan-reply min-w-0 space-y-2.5" aria-label="Silan">
+    <article className="group/silan-reply flex min-w-0 flex-col gap-2.5" aria-label="Silan">
       {run.materialNames.length ? (
         <p className="text-xs text-muted-foreground">
           <T>Saved text attachments</T>
@@ -338,7 +341,6 @@ export function SilanResponse({
             liveTools={liveTools}
             onSelectTopic={handleSelectTopic}
           />
-          {citationRow}
           {displayedText ? (
             <SilanResponseText
               text={displayedText}
@@ -355,10 +357,10 @@ export function SilanResponse({
               fork={resolvedFork}
             />
           ) : null}
+          {citationRow}
         </>
       ) : (
         <>
-          {citationRow}
           {interleavedPlan.segments.map((segment) => {
             if (segment.kind === "trace") {
               const { usage: _runUsage, ...runWithoutUsage } = run;
@@ -422,6 +424,7 @@ export function SilanResponse({
               />
             );
           })}
+          {citationRow}
         </>
       )}
       {providerSetupCard ? (

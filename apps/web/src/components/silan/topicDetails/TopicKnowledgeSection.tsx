@@ -6,8 +6,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, BookOpenIcon, FileTextIcon, PencilIcon } from "lucide-react";
 
+import { SilanQuarterGlyph } from "../../../silan/onboarding/SilanBrandMarks";
 import { silanEnvironmentSearch } from "../../../silan/shell/silanSearch";
-import { setSilanActivePanel } from "../../../silan/shell/silanShellState";
 import { ThreadDetailsSection } from "../../chat/ThreadDetailsSection";
 import { Button, InlineButton } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
@@ -15,6 +15,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { formatShortSilanMonthDay, shortenSilanMemoryLabel } from "../SilanConversation.logic";
 import { SilanPaperQuote } from "../SilanPaper";
 import type { SilanTopicMemoryItem } from "../SilanRightPanel.logic";
+import { TopicSectionHeading, TopicSectionLink } from "./TopicSectionHeading";
 
 export interface TopicMemoryPauseEntry {
   readonly paused: boolean;
@@ -39,10 +40,12 @@ export function TopicKnowledgeSection({
   onChangeUnderstandingDraft,
   onSaveUnderstanding,
   topicMemories,
+  candidateMemoryCount,
   topicNotes,
   memoryPauseMap,
   onPauseMemory,
   onOpenNoteInPanel,
+  onOpenMemoryPanel,
 }: {
   readonly explicitEnvironmentId?: EnvironmentId | undefined;
   readonly showUnderstanding: boolean;
@@ -60,10 +63,12 @@ export function TopicKnowledgeSection({
   readonly onChangeUnderstandingDraft: (value: string) => void;
   readonly onSaveUnderstanding: () => void;
   readonly topicMemories: ReadonlyArray<SilanTopicMemoryItem>;
+  readonly candidateMemoryCount: number;
   readonly topicNotes: ReadonlyArray<SilanNotePage>;
   readonly memoryPauseMap: ReadonlyMap<SilanMemoryEntry["id"], TopicMemoryPauseEntry>;
   readonly onPauseMemory: (memory: SilanMemoryEntry) => void;
   readonly onOpenNoteInPanel: (pageId: SilanWorkObjectId, title?: string) => void;
+  readonly onOpenMemoryPanel: () => void;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -79,7 +84,7 @@ export function TopicKnowledgeSection({
               {activeUnderstandingCount > 1 ? (
                 <button
                   type="button"
-                  onClick={() => setSilanActivePanel("understanding")}
+                  onClick={onOpenMemoryPanel}
                   className="cursor-pointer rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-silan-row hover:text-foreground"
                 >
                   {gt("All")}
@@ -153,12 +158,36 @@ export function TopicKnowledgeSection({
         </ThreadDetailsSection>
       ) : null}
 
-      {showMemoriesAndNotes && (topicMemories.length > 0 || topicNotes.length > 0) ? (
+      {showMemoriesAndNotes ? (
         <ThreadDetailsSection
           headingId="silan-topic-memories-notes-heading"
-          title={gt("Memories & notes")}
+          title={gt("Memory")}
+          showHeading={false}
+          data-testid="silan-topic-memory"
         >
+          <TopicSectionHeading
+            id="silan-topic-memories-notes-heading"
+            icon={<SilanQuarterGlyph size={12} className="text-muted-foreground" />}
+            label={gt("Memory")}
+            count={topicMemories.length}
+            attention={candidateMemoryCount > 0}
+            attentionLabel={gt(
+              "{count, plural, one {# memory waiting for review} other {# memories waiting for review}}",
+              { count: candidateMemoryCount },
+            )}
+            action={<TopicSectionLink label={gt("Manage in panel")} onClick={onOpenMemoryPanel} />}
+          />
           <div className="flex flex-col gap-0.5">
+            {topicMemories.length === 0 && topicNotes.length === 0 ? (
+              <p className="px-2.5 pb-0.5 text-xs leading-5 text-muted-foreground">
+                {candidateMemoryCount > 0
+                  ? gt(
+                      "{count, plural, one {# memory from this topic is waiting for review.} other {# memories from this topic are waiting for review.}}",
+                      { count: candidateMemoryCount },
+                    )
+                  : gt("No memory used in this topic yet.")}
+              </p>
+            ) : null}
             {topicMemories.map((item) => {
               const memory = item.memory;
               const dateLabel = item.createdAt ? formatShortSilanMonthDay(item.createdAt) : "";

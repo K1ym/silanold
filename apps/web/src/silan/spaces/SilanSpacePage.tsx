@@ -29,6 +29,10 @@ import {
 import { useId, useState } from "react";
 
 import { SilanComposer } from "../../components/silan/SilanConversation";
+import {
+  SilanMemoryDrawer,
+  SilanMemoryTopbarButton,
+} from "../../components/silan/SilanMemoryTopbarButton";
 import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import { ScrollArea } from "../../components/ui/scroll-area";
@@ -207,7 +211,9 @@ export function SilanSpacePage({
   const [selectedTopologyFilterKey, setSelectedTopologyFilterKey] = useState<string | null>(null);
   const [focusedTopologyWorkId, setFocusedTopologyWorkId] = useState<SilanWorkId | null>(null);
   const credentialsPanelId = useId();
+  const memoryPanelId = useId();
   const [credentialsOpen, setCredentialsOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const spaceCredentials = useSilanSpaceCredentialsState(environmentId, space?.id ?? null, ready);
 
   const preMountedById = new Map(mountableProjects.map((p) => [p.projectId, p]));
@@ -491,7 +497,7 @@ export function SilanSpacePage({
       id: "notes",
       label: spaceNotes.length > 0 ? `${gt("Notes")} · ${spaceNotes.length}` : gt("Notes"),
     },
-    { id: "companions", label: gt("Companions & mounts") },
+    { id: "companions", label: gt("Bots & mounts") },
     ...(SILAN_SPACE_WORKFLOWS_ENABLED
       ? [{ id: "workflows" as const, label: gt("Workflows") }]
       : []),
@@ -556,14 +562,35 @@ export function SilanSpacePage({
               <span className="truncate font-medium text-foreground">{space.title}</span>
             </div>
 
-            <div className="[-webkit-app-region:no-drag] flex shrink-0 items-center gap-1">
+            <div className="[-webkit-app-region:no-drag] flex shrink-0 items-center gap-1.5">
+              {memorySupported ? (
+                <SilanMemoryTopbarButton
+                  environmentId={environmentId}
+                  spaceId={space.id}
+                  open={memoryOpen}
+                  panelId={memoryPanelId}
+                  onToggle={() => {
+                    setMemoryOpen((prev) => {
+                      const next = !prev;
+                      if (next) setCredentialsOpen(false);
+                      return next;
+                    });
+                  }}
+                />
+              ) : null}
               {spaceCredentials.available && hasCredentialAttention ? (
                 <SilanSpaceCredentialsTopbarButton
                   open={credentialsOpen}
                   panelId={credentialsPanelId}
                   activeTotal={credentialAttentionCount}
                   hasAttention={true}
-                  onToggle={() => setCredentialsOpen((prev) => !prev)}
+                  onToggle={() => {
+                    setCredentialsOpen((prev) => {
+                      const next = !prev;
+                      if (next) setMemoryOpen(false);
+                      return next;
+                    });
+                  }}
                 />
               ) : null}
               <Menu>
@@ -588,7 +615,15 @@ export function SilanSpacePage({
                   {spaceCredentials.available ? (
                     <>
                       <MenuSeparator />
-                      <MenuItem onClick={() => setCredentialsOpen((prev) => !prev)}>
+                      <MenuItem
+                        onClick={() => {
+                          setCredentialsOpen((prev) => {
+                            const next = !prev;
+                            if (next) setMemoryOpen(false);
+                            return next;
+                          });
+                        }}
+                      >
                         <KeyRoundIcon className="size-3.5" />
                         {credentialsOpen ? (
                           <T>Hide space credentials</T>
@@ -899,6 +934,19 @@ export function SilanSpacePage({
           />
         ) : null}
       </SidebarInset>
+
+      {memorySupported ? (
+        <SilanMemoryDrawer
+          open={memoryOpen}
+          onClose={() => setMemoryOpen(false)}
+          panelId={memoryPanelId}
+          environmentId={environmentId}
+          explicitEnvironmentId={search.environmentId}
+          spaceId={space.id}
+          spaceTitle={space.title}
+          background={background}
+        />
+      ) : null}
 
       {spaceCredentials.available ? (
         <SilanSpaceCredentialsPanel

@@ -114,7 +114,7 @@ import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
-import { SILAN_FLOWER_PATH } from "@t3tools/client-runtime/state/silan";
+import { SilanQuarterGlyph } from "~/silan/onboarding/SilanBrandMarks";
 import { SilanCompanionAvatar } from "~/silan/silanAvatars";
 
 export interface RightPanelTabsProps {
@@ -690,6 +690,8 @@ function surfaceTitle(
       return surface.title?.trim() || resolve(msg("Untitled"));
     case "silan-chat":
       return surface.title?.trim() || resolve(msg("Chat with Silan"));
+    case "silan-memory":
+      return surface.title?.trim() || resolve(msg("Memory"));
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return resolve(msg("Browser"));
@@ -796,23 +798,9 @@ function SurfaceIcon({
     case "silan-note":
       return <BookOpen className="size-3 shrink-0" />;
     case "silan-chat":
-      return (
-        <svg
-          width="12"
-          height="12"
-          viewBox="-1.08 -1.08 2.16 2.16"
-          fill="none"
-          aria-hidden="true"
-          className="size-3 shrink-0 text-primary"
-        >
-          <path
-            d={SILAN_FLOWER_PATH}
-            stroke="currentColor"
-            strokeWidth={0.14}
-            strokeLinejoin="round"
-          />
-        </svg>
-      );
+      return <SilanQuarterGlyph size={12} className="shrink-0 text-primary" />;
+    case "silan-memory":
+      return <SilanQuarterGlyph size={12} className="shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />

@@ -11,7 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { ServerConfig } from "../../../config.ts";
+import { ServerConfig } from "../../ports/HostPort.ts";
 import * as SilanExecutionPort from "../port/SilanExecutionPort.ts";
 import { SilanBotService } from "../SilanBotService.ts";
 import { SilanRunStore } from "../../foundation/SilanRunStore.ts";
@@ -48,7 +48,7 @@ export function makeWorkPolicyWorkspace({
   sql: SqlClient.SqlClient;
   readOwned: ReturnType<typeof makeWorkPolicyRecords>["readOwned"];
   random: SecureRandom.SecureRandom["Service"];
-  config: ServerConfig["Service"] | undefined;
+  config: ServerConfig.ServerConfig["Service"] | undefined;
   fs: FileSystem.FileSystem | undefined;
   path: Path.Path | undefined;
   execution: SilanExecutionPort.SilanExecutionPort["Service"] | undefined;

@@ -8,22 +8,22 @@ import type {
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import { InlineButton } from "../../../components/ui/button";
+import { InlineButton } from "../../ui/button";
 import { cn, randomUUID } from "../../../lib/utils";
 import { silan } from "../../../state/silan";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
   hasWorkCredentialBindings,
   SilanWorkCredentialBindings,
-} from "../credentials/SilanWorkCredentialBindings";
-import { formatPendingReasons, WorkCriteria } from "../thinking/WorkAskBlock";
-import { WorkInlineModelSelector } from "./WorkInlineModelSelector";
+} from "../../../silan/chat/credentials/SilanWorkCredentialBindings";
+import { formatPendingReasons, WorkCriteria } from "../../../silan/chat/thinking/WorkAskBlock";
+import { WorkInlineModelSelector } from "../../../silan/chat/inlineBlocks/WorkInlineModelSelector";
 import {
   buildApproveWorkDecisionInput,
   type ResolvedWorkModelSelection,
   type WorkDraftModelSelection,
   type WorkExecutorCatalogEntry,
-} from "./workWaveModelOptions.logic";
+} from "../../../silan/chat/inlineBlocks/workWaveModelOptions.logic";
 
 export function SilanWorkBatchApprovalWave({
   environmentId,

@@ -258,7 +258,7 @@ import { silanAppShell } from "./SilanShell";
 import { SilanSidebarList } from "./SilanSidebarList";
 
 describe("SilanSidebarList", () => {
-  it("hides Pinned when empty, renders compact Companions header with + creation menu, and routes bot creation", async () => {
+  it("hides Pinned when empty, renders compact Bots header with + creation menu, and routes bot creation", async () => {
     setup();
     await using screen = await render(
       <SidebarProvider defaultOpen>
@@ -447,7 +447,7 @@ describe("SilanSidebarList", () => {
     expect(screen.router?.state.location.pathname).toBe(`/spaces/${spaceId}`);
   });
 
-  it("consolidates Bots and standalone Groups into a single collapsible Companions section and shows busy Bots in the collapsed rail", async () => {
+  it("consolidates Bots and standalone Groups into a single collapsible Bots section and shows busy Bots in the collapsed rail", async () => {
     await page.viewport(1280, 800);
     const catId = SilanBotCategoryId.make("cat-dev");
     const engId = SilanBotId.make("bot-eng");
@@ -586,7 +586,7 @@ describe("SilanSidebarList", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Migration crew/ }));
     expect(screen.router?.state.location.pathname).toBe(`/groups/${grpId}`);
 
-    const companionsToggle = screen.getByRole("button", { name: /^Companions/ });
+    const companionsToggle = screen.getByRole("button", { name: /^Bots/ });
     await expect.element(companionsToggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(companionsToggle);
     await expect.element(companionsToggle).toHaveAttribute("aria-expanded", "false");

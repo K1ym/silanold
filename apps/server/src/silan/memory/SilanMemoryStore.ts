@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Scheduler from "../../scheduling/Scheduler.ts";
+import { Scheduler } from "../ports/HostPort.ts";
 import { canAccessMemory } from "./store/access.ts";
 import {
   MEMORY_ACCESS_LOG_MAX_ROWS_PER_OWNER,

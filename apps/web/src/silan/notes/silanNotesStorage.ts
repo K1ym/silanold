@@ -9,9 +9,11 @@ import { createReadingFolds } from "@t3tools/notes/editor/folds";
 import * as Schema from "effect/Schema";
 
 import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
-import type { SilanNotesSpaceFilter, SilanRestoredBlockAuthorEntry } from "./silanNotes.logic";
+import type { SilanNotesSpaceFilter } from "./silanNotes.logic";
+import type { SilanRestoredBlockAuthorEntry } from "./silanNotesEditing.logic";
+import { SILAN_NOTES_INDEX_VIEWS, type SilanNotesIndexView } from "./silanNotesIndex.logic";
 
-const StringArraySchema = Schema.Array(Schema.String);
+const SilanNotesIndexViewSchema = Schema.Literals(SILAN_NOTES_INDEX_VIEWS);
 const ReviewedMapSchema = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Number));
 const SilanActorSchema = Schema.Literals(["client", "silan"]);
 const StoredRestoredAuthorSchema = Schema.Struct({
@@ -199,22 +201,17 @@ function decodeSpaceFilter(raw: string): SilanNotesSpaceFilter {
   return { kind: "all" };
 }
 
-export function useSilanNotesSidebarPrefs(environmentId: EnvironmentId | null) {
+export function useSilanNotesIndexPrefs(environmentId: EnvironmentId | null) {
   const scope = environmentId ?? "none";
   const [rawSpaceFilter, setRawSpaceFilter] = useLocalStorage(
     `t3code:silan-note-space-filter:v1:${scope}`,
     "all",
     Schema.String,
   );
-  const [collapsedSections, setCollapsedSections] = useLocalStorage(
-    `t3code:silan-note-collapsed-sections:v1:${scope}`,
-    [],
-    StringArraySchema,
-  );
-  const [collapsedPages, setCollapsedPages] = useLocalStorage(
-    `t3code:silan-note-collapsed-pages:v1:${scope}`,
-    [],
-    StringArraySchema,
+  const [view, setView] = useLocalStorage<SilanNotesIndexView, SilanNotesIndexView>(
+    `t3code:silan-notes-index-view:v1:${scope}`,
+    "all",
+    SilanNotesIndexViewSchema,
   );
 
   const spaceFilter = decodeSpaceFilter(rawSpaceFilter);
@@ -222,32 +219,11 @@ export function useSilanNotesSidebarPrefs(environmentId: EnvironmentId | null) {
     setRawSpaceFilter(encodeSpaceFilter(next));
   };
 
-  const toggleSectionCollapsed = (sectionId: string) => {
-    setCollapsedSections((prev) =>
-      prev.includes(sectionId) ? prev.filter((id) => id !== sectionId) : [...prev, sectionId],
-    );
-  };
-
-  const togglePageCollapsed = (pageId: string) => {
-    setCollapsedPages((prev) =>
-      prev.includes(pageId) ? prev.filter((id) => id !== pageId) : [...prev, pageId],
-    );
-  };
-
-  const ensurePageExpanded = (pageId: string) => {
-    setCollapsedPages((prev) =>
-      prev.includes(pageId) ? prev.filter((id) => id !== pageId) : prev,
-    );
-  };
-
   return {
+    view,
+    setView,
     spaceFilter,
     setSpaceFilter,
-    collapsedSections,
-    collapsedPages,
-    toggleSectionCollapsed,
-    togglePageCollapsed,
-    ensurePageExpanded,
   };
 }
 

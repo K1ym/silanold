@@ -5,6 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
 import { assert, expect, it } from "@effect/vitest";
+import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -31,7 +32,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
 import { deriveServerPaths } from "../config.ts";
-import { resolveServerConfig } from "./config.ts";
+import { envBaseDirConfig, envFromNames, resolveServerConfig } from "./config.ts";
 
 const deriveExplicitServerPaths = (baseDir: string, devUrl: URL | undefined) =>
   deriveServerPaths(baseDir, devUrl, { baseDirIsExplicit: true });
@@ -1022,6 +1023,92 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         host: undefined,
         privateNetworkOnly: undefined,
       });
+    }),
+  );
+
+  it.effect("prefers SILAN_* names while T3CODE_* names stay working fallbacks", () =>
+    Effect.gen(function* () {
+      const provider = (env: Record<string, string>) => ConfigProvider.fromEnv({ env });
+      const port = (env: Record<string, string>) =>
+        envFromNames(Config.Port, ["SILAN_PORT", "T3CODE_PORT"]).parse(provider(env));
+
+      expect(yield* port({ SILAN_PORT: "4444", T3CODE_PORT: "5555" })).toEqual(Option.some(4444));
+      expect(yield* port({ T3CODE_PORT: "5555" })).toEqual(Option.some(5555));
+      expect(yield* port({})).toEqual(Option.none());
+      // A blank SILAN_* value counts as unset, so the T3CODE_* fallback still applies.
+      expect(yield* port({ SILAN_PORT: "  ", T3CODE_PORT: "5555" })).toEqual(Option.some(5555));
+
+      const authToken = (env: Record<string, string>) =>
+        envFromNames(Config.String, [
+          "SILAN_AUTH_TOKEN",
+          "SILAN_DEV_AUTH_TOKEN",
+          "T3CODE_DEV_AUTH_TOKEN",
+        ]).parse(provider(env));
+      expect(yield* authToken({ SILAN_AUTH_TOKEN: "a", SILAN_DEV_AUTH_TOKEN: "b" })).toEqual(
+        Option.some("a"),
+      );
+      expect(yield* authToken({ T3CODE_DEV_AUTH_TOKEN: "c" })).toEqual(Option.some("c"));
+
+      expect(
+        yield* envBaseDirConfig.parse(
+          provider({ SILAN_STATE_DIR: "/x", SILAN_HOME: "/y", T3CODE_HOME: "/z" }),
+        ),
+      ).toEqual(Option.some("/x"));
+      expect(yield* envBaseDirConfig.parse(provider({ SILAN_HOME: "/y" }))).toEqual(
+        Option.some("/y"),
+      );
+      expect(yield* envBaseDirConfig.parse(provider({ T3CODE_HOME: "/z" }))).toEqual(
+        Option.some("/z"),
+      );
+    }),
+  );
+
+  it.effect("resolves SILAN_* env for port, host, base dir, and reusable dev auth", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-silan-env-" });
+      const silanStateDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "t3-cli-silan-state-dir-",
+      });
+
+      const resolved = yield* resolveServerConfig(
+        {
+          ...minimalWebFlags(silanStateDir),
+          baseDir: Option.none(),
+          port: Option.none(),
+          devUrl: Option.some(new URL("http://127.0.0.1:5173")),
+        },
+        Option.none(),
+        { selectAutomaticPort: () => Effect.succeed(50_123) },
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NetService.layer,
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  SILAN_PORT: "4788",
+                  SILAN_HOST: "192.168.1.20",
+                  SILAN_STATE_DIR: silanStateDir,
+                  SILAN_DEV_AUTH_TOKEN: "  silan-dev-auth-token-that-is-long-enough  ",
+                  T3CODE_PORT: "5555",
+                  T3CODE_HOME: baseDir,
+                },
+              }),
+            ),
+          ),
+        ),
+      );
+
+      expect(resolved.port).toBe(4788);
+      expect(resolved.host).toBe("192.168.1.20");
+      expect(resolved.baseDir).toBe(silanStateDir);
+      expect(resolved.devAuthToken).toBeDefined();
+      if (resolved.devAuthToken !== undefined) {
+        expect(Redacted.value(resolved.devAuthToken)).toBe(
+          "silan-dev-auth-token-that-is-long-enough",
+        );
+      }
     }),
   );
 });

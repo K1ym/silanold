@@ -6,10 +6,11 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import * as ServerConfig from "../../config.ts";
+import { ServerConfig } from "../ports/HostPort.ts";
 import { importLegacyStateDetailed } from "./LegacyStateImporter.ts";
 import type { SilanDeskDriverConfig } from "./SilanDeskControls.ts";
 import {
@@ -119,23 +120,35 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const layerScope = yield* Scope.Scope;
 
   const mindDbPath = path.join(config.stateDir, "silan-desk-mind.sqlite");
   const runtimeDbPath = path.join(config.stateDir, "silan-desk-runtime.sqlite");
   const outletDbPath = path.join(config.stateDir, "silan-desk-outlet.sqlite");
   const deskFilesDir = path.join(config.stateDir, "silan-desk-files");
-  yield* fs.makeDirectory(deskFilesDir, { recursive: true }).pipe(Effect.orDie);
 
-  const mind = yield* makeSilanMind({
-    dbPath: mindDbPath,
-    roots: { [DESK_ROOT_ID]: deskFilesDir },
-  }).pipe(Effect.orDie);
-
-  const runtime = yield* makeDeskRuntimeBundle({
-    mind,
-    runtimeDbPath,
-    outletDbPath,
-  }).pipe(Effect.orDie);
+  // Opening the desk databases is deferred to the first desk call, so a cold
+  // server never writes silan-desk-* files. Finalizers still land in the
+  // layer's own scope and close the SQLite handles on shutdown.
+  const resources = yield* Effect.cached(
+    Effect.provideService(
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(deskFilesDir, { recursive: true });
+        const mind = yield* makeSilanMind({
+          dbPath: mindDbPath,
+          roots: { [DESK_ROOT_ID]: deskFilesDir },
+        });
+        const runtime = yield* makeDeskRuntimeBundle({
+          mind,
+          runtimeDbPath,
+          outletDbPath,
+        });
+        return { mind, runtime };
+      }).pipe(Effect.orDie),
+      Scope.Scope,
+      layerScope,
+    ),
+  );
 
   const lock = yield* Semaphore.make(1);
   const driverConfig = resolveDriverConfigFromEnv();
@@ -155,6 +168,7 @@ const make = Effect.gen(function* () {
   }): Effect.fn.Return<SilanDeskBootstrapPayload, SilanDeskError> {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
+        const { mind, runtime } = yield* resources;
         const nowMs = yield* Clock.currentTimeMillis;
         const seeded = yield* ensureSeededAndLoadProjection(mind, nowMs);
         let projection = yield* ensureProjectionSlipsHydrated(runtime, mind, seeded, nowMs);
@@ -203,6 +217,7 @@ const make = Effect.gen(function* () {
 
     const events = yield* lock.withPermits(1)(
       Effect.gen(function* () {
+        const { mind, runtime } = yield* resources;
         const nowMs = yield* Clock.currentTimeMillis;
         const seeded = yield* ensureSeededAndLoadProjection(mind, nowMs);
         const projection = yield* ensureProjectionSlipsHydrated(runtime, mind, seeded, nowMs);
@@ -395,9 +410,11 @@ const make = Effect.gen(function* () {
       return yield* new SilanDeskValidationError({ field: "revisionOrHalfStepNote" });
     }
     return yield* lock.withPermits(1)(
-      Clock.currentTimeMillis.pipe(
-        Effect.flatMap((nowMs) => applyDeskCanvasUpdate(mind, runtime, input, nowMs)),
-      ),
+      Effect.gen(function* () {
+        const { mind, runtime } = yield* resources;
+        const nowMs = yield* Clock.currentTimeMillis;
+        return yield* applyDeskCanvasUpdate(mind, runtime, input, nowMs);
+      }),
     );
   });
 
@@ -405,9 +422,11 @@ const make = Effect.gen(function* () {
     input: SilanDeskPulseRequest,
   ): Effect.fn.Return<SilanDeskPulseResult, SilanDeskError> {
     return yield* lock.withPermits(1)(
-      Clock.currentTimeMillis.pipe(
-        Effect.flatMap((nowMs) => applyDeskPulseAction(runtime, mind, input, nowMs)),
-      ),
+      Effect.gen(function* () {
+        const { mind, runtime } = yield* resources;
+        const nowMs = yield* Clock.currentTimeMillis;
+        return yield* applyDeskPulseAction(runtime, mind, input, nowMs);
+      }),
     );
   });
 
@@ -424,9 +443,11 @@ const make = Effect.gen(function* () {
       return yield* new SilanDeskValidationError({ field: "sentence" });
     }
     return yield* lock.withPermits(1)(
-      Clock.currentTimeMillis.pipe(
-        Effect.flatMap((nowMs) => applyDeskMemoryMutation(mind, runtime, input, nowMs)),
-      ),
+      Effect.gen(function* () {
+        const { mind, runtime } = yield* resources;
+        const nowMs = yield* Clock.currentTimeMillis;
+        return yield* applyDeskMemoryMutation(mind, runtime, input, nowMs);
+      }),
     );
   });
 
@@ -435,6 +456,7 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<SilanDeskLegacyImportResult, SilanDeskError> {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
+        const { mind } = yield* resources;
         const nowMs = yield* Clock.currentTimeMillis;
         const projection = yield* ensureSeededAndLoadProjection(mind, nowMs);
         const detailed = yield* importLegacyStateDetailed(mind, input.sqlitePath);
@@ -461,6 +483,7 @@ const make = Effect.gen(function* () {
   const getBelief = Effect.fn("SilanDeskService.getBelief")(function* (
     beliefId: string,
   ): Effect.fn.Return<BeliefRecord, SilanDeskError> {
+    const { mind } = yield* resources;
     return yield* mapMindErr("getBelief")(mind.getBelief(beliefId));
   });
 
@@ -479,9 +502,11 @@ const make = Effect.gen(function* () {
       SilanDeskError
     > {
       return yield* lock.withPermits(1)(
-        Clock.currentTimeMillis.pipe(
-          Effect.flatMap((nowMs) => applyTrackedSourceAndBelief(mind, input, nowMs)),
-        ),
+        Effect.gen(function* () {
+          const { mind } = yield* resources;
+          const nowMs = yield* Clock.currentTimeMillis;
+          return yield* applyTrackedSourceAndBelief(mind, input, nowMs);
+        }),
       );
     },
   );

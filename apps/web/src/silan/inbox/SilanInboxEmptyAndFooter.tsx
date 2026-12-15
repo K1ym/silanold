@@ -30,15 +30,10 @@ export function SilanInboxCalmEmptyState({
       <h1 className="text-lg leading-7 font-medium tracking-tight text-foreground sm:text-xl">
         {gt("Nothing pending")}
       </h1>
-      <p className="max-w-115 text-sm leading-6 text-muted-foreground">
+      <p className="max-w-115 text-sm leading-6 text-muted-foreground tabular-nums">
         {completedTodayCount > 0
-          ? gt(
-              "All {count} items from today are handled. New approvals, proposals, or reviews will appear here and in Now.",
-              { count: completedTodayCount },
-            )
-          : gt(
-              "Nothing awaits your decision. New approvals, proposals, or reviews will appear here and in Now.",
-            )}
+          ? gt("All {count} items handled today.", { count: completedTodayCount })
+          : gt("No pending approvals, proposals, or reviews.")}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-4">
         <button
@@ -100,7 +95,7 @@ function RemoteEnvironmentPendingNotice({
   if (count === 0) return null;
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
       <span
         aria-hidden="true"
         className="inline-block size-1.75 shrink-0 rounded-full bg-silan-ochre"
@@ -161,7 +156,7 @@ export function SilanInboxFooterStrip({
       </div>
 
       {candidateGuessCount > 0 ? (
-        <span className="inline-flex flex-wrap items-center gap-1">
+        <span className="inline-flex flex-wrap items-center gap-1 tabular-nums">
           <span>
             {gt(
               "{count, plural, one {Silan noted # item to review ·} other {Silan noted # items to review ·}}",

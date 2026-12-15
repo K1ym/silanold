@@ -1,6 +1,5 @@
 import avatarsManifestRaw from "../../../../../assets/silan/avatars/manifest.json?raw";
 import composerManifestRaw from "../../../../../assets/silan/avatar-composer/manifest.json?raw";
-import emptyManifestRaw from "../../../../../assets/silan/empty/manifest.json?raw";
 
 import {
   formatComposerSeed,
@@ -8,7 +7,6 @@ import {
   parseAvatarComposerManifest,
   parseAvatarsManifest,
   parseComposerSeed,
-  parseEmptyManifest,
   resolveComposerCropPosition,
   resolveComposerSpriteRelativePaths,
   resolvePresetAvatarRelativePath,
@@ -18,11 +16,9 @@ import {
 
 export const SILAN_AVATARS_MANIFEST = parseAvatarsManifest(avatarsManifestRaw);
 export const SILAN_COMPOSER_MANIFEST = parseAvatarComposerManifest(composerManifestRaw);
-const SILAN_EMPTY_MANIFEST = parseEmptyManifest(emptyManifestRaw);
 
 const AVATAR_WEBP_PREFIX = "../../../../../assets/silan/avatars/";
 const COMPOSER_WEBP_PREFIX = "../../../../../assets/silan/avatar-composer/";
-const EMPTY_SVG_PREFIX = "../../../../../assets/silan/empty/";
 
 const avatarUrlModules = import.meta.glob<string>("../../../../../assets/silan/avatars/**/*.webp", {
   eager: true,
@@ -39,12 +35,6 @@ const composerUrlModules = import.meta.glob<string>(
   },
 );
 
-const emptySvgRawModules = import.meta.glob<string>("../../../../../assets/silan/empty/*.svg", {
-  eager: true,
-  query: "?raw",
-  import: "default",
-});
-
 function indexGlobByRelativePath(
   modules: Readonly<Record<string, string>>,
   prefix: string,
@@ -59,7 +49,6 @@ function indexGlobByRelativePath(
 
 const avatarUrlByRelativePath = indexGlobByRelativePath(avatarUrlModules, AVATAR_WEBP_PREFIX);
 const composerUrlByRelativePath = indexGlobByRelativePath(composerUrlModules, COMPOSER_WEBP_PREFIX);
-const emptySvgByRelativePath = indexGlobByRelativePath(emptySvgRawModules, EMPTY_SVG_PREFIX);
 
 export type SilanBotAvatarRenderSpec =
   | {
@@ -130,11 +119,3 @@ export function normalizeBotAvatarSeed(seed: string): string {
 export const BUILTIN_BOT_AVATAR_PRESETS = SILAN_AVATARS_MANIFEST.avatars.filter(
   (entry) => entry.kind === "builtin",
 );
-
-export function getSilanEmptyPlateSvg(
-  id: "no-bots" | "corner-calm" | "offline" | "search-empty",
-): string {
-  const item = SILAN_EMPTY_MANIFEST.items.find((entry) => entry.id === id);
-  if (!item) return "";
-  return emptySvgByRelativePath.get(item.file) ?? "";
-}

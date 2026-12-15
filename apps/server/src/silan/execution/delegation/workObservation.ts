@@ -5,12 +5,12 @@ import type { SilanWorkId } from "@t3tools/contracts/silan/work";
 import type * as Path from "effect/Path";
 import type { SilanRunStore } from "../../foundation/SilanRunStore.ts";
 import type { SilanExperiences } from "../../memory/SilanExperiences.ts";
-import {
-  IsoDateTime,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2TurnItem,
-  type RunId,
-} from "@t3tools/contracts";
+import { IsoDateTime } from "@t3tools/contracts";
+import type {
+  SilanExecutionRunId,
+  SilanExecutionStoredEvent,
+  SilanExecutionTurnItem,
+} from "@t3tools/contracts/silan/execution";
 import {
   SilanCredentialRequestId,
   type SilanCredentialRequestStatus,
@@ -107,7 +107,7 @@ export function makeWorkObservation({
     owner: SilanOwner,
     work: SilanWork,
     attempt: NonNullable<Effect.Success<ReturnType<typeof latest>>>,
-    item: OrchestrationV2TurnItem,
+    item: SilanExecutionTurnItem,
     providerSequence: number,
     notify: Notify,
   ) {
@@ -182,7 +182,7 @@ export function makeWorkObservation({
       owner: SilanOwner,
       work: SilanWork,
       attempt: NonNullable<Effect.Success<ReturnType<typeof latest>>>,
-      runId: RunId,
+      runId: SilanExecutionRunId,
       at: string,
       providerSequence: number,
       notify: Notify,
@@ -344,8 +344,8 @@ export function makeWorkObservation({
     owner: SilanOwner,
     work: SilanWork,
     attempt: NonNullable<Effect.Success<ReturnType<typeof latest>>>,
-    runId: RunId,
-    stored: OrchestrationV2StoredEvent,
+    runId: SilanExecutionRunId,
+    stored: SilanExecutionStoredEvent,
     notify: Notify,
     notifyBot: PublishBotEvent = noopBotNotify,
   ) {
@@ -670,7 +670,7 @@ export function makeWorkObservation({
     function* (
       workId: SilanWorkId,
       row: NonNullable<Effect.Success<ReturnType<typeof latest>>>,
-      stored: OrchestrationV2StoredEvent,
+      stored: SilanExecutionStoredEvent,
     ) {
       const { event } = stored;
       const messages: ReadonlyArray<string> = decodeSteerMessages(row.steerMessagesJson);
@@ -729,7 +729,7 @@ export function makeWorkObservation({
     owner: SilanOwner,
     work: SilanWork,
     row: NonNullable<Effect.Success<ReturnType<typeof latest>>>,
-    runId: RunId,
+    runId: SilanExecutionRunId,
     notify: Notify,
     notifyBot: PublishBotEvent = noopBotNotify,
   ) {

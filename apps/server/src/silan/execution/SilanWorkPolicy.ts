@@ -8,8 +8,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ServerConfig } from "../../config.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
+import { ServerConfig, ServerSettings } from "../ports/HostPort.ts";
 import * as SilanExecutionPort from "./port/SilanExecutionPort.ts";
 import { SilanBotService } from "./SilanBotService.ts";
 import { SilanCredentials } from "../foundation/SilanCredentials.ts";
@@ -31,10 +30,12 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const hash = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
+  const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
   const fs = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
   const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
-  const settingsService = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettingsService));
+  const settingsService = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
   const execution = Option.getOrUndefined(
     yield* Effect.serviceOption(SilanExecutionPort.SilanExecutionPort),
   );

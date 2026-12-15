@@ -1,9 +1,5 @@
-import {
-  IsoDateTime,
-  type OrchestrationV2StoredEvent,
-  type ProviderRequestKind,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { IsoDateTime, type ProviderRequestKind, type ThreadId } from "@t3tools/contracts";
+import type { SilanExecutionStoredEvent } from "@t3tools/contracts/silan/execution";
 import {
   SilanCredentialRequestId,
   type SilanCredentialRequestStatus,
@@ -64,7 +60,7 @@ export function makeBotThreadSupervisor(
   const observePathBThreadEvent = Effect.fn("SilanBotService.observePathBThreadEvent")(function* (
     owner: SilanOwner,
     threadId: ThreadId,
-    stored: OrchestrationV2StoredEvent,
+    stored: SilanExecutionStoredEvent,
     notify: PublishBotEvent,
   ) {
     if (!execution?.available.orchestration) return true;

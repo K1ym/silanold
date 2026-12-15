@@ -36,6 +36,7 @@ export function resolveSilanRightPanelOpenAction(input: {
 
 const SILAN_TOPIC_DETAILS_ITEMS = [
   "workspace",
+  "deliverables",
   "understanding",
   "memoriesAndNotes",
   "bots",
@@ -48,6 +49,7 @@ export type SilanTopicDetailsVisibility = Readonly<Record<SilanTopicDetailsItem,
 
 export const DEFAULT_SILAN_TOPIC_DETAILS_VISIBILITY: SilanTopicDetailsVisibility = {
   workspace: true,
+  deliverables: true,
   understanding: true,
   memoriesAndNotes: true,
   bots: true,

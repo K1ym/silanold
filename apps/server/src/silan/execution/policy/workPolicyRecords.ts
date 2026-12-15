@@ -15,8 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { isAllowedRuntimeCredentialEnvVar } from "../../../secrets/RuntimeCredentialLease.ts";
-import { ServerSettingsService } from "../../../serverSettings.ts";
+import { RuntimeCredentialLease, ServerSettings } from "../../ports/HostPort.ts";
 import * as SilanExecutionPort from "../port/SilanExecutionPort.ts";
 import { listAvailableWorkExecutors } from "../workModelOptions.ts";
 import { SilanCredentials } from "../../foundation/SilanCredentials.ts";
@@ -49,7 +48,7 @@ export function makeWorkPolicyRecords({
   credentials: SilanCredentials["Service"] | undefined;
   notes: SilanNotes["Service"];
   hash: Digest.Digest["Service"];
-  settingsService: ServerSettingsService["Service"] | undefined;
+  settingsService: ServerSettings.ServerSettingsService["Service"] | undefined;
   execution: SilanExecutionPort.SilanExecutionPort["Service"] | undefined;
 }) {
   const validateWorkCredentialBindings = Effect.fn("SilanWorkPolicy.validateCredentialBindings")(
@@ -87,7 +86,7 @@ export function makeWorkPolicyRecords({
           : input.workTitle.slice(0, 256);
       const disclosures: Array<SilanCredentialApprovalDisclosure> = [];
       for (const binding of input.bindings) {
-        if (!isAllowedRuntimeCredentialEnvVar(binding.envVar)) {
+        if (!RuntimeCredentialLease.isAllowedRuntimeCredentialEnvVar(binding.envVar)) {
           return yield* fail("invalidScope");
         }
         const summary = yield* credentials

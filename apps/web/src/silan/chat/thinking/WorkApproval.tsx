@@ -16,7 +16,6 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { InlineButton } from "../../../components/ui/button";
 import { useDeadlinePassed } from "../../../hooks/useDeadline";
-import { useNowSecond } from "../../../hooks/useNowSecond";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { cn, randomUUID } from "../../../lib/utils";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -30,10 +29,6 @@ import {
   WorkBlockedStartCard,
   WorkFailureCard,
 } from "../inlineBlocks/SilanRecoveryCard";
-import { SilanWorkBatchApprovalWave } from "../inlineBlocks/SilanWorkBatchApprovalWave";
-import { SilanWorkMergeProposalList } from "../inlineBlocks/SilanWorkMergeProposalBlock";
-import { SilanWorkWaveMatrix } from "../inlineBlocks/SilanWorkWaveMatrix";
-import { SilanWorkWaveTopology } from "../inlineBlocks/SilanWorkWaveTopology";
 import {
   buildApproveWorkDecisionInput,
   listWorkModels,
@@ -44,6 +39,7 @@ import {
   type WorkDraftModelSelection,
   type WorkExecutorCatalogEntry,
 } from "../inlineBlocks/workWaveModelOptions.logic";
+import { SilanArtifactCards } from "../stream/SilanArtifactCard";
 import {
   classifySilanWork,
   selectDefaultExpandedWorkId,
@@ -153,17 +149,64 @@ export function WorkEntries({
     | undefined;
   readonly suppressVerificationBlocks?: boolean | undefined;
 }) {
-  const now = useNowSecond();
+  const { bots, executors, updateDraftSelection, resolveSelectionForWork } = useWorkModelSelections(
+    environmentId,
+    executorOptions,
+  );
+
+  if (works.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      <div
+        className={cn(
+          "flex flex-col gap-2.5",
+          works.length >= 2 &&
+            "relative ps-4 before:absolute before:inset-y-2.5 before:start-1 before:w-px before:bg-border/80",
+        )}
+      >
+        {works.map((work) => (
+          <WorkEntry
+            key={work.id}
+            environmentId={environmentId}
+            explicitEnvironmentId={explicitEnvironmentId}
+            work={work}
+            bots={bots}
+            executors={executors}
+            modelSelection={resolveSelectionForWork(work)}
+            onModelSelectionChange={(patch) => updateDraftSelection(work.id, patch)}
+            refresh={refresh}
+            expanded={isExpanded(work.id)}
+            onToggleExpanded={() => onToggleExpanded(work.id)}
+            onRetryFailedWork={onRetryFailedWork}
+            onOpenWorkInPanel={onOpenWorkInPanel}
+          />
+        ))}
+      </div>
+
+      {!suppressVerificationBlocks ? (
+        <SilanArtifactCards
+          works={works}
+          onOpenWorkInPanel={(work, subtab) =>
+            openWorkInWorkbenchFallback(environmentId, work, subtab ?? "diff", onOpenWorkInPanel)
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Per-Work runner/model drafts shared by the stream and the workbench wave overview. */
+export function useWorkModelSelections(
+  environmentId: EnvironmentId,
+  executorOptions?: ReadonlyArray<SilanWorkExecutorOption | WorkExecutorCatalogEntry> | undefined,
+) {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const botRosterResult = useAtomValue(silan.botRosterAtom(environmentId));
   const bots = AsyncResult.isSuccess(botRosterResult) ? botRosterResult.value.bots : emptyBots;
-
   const [draftSelections, setDraftSelections] = useState<
     ReadonlyMap<SilanWorkId, WorkDraftModelSelection>
   >(() => new Map());
-  const [selectedWorkId, setSelectedWorkId] = useState<SilanWorkId | null>(null);
-
-  if (works.length === 0) return null;
 
   const executors =
     executorOptions ??
@@ -189,96 +232,7 @@ export function WorkEntries({
     });
   };
 
-  const proposedWorks = works.filter(
-    (work) => work.status === "proposed" && Date.parse(work.expiresAt) > now,
-  );
-  const hasBatchProposals = proposedWorks.length >= 2;
-  const proposedIds = hasBatchProposals ? new Set(proposedWorks.map((work) => work.id)) : null;
-  const remainingWorks = proposedIds ? works.filter((work) => !proposedIds.has(work.id)) : works;
-
-  const handleSelectWorkFromViz = (work: SilanWork) => {
-    setSelectedWorkId((prev) => (prev === work.id ? null : work.id));
-    openWorkInWorkbenchFallback(
-      environmentId,
-      work,
-      work.delegation?.result?.gitHandoff || (work.delegation?.result?.files.length ?? 0) > 0
-        ? "diff"
-        : "steps",
-      onOpenWorkInPanel,
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-3.5">
-      <SilanWorkWaveTopology
-        works={works}
-        selectedWorkId={selectedWorkId}
-        onSelectWork={handleSelectWorkFromViz}
-      />
-
-      {hasBatchProposals ? (
-        <SilanWorkBatchApprovalWave
-          environmentId={environmentId}
-          works={proposedWorks}
-          executors={executors}
-          selectedWorkId={selectedWorkId}
-          resolveSelection={resolveSelectionForWork}
-          onChangeSelection={updateDraftSelection}
-          onSelectWork={handleSelectWorkFromViz}
-          refresh={refresh}
-        />
-      ) : null}
-
-      {remainingWorks.length > 0 ? (
-        <div
-          className={cn(
-            "flex flex-col gap-2.5",
-            remainingWorks.length >= 2 &&
-              "relative ps-4 before:absolute before:inset-y-2.5 before:start-1 before:w-px before:bg-border/80",
-          )}
-        >
-          {remainingWorks.map((work) => (
-            <WorkEntry
-              key={work.id}
-              environmentId={environmentId}
-              explicitEnvironmentId={explicitEnvironmentId}
-              work={work}
-              bots={bots}
-              executors={executors}
-              modelSelection={resolveSelectionForWork(work)}
-              onModelSelectionChange={(patch) => updateDraftSelection(work.id, patch)}
-              highlighted={selectedWorkId === work.id}
-              refresh={refresh}
-              expanded={isExpanded(work.id)}
-              onToggleExpanded={() => onToggleExpanded(work.id)}
-              onRetryFailedWork={onRetryFailedWork}
-              onOpenWorkInPanel={onOpenWorkInPanel}
-            />
-          ))}
-        </div>
-      ) : null}
-
-      {!suppressVerificationBlocks ? (
-        <>
-          <SilanWorkWaveMatrix
-            environmentId={environmentId}
-            works={works}
-            selectedWorkId={selectedWorkId}
-            onSelectWork={handleSelectWorkFromViz}
-            onRefresh={refresh}
-          />
-          <SilanWorkMergeProposalList
-            environmentId={environmentId}
-            works={works}
-            onOpenWorkInPanel={(work) =>
-              openWorkInWorkbenchFallback(environmentId, work, "diff", onOpenWorkInPanel)
-            }
-            onRefresh={refresh}
-          />
-        </>
-      ) : null}
-    </div>
-  );
+  return { bots, executors, updateDraftSelection, resolveSelectionForWork };
 }
 
 type WorkAction = "approve" | "revoke" | "cancel" | "accept" | "reject";
@@ -291,7 +245,6 @@ function WorkEntry({
   executors,
   modelSelection,
   onModelSelectionChange,
-  highlighted,
   refresh,
   expanded,
   onToggleExpanded,
@@ -305,7 +258,6 @@ function WorkEntry({
   readonly executors: ReadonlyArray<SilanWorkExecutorOption | WorkExecutorCatalogEntry>;
   readonly modelSelection: ResolvedWorkModelSelection;
   readonly onModelSelectionChange: (patch: WorkDraftModelSelection) => void;
-  readonly highlighted: boolean;
   readonly refresh: () => void;
   readonly expanded: boolean;
   readonly onToggleExpanded: () => void;
@@ -484,7 +436,6 @@ function WorkEntry({
           stateLabel={state.label}
           running={false}
           expanded={false}
-          highlighted={highlighted}
           queuedToStart
           onToggleExpanded={onToggleExpanded}
           onOpenWorkInPanel={onOpenWorkInPanel}
@@ -592,7 +543,6 @@ function WorkEntry({
           stateLabel={state.label}
           running={state.running}
           expanded={expanded}
-          highlighted={highlighted}
           onToggleExpanded={onToggleExpanded}
           onRememberSelection={rememberTopicSelection}
           onOpenWorkInPanel={onOpenWorkInPanel}

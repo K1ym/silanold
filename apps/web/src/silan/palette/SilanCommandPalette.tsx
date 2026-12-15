@@ -238,6 +238,7 @@ export function SilanCommandPaletteDialog(props: {
       hasEnvironment: environmentId !== null,
       canViewInbox,
       canViewMemory,
+      canViewNotes: notesSupported,
       spaces,
       conversations,
       notes,
@@ -592,6 +593,15 @@ export function SilanCommandPaletteDialog(props: {
         props.setOpen(false);
         await navigate({
           to: "/her",
+          search: silanEnvironmentSearch(explicitEnvParam),
+        });
+        return;
+      }
+      case "open-notes": {
+        setSilanActivePanel(null);
+        props.setOpen(false);
+        await navigate({
+          to: "/notes",
           search: silanEnvironmentSearch(explicitEnvParam),
         });
         return;

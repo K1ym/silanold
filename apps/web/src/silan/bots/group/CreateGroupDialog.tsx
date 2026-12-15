@@ -564,9 +564,7 @@ export function CreateGroupDialog({
             <span data-silan-display="">{gt("New group")}</span>
           </DialogTitle>
           <DialogDescription>
-            {gt(
-              "Bring companions together for one concrete goal: one lead makes the call, while others help in isolated copies or review read-only.",
-            )}
+            {gt("Group multiple bots in one conversation with a designated lead.")}
           </DialogDescription>
         </DialogHeader>
 

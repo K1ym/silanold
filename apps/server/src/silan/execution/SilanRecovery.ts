@@ -1,4 +1,4 @@
-import type { OrchestrationV2Run } from "@t3tools/contracts";
+import type { SilanExecutionRun } from "@t3tools/contracts/silan/execution";
 import * as Effect from "effect/Effect";
 
 import type { SilanOutbox } from "../foundation/SilanOutbox.ts";
@@ -18,7 +18,7 @@ export const recoverRuns = Effect.fn("SilanRecovery.recoverRuns")(function* (
   );
 });
 
-export function isLiveWorkRun(status: OrchestrationV2Run["status"]) {
+export function isLiveWorkRun(status: SilanExecutionRun["status"]) {
   return (
     status === "preparing" ||
     status === "queued" ||

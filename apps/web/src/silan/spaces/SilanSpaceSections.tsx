@@ -343,7 +343,7 @@ export function SpaceTopicsSection({
           className="space-y-2 py-2.5 text-xs text-muted-foreground"
         >
           <p>
-            <T>No topics in this space yet. Start a new one below or pull in an existing topic.</T>
+            <T>No topics yet.</T>
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="xs" variant="secondary" onClick={onFocusComposer}>
@@ -469,7 +469,7 @@ export function SpaceNotesSection({
           className="space-y-2 py-2.5 text-xs text-muted-foreground"
         >
           <p>
-            <T>No notes in this space yet. Create a new note or link an existing one.</T>
+            <T>No notes yet.</T>
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="xs" variant="secondary" onClick={onCreateNote}>
@@ -568,7 +568,7 @@ export function SpaceCompanionsAndMountsSection({
       <section className="space-y-1">
         <div className="flex items-baseline justify-between gap-2 border-b border-border/75 pb-1.5">
           <h2 className="text-xs font-medium text-foreground">
-            <T>Companions</T>
+            <T>Bots</T>
           </h2>
           <Menu>
             <MenuTrigger render={<Button size="xs" variant="ghost" />}>
@@ -595,7 +595,7 @@ export function SpaceCompanionsAndMountsSection({
         {spaceBots.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-muted-foreground">
             <span>
-              <T>Only Silan is in this space right now. Add a Bot when work splits cleanly.</T>
+              <T>No bots in this space.</T>
             </span>
             <InlineButton onClick={() => onOpenBotHub("create")}>
               <T context="silan space companions menu">Create a Bot…</T>
@@ -673,10 +673,7 @@ export function SpaceCompanionsAndMountsSection({
             className="py-2.5 text-xs leading-5 text-muted-foreground"
           >
             <span>
-              <T>
-                No code repository mounted. Topics and notes work normally, and you can mount one
-                whenever a companion needs to inspect or edit files.
-              </T>
+              <T>No folders mounted.</T>
             </span>
           </div>
         ) : (
@@ -759,7 +756,7 @@ export function SpaceCredentialsSummaryRow({
         ) : null}
         <span>{sentence}</span>
         {pendingRequestCount > 0 ? (
-          <span className="text-silan-ochre-foreground">
+          <span className="text-silan-ochre-foreground tabular-nums">
             ·{" "}
             {gt(
               "{count, plural, one {# request awaiting confirmation} other {# requests awaiting confirmation}}",
@@ -767,7 +764,7 @@ export function SpaceCredentialsSummaryRow({
             )}
           </span>
         ) : expiringSoonCount > 0 ? (
-          <span className="text-silan-ochre-foreground">
+          <span className="text-silan-ochre-foreground tabular-nums">
             · {gt("{count} expiring soon", { count: expiringSoonCount })}
           </span>
         ) : null}
@@ -800,7 +797,7 @@ export function SpaceWorkflowsSection({
       </div>
       {workflows.length === 0 ? (
         <div className="py-2.5 text-xs text-muted-foreground">
-          <T>No workflows configured in this space yet.</T>
+          <T>No workflows.</T>
         </div>
       ) : (
         <div className="divide-y divide-border/60">

@@ -97,12 +97,44 @@ export const traceFileConfig = Config.String("T3CODE_TRACE_FILE").pipe(
   Config.option,
   Config.map(Option.getOrUndefined),
 );
+
+/**
+ * Reads the first listed environment variable that is set to a non-blank
+ * value; a set-but-malformed value falls through to `Config.option` semantics,
+ * matching plain reads. `SILAN_*` names always precede their `T3CODE_*`
+ * counterparts.
+ */
+export const envFromNames = <A>(
+  make: (envName: string) => Config.Config<A>,
+  names: ReadonlyArray<string>,
+): Config.Config<Option.Option<A>> => {
+  const [first, ...rest] = names;
+  if (first === undefined) {
+    return Config.succeed(Option.none<A>());
+  }
+  return Config.option(Config.String(first)).pipe(
+    Config.flatMap((present) =>
+      Option.isSome(present) && present.value.trim().length > 0
+        ? Config.option(make(first))
+        : envFromNames(make, rest),
+    ),
+  );
+};
+
+/** The server data directory: `SILAN_STATE_DIR` > `SILAN_HOME` > `T3CODE_HOME`. */
+export const envBaseDirConfig = envFromNames(Config.String, [
+  "SILAN_STATE_DIR",
+  "SILAN_HOME",
+  "T3CODE_HOME",
+]);
 export const traceMaxFilesConfig = Config.Int("T3CODE_TRACE_MAX_FILES").pipe(
   Config.withDefault(10),
 );
 
 const EnvServerConfig = Config.all({
-  logLevel: Config.LogLevel("T3CODE_LOG_LEVEL").pipe(Config.withDefault("Info")),
+  logLevel: envFromNames(Config.LogLevel, ["SILAN_LOG_LEVEL", "T3CODE_LOG_LEVEL"]).pipe(
+    Config.map(Option.getOrElse(() => "Info" as const)),
+  ),
   traceMinLevel: Config.LogLevel("T3CODE_TRACE_MIN_LEVEL").pipe(Config.withDefault("Info")),
   traceTimingEnabled: Config.Boolean("T3CODE_TRACE_TIMING_ENABLED").pipe(Config.withDefault(true)),
   traceFile: traceFileConfig,
@@ -131,14 +163,17 @@ const EnvServerConfig = Config.all({
   otlpProtocol: Config.schema(OtlpProtocol, "T3CODE_OTLP_PROTOCOL").pipe(
     Config.withDefault("http/json"),
   ),
-  mode: Config.schema(ServerConfig.RuntimeMode, "T3CODE_MODE").pipe(
-    Config.option,
+  mode: envFromNames(
+    (envName) => Config.schema(ServerConfig.RuntimeMode, envName),
+    ["SILAN_MODE", "T3CODE_MODE"],
+  ).pipe(Config.map(Option.getOrUndefined)),
+  port: envFromNames(Config.Port, ["SILAN_PORT", "T3CODE_PORT"]).pipe(
     Config.map(Option.getOrUndefined),
   ),
-  port: Config.Port("T3CODE_PORT").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  host: Config.String("T3CODE_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  silanHome: Config.String("SILAN_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  t3Home: Config.String("T3CODE_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  host: envFromNames(Config.String, ["SILAN_HOST", "T3CODE_HOST"]).pipe(
+    Config.map(Option.getOrUndefined),
+  ),
+  envBaseDir: envBaseDirConfig,
   devUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
   devAllowedOrigins: Config.String("T3CODE_DEV_ALLOWED_ORIGINS").pipe(
     Config.withDefault(""),
@@ -149,8 +184,7 @@ const EnvServerConfig = Config.all({
         .filter((entry) => entry.length > 0),
     ),
   ),
-  noBrowser: Config.Boolean("T3CODE_NO_BROWSER").pipe(
-    Config.option,
+  noBrowser: envFromNames(Config.Boolean, ["SILAN_NO_BROWSER", "T3CODE_NO_BROWSER"]).pipe(
     Config.map(Option.getOrUndefined),
   ),
   bootstrapFd: Config.Int("T3CODE_BOOTSTRAP_FD").pipe(
@@ -161,10 +195,10 @@ const EnvServerConfig = Config.all({
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
-  logWebSocketEvents: Config.Boolean("T3CODE_LOG_WS_EVENTS").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
+  logWebSocketEvents: envFromNames(Config.Boolean, [
+    "SILAN_LOG_WS_EVENTS",
+    "T3CODE_LOG_WS_EVENTS",
+  ]).pipe(Config.map(Option.getOrUndefined)),
   tailscaleServeEnabled: Config.Boolean("T3CODE_TAILSCALE_SERVE").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
@@ -173,25 +207,34 @@ const EnvServerConfig = Config.all({
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
-  lan: Config.Boolean("T3CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  lan: envFromNames(Config.Boolean, ["SILAN_LAN", "T3CODE_LAN"]).pipe(
+    Config.map(Option.getOrUndefined),
+  ),
 });
 
-const DevAuthTokenConfig = Config.Redacted("T3CODE_DEV_AUTH_TOKEN").pipe(
-  Config.map((token) => Redacted.make(Redacted.value(token).trim())),
-  Config.mapEffect((token) =>
-    Redacted.value(token).length === 0 || Redacted.value(token).length >= 32
-      ? Effect.succeed(token)
+const DevAuthTokenConfig = envFromNames(Config.Redacted, [
+  "SILAN_AUTH_TOKEN",
+  "SILAN_DEV_AUTH_TOKEN",
+  "T3CODE_DEV_AUTH_TOKEN",
+]).pipe(
+  Config.map(Option.map((token) => Redacted.make(Redacted.value(token).trim()))),
+  Config.mapEffect((tokenOption) => {
+    const token = Option.getOrUndefined(tokenOption);
+    return token === undefined ||
+      Redacted.value(token).length === 0 ||
+      Redacted.value(token).length >= 32
+      ? Effect.succeed(tokenOption)
       : Effect.fail(
           new Config.ConfigError(
             new Schema.SchemaError(
               new SchemaIssue.InvalidValue({
-                message: "T3CODE_DEV_AUTH_TOKEN must contain at least 32 characters.",
+                message:
+                  "SILAN_AUTH_TOKEN / SILAN_DEV_AUTH_TOKEN / T3CODE_DEV_AUTH_TOKEN must contain at least 32 characters.",
               }),
             ),
           ),
-        ),
-  ),
-  Config.option,
+        );
+  }),
   Config.map(Option.filter((token) => Redacted.value(token).length > 0)),
   Config.map(Option.getOrUndefined),
 );
@@ -334,8 +377,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     mode === "web" && devUrl !== undefined ? yield* DevAuthTokenConfig : undefined;
   const explicitBaseDir = resolveOptionPrecedence(
     normalizedFlags.baseDir.pipe(Option.filter((value) => value.trim().length > 0)),
-    Option.fromUndefinedOr(env.silanHome).pipe(Option.filter((value) => value.trim().length > 0)),
-    Option.fromUndefinedOr(env.t3Home).pipe(Option.filter((value) => value.trim().length > 0)),
+    env.envBaseDir,
   );
   const baseDir = yield* resolveBaseDir(
     Option.getOrUndefined(

@@ -15,7 +15,7 @@ import { T, useGT } from "gt-react";
 import { PanelRightIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { SilanPaper, SilanPaperCallout } from "../../components/silan/SilanPaper";
+import { SilanPaper } from "../../components/silan/SilanPaper";
 import { SilanRightPanelHost } from "../../components/silan/SilanRightPanelHost";
 import { ScrollArea } from "../../components/ui/scroll-area";
 import { SidebarInset } from "../../components/ui/sidebar";
@@ -40,7 +40,6 @@ import {
   silanEnvironmentSelectionAtom,
   useMinuteNow,
 } from "../shell/silanShellState";
-import { SilanEmptyIllustration } from "../silanEmptyIllustration";
 import { useSilanSpaces } from "../spaces/silanSpacesQuery";
 import { SilanInboxCardItem } from "./SilanInboxCardItem";
 import { SilanInboxCalmEmptyState, SilanInboxFooterStrip } from "./SilanInboxEmptyAndFooter";
@@ -97,15 +96,9 @@ export function SilanInboxPage({ search }: { readonly search: SilanInboxSearch }
         <div className="flex flex-1 items-center justify-center overflow-auto scrollbar-gutter-both">
           <SilanPaper
             width="note"
-            className="mx-auto flex w-full max-w-165 flex-col items-center gap-4 px-6 text-center sm:px-12 lg:px-16"
+            className="mx-auto flex w-full max-w-165 flex-col items-center gap-3 px-6 text-center sm:px-12 lg:px-16"
           >
-            <SilanEmptyIllustration
-              id={selection.status === "offline" ? "offline" : "inbox-clear"}
-              maxWidthPx={180}
-            />
-            <SilanPaperCallout className="justify-center text-center text-muted-foreground">
-              {unavailableMessage}
-            </SilanPaperCallout>
+            <p className="text-sm text-muted-foreground">{unavailableMessage}</p>
           </SilanPaper>
         </div>
       </SidebarInset>

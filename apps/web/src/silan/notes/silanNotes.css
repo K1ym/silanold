@@ -42,3 +42,11 @@
   width: 1px;
   background: var(--border);
 }
+
+[data-silan-notes-filter-tabs] {
+  scrollbar-width: none;
+}
+
+[data-silan-notes-filter-tabs]::-webkit-scrollbar {
+  display: none;
+}

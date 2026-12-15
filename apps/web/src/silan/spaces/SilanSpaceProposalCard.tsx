@@ -173,7 +173,7 @@ function SilanSpaceProposalCard({
         className="my-2 flex max-w-123 flex-wrap items-center gap-2 px-1 py-1 text-xs text-muted-foreground"
       >
         <span>
-          <T>Kept in Other topics. You can move it into a space anytime from the topic menu.</T>
+          <T>Kept outside spaces.</T>
         </span>
         <InlineButton tone="muted" onClick={() => onUndoDismiss(proposal.proposalKey)}>
           {gt("Undo")}
@@ -250,7 +250,7 @@ function SilanSpaceProposalCard({
           </span>
           <span className="text-muted-foreground">·</span>
           <span className="truncate text-muted-foreground">
-            <T>Gather related topics, notes, and companions in one place as this grows.</T>
+            <T>Group this topic and related notes.</T>
           </span>
         </div>
 
@@ -273,7 +273,7 @@ function SilanSpaceProposalCard({
                   value={title}
                   maxLength={120}
                   onChange={(event) => setTitle(event.target.value)}
-                  placeholder={gt("Give this space a clear name…")}
+                  placeholder={gt("Space name")}
                 />
               </div>
             </div>
@@ -286,7 +286,7 @@ function SilanSpaceProposalCard({
                 value={goal}
                 maxLength={240}
                 onChange={(event) => setGoal(event.target.value)}
-                placeholder={gt("What are you and Silan working toward here?")}
+                placeholder={gt("Optional goal")}
               />
             </div>
           </div>
@@ -349,7 +349,7 @@ function SilanSpaceProposalCard({
               </span>
               {candidateMounts.length === 0 ? (
                 <span className="text-muted-foreground">
-                  <T>None needed yet. Non-code spaces work without mounts</T>
+                  <T>None</T>
                 </span>
               ) : (
                 candidateMounts.map((mount) => {

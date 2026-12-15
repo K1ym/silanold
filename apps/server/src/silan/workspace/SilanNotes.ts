@@ -71,7 +71,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-import * as ServerConfig from "../../config.ts";
+import { ServerConfig } from "../ports/HostPort.ts";
 import * as SilanStore from "../foundation/SilanStore.ts";
 import { makeNoteBlockEdits } from "./notes/noteBlockEdits.ts";
 import { makeNoteDatabaseOps } from "./notes/noteDatabaseOps.ts";

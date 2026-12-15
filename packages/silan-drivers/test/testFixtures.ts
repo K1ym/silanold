@@ -191,7 +191,7 @@ export const STREAM_JSON_MOCK_SCRIPT = [
   "});",
 ].join(" ");
 
-export const SAMPLE_OPENAI_SSE = [
+const SAMPLE_OPENAI_SSE = [
   `data: ${JSON.stringify({
     id: "chatcmpl-local-1",
     model: "qwen3-4b-local",

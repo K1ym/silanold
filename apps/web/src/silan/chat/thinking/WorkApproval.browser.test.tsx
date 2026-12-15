@@ -27,6 +27,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { render } from "../../../../test/render";
+import { WorkWaveOverviewSection } from "../../../components/silan/workbench/WorkWaveOverviewSection";
 import { SilanEntityChip } from "../stream/SilanEntityChip";
 import { SilanRecoveryCard, WorkAskBlock, WorkEntries } from "./WorkApproval";
 
@@ -227,7 +228,7 @@ it("approves on Enter, does not deny on Escape, and ignores Cmd+Enter or focused
   });
 });
 
-it("submits selected model and thinking level with startImmediately when approving a single task or a parallel wave batch", async () => {
+it("submits selected model and thinking level with startImmediately when approving a single task or a workbench wave batch", async () => {
   setup({ _tag: "Success", value: {} });
   const refresh = vi.fn();
 
@@ -275,13 +276,11 @@ it("submits selected model and thinking level with startImmediately when approvi
   };
 
   await using waveScreen = await render(
-    <WorkEntries
+    <WorkWaveOverviewSection
       environmentId={EnvironmentId.make("env-1")}
       works={[sampleProposal, secondProposal]}
       executorOptions={sampleExecutors}
       refresh={refresh}
-      isExpanded={() => false}
-      onToggleExpanded={() => {}}
     />,
   );
 
@@ -405,7 +404,7 @@ it("renders queued_to_start and blocked startup states honestly and routes detai
   });
 });
 
-it("renders the 4D health matrix, dispatches blind-review route choice, and gates linear fast-forward merge on high-risk path review", async () => {
+it("shows a stream ArtifactCard that opens the inspector, and keeps the workbench matrix, blind-review choice, and gated fast-forward merge", async () => {
   setup({ _tag: "Success", value: {} });
   const reviewableId = SilanWorkId.make("f".repeat(32));
   const highRiskFile = "apps/server/src/persistence/Migrations/141_Token.ts";
@@ -537,7 +536,8 @@ it("renders the 4D health matrix, dispatches blind-review route choice, and gate
     },
   };
 
-  await using screen = await render(
+  const onOpenWorkInPanel = vi.fn();
+  await using streamScreen = await render(
     <WorkEntries
       environmentId={EnvironmentId.make("env-1")}
       works={[reviewableWork]}
@@ -545,6 +545,21 @@ it("renders the 4D health matrix, dispatches blind-review route choice, and gate
       refresh={() => {}}
       isExpanded={() => false}
       onToggleExpanded={() => {}}
+      onOpenWorkInPanel={onOpenWorkInPanel}
+    />,
+  );
+
+  expect(streamScreen.container.querySelector("[data-silan-artifact-card]")).not.toBeNull();
+  expect(streamScreen.container.querySelector("[data-silan-wave-matrix]")).toBeNull();
+  await userEvent.click(streamScreen.getByRole("button", { name: "Merge", exact: true }));
+  expect(onOpenWorkInPanel).toHaveBeenLastCalledWith(reviewableWork, "diff");
+
+  await using screen = await render(
+    <WorkWaveOverviewSection
+      environmentId={EnvironmentId.make("env-1")}
+      works={[reviewableWork]}
+      executorOptions={sampleExecutors}
+      refresh={() => {}}
     />,
   );
 
@@ -588,7 +603,7 @@ it("renders the 4D health matrix, dispatches blind-review route choice, and gate
   });
 });
 
-it("renders the 492px 3-part recovery card and opens the 2-layer citation source hover card", async () => {
+it("renders the single-layer recovery PromptCard and opens the 2-layer citation source hover card", async () => {
   setup();
   const onOpenEntity = vi.fn();
   const onPauseEntity = vi.fn();

@@ -213,6 +213,7 @@ describe("SilanRightPanel.logic", () => {
   it("prevents hiding every section in the topic details card", () => {
     let current = DEFAULT_SILAN_TOPIC_DETAILS_VISIBILITY;
     current = toggleSilanTopicDetailsItem(current, "workspace");
+    current = toggleSilanTopicDetailsItem(current, "deliverables");
     current = toggleSilanTopicDetailsItem(current, "understanding");
     current = toggleSilanTopicDetailsItem(current, "memoriesAndNotes");
     current = toggleSilanTopicDetailsItem(current, "bots");

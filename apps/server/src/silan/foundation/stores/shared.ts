@@ -45,12 +45,8 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
-import {
-  MCP_APPROVAL_SUBJECT_PREFIX,
-  PEER_LINK_PAIRING_SUBJECT_PREFIX,
-} from "../../../persistence/AuthPairingLinks.ts";
-import type * as AuthSessions from "../../../persistence/AuthSessions.ts";
+import { AuthPairingLinks } from "../../ports/HostPort.ts";
+import type { AuthSessions, EnvironmentAuth } from "../../ports/HostPort.ts";
 import type { SilanAttachmentServices } from "../SilanAttachments.ts";
 import { SilanJournalCommand, type SilanOutbox } from "../SilanOutbox.ts";
 import type { SilanMaterial, SilanRunStore } from "../SilanRunStore.ts";
@@ -60,7 +56,7 @@ const ownerScope = SilanScopeId.make("personal:local-owner");
 const DEFAULT_PAGE_LIMIT = 30;
 export const CURSOR_ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
-export type SilanCaller = AuthenticatedSession | undefined;
+export type SilanCaller = EnvironmentAuth.AuthenticatedSession | undefined;
 
 export type SilanOwner = {
   readonly environmentId: EnvironmentId;
@@ -343,8 +339,8 @@ export function messageFingerprint(message: UserMessage) {
 function isRestrictedSubject(subject: string) {
   return (
     subject === "mcp-client" ||
-    subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX) ||
-    subject.startsWith(PEER_LINK_PAIRING_SUBJECT_PREFIX)
+    subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX) ||
+    subject.startsWith(AuthPairingLinks.PEER_LINK_PAIRING_SUBJECT_PREFIX)
   );
 }
 

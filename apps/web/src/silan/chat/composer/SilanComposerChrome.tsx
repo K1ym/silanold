@@ -308,8 +308,9 @@ export function SilanComposerToolbar({
             <PlusIcon aria-hidden="true" className="size-4" strokeWidth={1.75} />
           </button>
         ) : null}
+        {modelEffortPills}
         {hasBlockingAttachments ? (
-          <span className="text-xs text-muted-foreground" role="status">
+          <span className="truncate text-xs text-muted-foreground" role="status">
             {gt("Wait for upload or remove failed files to send")}
           </span>
         ) : error ? (
@@ -317,7 +318,7 @@ export function SilanComposerToolbar({
             {error}
           </p>
         ) : replying ? (
-          <span className="text-xs font-medium text-primary">
+          <span className="truncate text-xs text-muted-foreground">
             {gt("Replying · ↵ queues, {shortcut} interrupts", {
               shortcut: modEnterShortcut,
               $context: "silan composer streaming status",
@@ -339,7 +340,6 @@ export function SilanComposerToolbar({
           </Button>
         ) : null}
         {trailingStartSlot}
-        {modelEffortPills}
         {replying && composerAction === "send" && canInterruptSend && onInterruptSend ? (
           <Button
             type="button"

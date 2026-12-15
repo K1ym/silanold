@@ -261,7 +261,7 @@ export function SidebarSpacesSection({
             data-silan-no-spaces=""
             className="px-2.5 py-1 text-xs leading-relaxed text-muted-foreground"
           >
-            {gt("No spaces yet. Create one whenever ongoing work takes shape.")}{" "}
+            {gt("No spaces")}{" "}
             <InlineButton onClick={() => onOpenNewSpace(null)}>
               {gt("New space", { $context: "silan sidebar empty space action" })}
             </InlineButton>
@@ -580,7 +580,7 @@ export function SidebarSpacesSection({
                         type="button"
                         data-silan-space-notes-more={space.id}
                         onClick={() => onGoToSpace(space.id)}
-                        className="flex h-6.5 w-full cursor-pointer items-center rounded-md px-2 text-start text-2xs text-muted-foreground hover:bg-silan-row hover:text-foreground"
+                        className="flex h-6.5 w-full cursor-pointer items-center rounded-md px-2 text-start text-2xs text-muted-foreground tabular-nums hover:bg-silan-row hover:text-foreground"
                       >
                         {gt("+{count} more notes", { count: overflowNoteCount })}
                       </button>

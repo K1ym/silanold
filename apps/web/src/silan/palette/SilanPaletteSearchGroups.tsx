@@ -7,10 +7,8 @@ import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import {
   ArrowRightIcon,
-  BookIcon,
   BotIcon,
   ChevronRightIcon,
-  FileTextIcon,
   InboxIcon,
   MessageCircleIcon,
   MessageSquareIcon,
@@ -21,11 +19,16 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
 
+import { PierreEntryIcon } from "../../components/chat/PierreEntryIcon";
+import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
+import { hasSpecificPierreIconForFileName } from "../../pierre-icons";
 import { silan } from "../../state/silan";
 import { SilanBotAvatar } from "../bots/SilanBotAvatar";
 import { searchMemoryEntriesRpcCommand } from "../her/silanHerQueries";
+import { SilanQuarterGlyph } from "../onboarding/SilanBrandMarks";
 import { GlideMenu } from "../settings/GlideMenu";
+import { resolveSpaceNoteIconPath } from "../spaces/silanSpaces.logic";
 import { SilanSpaceSeal } from "../spaces/SilanSpaceSeal";
 import {
   splitSearchHighlightSegments,
@@ -314,6 +317,7 @@ function PaletteRowContent(input: {
   readonly botStatusLabel: (status: "idle" | "work" | "wait" | "err") => string;
 }) {
   const gt = useGT();
+  const { resolvedTheme } = useTheme();
   const { row, query, isHighlighted, isChineseLocale, botStatusLabel } = input;
   const rowIconClass = cn(
     "size-4 shrink-0",
@@ -369,13 +373,13 @@ function PaletteRowContent(input: {
           <span className="min-w-0 truncate">
             <HighlightedText text={row.title} query={query} />
           </span>
-          <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+          <span className="hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">
             {gt("{topicCount} topics · {noteCount} notes", {
               topicCount: row.topicCount,
               noteCount: row.noteCount,
             })}
           </span>
-          <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
             <span className="sm:hidden">
               <T>Space</T>
             </span>
@@ -417,9 +421,19 @@ function PaletteRowContent(input: {
 
     case "note": {
       const noteTitle = row.title || gt("Untitled");
+      const iconPath = resolveSpaceNoteIconPath(
+        noteTitle,
+        row.noteKind,
+        hasSpecificPierreIconForFileName,
+      );
       return (
         <>
-          <FileTextIcon className={rowIconClass} strokeWidth={1.5} aria-hidden="true" />
+          <PierreEntryIcon
+            pathValue={iconPath}
+            kind="file"
+            theme={resolvedTheme}
+            className="size-4 shrink-0"
+          />
           <span className="min-w-0 flex-1 truncate">
             {isChineseLocale ? (
               <>
@@ -459,7 +473,7 @@ function PaletteRowContent(input: {
     case "memory":
       return (
         <>
-          <BookIcon className={rowIconClass} strokeWidth={1.5} aria-hidden="true" />
+          <SilanQuarterGlyph size={16} className={rowIconClass} />
           <span className="min-w-0 flex-1 truncate">
             <HighlightedText text={row.summary || row.body} query={query} />
             {row.snippet ? (
@@ -611,12 +625,30 @@ function PaletteRowContent(input: {
     case "open-her":
       return (
         <>
-          <BookIcon className={rowIconClass} strokeWidth={1.5} aria-hidden="true" />
+          <SilanQuarterGlyph size={16} className={rowIconClass} />
           <span className="min-w-0 truncate">
             <HighlightedText
               text={gt("Memory", { $context: "silan sidebar header button" })}
               query={query}
             />
+          </span>
+          <span className="ms-auto hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+            <kbd data-silan-palette-kbd="">↵</kbd>
+          </span>
+        </>
+      );
+
+    case "open-notes":
+      return (
+        <>
+          <PierreEntryIcon
+            pathValue="note.md"
+            kind="file"
+            theme={resolvedTheme}
+            className="size-4 shrink-0"
+          />
+          <span className="min-w-0 truncate">
+            <HighlightedText text={gt("Notes")} query={query} />
           </span>
           <span className="ms-auto hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
             <kbd data-silan-palette-kbd="">↵</kbd>

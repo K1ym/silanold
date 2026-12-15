@@ -27,6 +27,7 @@
 }
 
 :root {
+  --silan-link: var(--silan-cobalt);
   --silan-action: var(--primary);
   --silan-action-foreground: var(--primary-foreground);
   --silan-action-hover: color-mix(in srgb, var(--silan-action) 90%, var(--foreground));
@@ -71,7 +72,7 @@
   --silan-type-doc-body-size: 0.9375rem;
   --silan-type-doc-body-lh: 1.625rem;
   --silan-type-prose-size: 0.875rem;
-  --silan-type-prose-lh: 1.53125rem;
+  --silan-type-prose-lh: 1.5rem;
   --silan-type-pane-prose-size: 0.875rem;
   --silan-type-pane-prose-lh: 1.46875rem;
   --silan-type-h2-size: 0.875rem;
@@ -140,6 +141,7 @@
   --silan-dur-collapse: 140ms;
 
   @variant dark {
+    --silan-link: #7aa7eb;
     --silan-rail: color-mix(in srgb, var(--sidebar) 82%, black);
     --silan-overlay-shadow:
       0 8px 24px color-mix(in srgb, black 40%, transparent), 0 0 0 1px var(--silan-paper-border);
@@ -232,7 +234,7 @@
     --silan-type-doc-body-size: 0.875rem;
     --silan-type-doc-body-lh: 1.5rem;
     --silan-type-prose-size: 0.875rem;
-    --silan-type-prose-lh: 1.53125rem;
+    --silan-type-prose-lh: 1.5rem;
     --silan-shell-pad: 0px;
     --silan-shell-gap: 0px;
     --silan-panel-radius: 0px;
@@ -377,14 +379,11 @@
   }
 }
 
-/* Primary action buttons stay crisp deep ink (#18181b light / #f4f4f5 dark) so the single
-   Quarter Forget-Me-Not mark and official file/vendor SVGs remain the only color accents. */
+/* Primary actions are deep ink via the theme's messageAction; cobalt is kept for the single
+   Quarter Forget-Me-Not mark, prose links (--silan-link), and focus rings. */
 html[data-theme-id="silan-white"] {
   --success: var(--silan-moss-600);
   --success-foreground: var(--silan-moss-600);
-  --silan-action: #18181b;
-  --silan-action-foreground: #ffffff;
-  --silan-action-hover: #27272a;
   /* White text on the solid delete fill needs Brick 600 in dark mode too. */
   --silan-danger: var(--silan-brick-600);
   --silan-rail: var(--silan-side-panel);
@@ -392,9 +391,6 @@ html[data-theme-id="silan-white"] {
   --silan-rail-on: var(--sidebar-row-selected);
 
   @variant dark {
-    --silan-action: #f4f4f5;
-    --silan-action-foreground: #18181b;
-    --silan-action-hover: #e4e4e7;
     --silan-rail: var(--silan-side-panel);
     --silan-rail-hover: var(--sidebar-row-hover);
     --silan-rail-on: var(--sidebar-row-selected);
@@ -1237,102 +1233,58 @@ html[data-theme-id]:not([data-theme-id=""]):not([data-theme-id="silan-white"]) {
   text-underline-offset: 2px;
 }
 
-/* Forget-me-not 72deg petal rotation & unified top turn-trace (parts-spec section 10). */
-@keyframes silan-petal-turn {
+/* TraceLine: one quiet muted line; only a live turn shows the spinning quarter mark. */
+@keyframes silan-quarter-spin {
   from {
     transform: rotate(0deg);
   }
   to {
-    transform: rotate(72deg);
+    transform: rotate(360deg);
   }
 }
 
-[data-silan-flower] path {
-  transform-origin: 0 0;
-  transform-box: view-box;
-  animation: silan-petal-turn 0.9s linear infinite;
+[data-silan-trace-mark] {
+  color: var(--silan-link);
+  animation: silan-quarter-spin 1.6s linear infinite;
 }
 
-[data-silan-flower] path[data-plate="ochre"] {
-  animation-delay: -0.7s;
-}
-
-[data-silan-trace-flower] path {
-  transform-origin: 0 0;
-  transform-box: view-box;
-}
-
-[data-silan-trace-flower] g[data-plate-group="ochre"] {
-  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-[data-silan-trace-flower][data-stage="thinking"] g[data-plate-group="ochre"] {
-  transform: translate(-0.14px, 0.14px);
-}
-
-[data-silan-trace-flower][data-stage="streaming"] g[data-plate-group="ochre"] {
-  transform: translate(-0.09px, 0.09px);
-}
-
-/* Constant 1.3s/petal (6.5s full 5-petal turn) across thinking and streaming prevents phase resets across interleaved rounds. */
-[data-silan-trace-flower][data-stage="thinking"] path,
-[data-silan-trace-flower][data-stage="streaming"] path {
-  animation: silan-petal-turn 1.3s linear infinite;
-}
-
-[data-silan-trace-flower][data-stage="thinking"] path[data-plate="ochre"],
-[data-silan-trace-flower][data-stage="streaming"] path[data-plate="ochre"] {
-  animation-delay: -1.1s;
-}
-
-[data-silan-trace-flower][data-stage="settled"] g[data-plate-group="ochre"] {
-  transform: translate(-0.045px, 0.045px);
-}
-
-[data-silan-trace-flower][data-stage="settled"] path {
-  animation: none;
+@media (prefers-reduced-motion: reduce) {
+  [data-silan-trace-mark] {
+    animation: none;
+  }
 }
 
 [data-silan-trace-trigger] {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: fit-content;
   max-width: 100%;
-  min-height: 28px;
-  padding: 3px 9px 3px 5px;
-  margin-inline-start: -5px;
-  border-radius: 8px;
+  min-height: 24px;
+  padding: 2px 0;
   border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted-foreground);
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 400;
   line-height: 1.4;
+  font-variant-numeric: tabular-nums;
   outline: none;
-  transition:
-    background-color 120ms ease-out,
-    color 120ms ease-out;
+  transition: color var(--silan-dur-press) var(--silan-ease-out);
 }
 
 button[data-silan-trace-trigger] {
   cursor: pointer;
-  transition:
-    background-color var(--silan-dur-press) var(--silan-ease-out),
-    color var(--silan-dur-press) var(--silan-ease-out),
-    transform var(--silan-dur-press) var(--silan-ease-out);
 }
 
 button[data-silan-trace-trigger]:hover {
-  background: var(--color-silan-row);
   color: var(--foreground);
 }
 
-button[data-silan-trace-trigger]:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
 button[data-silan-trace-trigger]:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ring);
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
 }
 
 [data-silan-trace-drawer] {
@@ -1347,24 +1299,23 @@ button[data-silan-trace-trigger]:focus-visible {
 
 [data-silan-trace-rail] {
   margin-top: 6px;
-  margin-inline-start: 8.5px;
-  padding-inline-start: 15px;
+  margin-inline-start: 6px;
+  padding-inline-start: 12px;
   padding-block: 2px 4px;
   border-inline-start: 1px solid var(--border);
 }
 
 [data-silan-trace-pill] {
   display: inline-flex;
-  height: 25px;
+  height: 22px;
   max-width: 100%;
   align-items: center;
   gap: 5px;
-  padding-inline: 8.5px;
+  padding-inline: 7px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--color-silan-mist);
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--foreground);
+  color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
@@ -1372,7 +1323,6 @@ button[data-silan-trace-trigger]:focus-visible {
   transition:
     background-color var(--silan-dur-press) var(--silan-ease-out),
     color var(--silan-dur-press) var(--silan-ease-out),
-    box-shadow var(--silan-dur-press) var(--silan-ease-out),
     transform var(--silan-dur-press) var(--silan-ease-out);
 }
 
@@ -1380,20 +1330,16 @@ button[data-silan-trace-trigger]:focus-visible {
   transform: scale(0.97);
 }
 
-[data-silan-trace-pill][data-pill-kind="memory"] {
-  border-radius: 9999px;
-}
-
 [data-silan-trace-pill]:hover,
 [data-silan-trace-pill][data-popup-open],
 [data-silan-trace-pill][aria-expanded="true"] {
-  background: var(--color-silan-accent-surface);
-  color: var(--primary);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 42%, transparent);
+  background: var(--color-silan-row-on);
+  color: var(--foreground);
 }
 
 [data-silan-trace-pill]:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ring);
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
 }
 
 /* Streaming reply block landing (180ms opacity + 4px rise, zero blur) & 6px cobalt pen dot. */
@@ -1454,8 +1400,6 @@ button[data-silan-trace-trigger]:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-silan-flower] path,
-  [data-silan-trace-flower] path,
   [data-silan-reply]
     [data-streaming]
     > :is(
@@ -1482,11 +1426,6 @@ button[data-silan-trace-trigger]:focus-visible {
     animation: none;
   }
 
-  [data-silan-flower] path[data-plate="ochre"] {
-    transform: translate(-0.035px, 0.035px);
-  }
-
-  [data-silan-trace-flower] g[data-plate-group="ochre"],
   [data-silan-trace-drawer] {
     transition: none;
   }
@@ -1561,69 +1500,201 @@ button[data-silan-trace-trigger]:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Studio-grade 492px 3-part Decision & Recovery Cards (parts-spec section 6).
-   Zero multi-layer card shadow stacks: hierarchy uses paper/mist contrast + 1px ring. */
+/* PromptCard: one white 12px card with a 1px hairline. No tinted header or footer bar; the
+   only colour is a 6px status dot (amber ask, brick error). */
 [data-silan-card] {
-  --silan-card-bg: var(--background);
-  --silan-card-ask-ring: color-mix(in srgb, var(--color-silan-ochre) 34%, transparent);
-  --silan-card-err-ring: color-mix(in srgb, var(--destructive) 30%, transparent);
-  --silan-card-ask-bar: color-mix(
-    in srgb,
-    var(--color-silan-ochre-surface) 58%,
-    var(--silan-card-bg)
-  );
-  --silan-card-err-bar: color-mix(in srgb, var(--silan-brick-50) 58%, var(--silan-card-bg));
   width: 100%;
-  max-width: 492px;
+  max-width: 480px;
   border-radius: 12px;
-  background: var(--silan-card-bg);
+  background: var(--silan-paper);
+  box-shadow: inset 0 0 0 1px var(--border);
   overflow: hidden;
 }
 
-.dark [data-silan-card] {
-  --silan-card-bg: color-mix(in srgb, var(--background) 76%, var(--muted));
-  --silan-card-ask-ring: color-mix(in srgb, var(--color-silan-ochre-foreground) 30%, transparent);
-  --silan-card-err-ring: color-mix(in srgb, var(--destructive) 32%, transparent);
-  --silan-card-ask-bar: color-mix(
-    in srgb,
-    var(--color-silan-ochre-surface) 44%,
-    var(--silan-card-bg)
-  );
-  --silan-card-err-bar: color-mix(in srgb, var(--silan-brick-950) 48%, var(--silan-card-bg));
-}
-
-[data-silan-card="ask"],
-[data-silan-ask] {
-  box-shadow: inset 0 0 0 1px var(--silan-card-ask-ring);
-}
-
-[data-silan-card="err"] {
-  box-shadow: inset 0 0 0 1px var(--silan-card-err-ring);
-}
-
 [data-silan-card-bar] {
-  min-height: 35px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  min-height: 0;
+  padding-top: 12px;
+  background: transparent;
 }
 
-[data-silan-card-bar="ask"] {
-  background: var(--silan-card-ask-bar);
+[data-silan-card-dot] {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--silan-ochre-400);
 }
 
-[data-silan-card-bar="err"] {
-  background: var(--silan-card-err-bar);
+[data-silan-card="err"] [data-silan-card-dot] {
+  background: var(--silan-brick-600);
+}
+
+.dark [data-silan-card="err"] [data-silan-card-dot] {
+  background: var(--silan-brick-400);
 }
 
 [data-silan-card-inset] {
   border-radius: 8px;
   background: var(--color-silan-mist);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 72%, transparent);
 }
 
 [data-silan-card-foot] {
-  min-height: 42px;
-  background: color-mix(in srgb, var(--color-silan-mist) 55%, var(--silan-card-bg));
-  border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  min-height: 0;
+  padding-bottom: 12px;
+  background: transparent;
+}
+
+/* Topbar breadcrumb: 12.5px "Space / Topic"; the topic chevron shows on hover or open only. */
+[data-silan-crumb] {
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+[data-silan-crumb-space],
+[data-silan-crumb-title] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--silan-dur-press) var(--silan-ease-out),
+    color var(--silan-dur-press) var(--silan-ease-out);
+}
+
+[data-silan-crumb-space] {
+  color: var(--muted-foreground);
+}
+
+[data-silan-crumb-title] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+[data-silan-crumb-space]:hover {
+  color: var(--foreground);
+}
+
+[data-silan-crumb-title]:hover,
+[data-silan-crumb-title][data-popup-open] {
+  background: var(--color-silan-row);
+}
+
+[data-silan-crumb-chev] {
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity var(--silan-dur-press) var(--silan-ease-out);
+}
+
+[data-silan-crumb-title]:is(:hover, :focus-visible, [data-popup-open]) [data-silan-crumb-chev] {
+  opacity: 1;
+}
+
+[data-silan-crumb-space]:focus-visible,
+[data-silan-crumb-title]:focus-visible {
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
+}
+
+/* ArtifactCard: 54px hairline deliverable card; detail opens in the right inspector. */
+[data-silan-artifact-card] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 54px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--silan-paper);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+[data-silan-artifact-btn] {
+  height: 28px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--silan-dur-press) var(--silan-ease-out),
+    color var(--silan-dur-press) var(--silan-ease-out),
+    transform var(--silan-dur-press) var(--silan-ease-out);
+}
+
+[data-silan-artifact-btn]:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+[data-silan-artifact-btn="ghost"] {
+  background: transparent;
+  color: var(--muted-foreground);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+[data-silan-artifact-btn="ghost"]:hover {
+  background: var(--color-silan-row);
+  color: var(--foreground);
+}
+
+[data-silan-artifact-btn="ink"] {
+  background: var(--silan-action);
+  color: var(--silan-action-foreground);
+  font-weight: 500;
+}
+
+[data-silan-artifact-btn="ink"]:hover {
+  background: var(--silan-action-hover);
+}
+
+[data-silan-artifact-btn]:focus-visible,
+[data-silan-deliv-tile]:focus-visible {
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
+}
+
+[data-silan-deliv-strip] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+[data-silan-deliv-strip][data-count="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+[data-silan-deliv-tile] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-silan-mist);
+  text-align: start;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--silan-dur-press) var(--silan-ease-out);
+}
+
+[data-silan-deliv-tile]:hover {
+  background: var(--color-silan-row-on);
+}
+
+@media (max-width: 639px) {
+  [data-silan-deliv-strip],
+  [data-silan-deliv-strip][data-count="2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 [data-silan-card-btn] {
@@ -1654,22 +1725,15 @@ button[data-silan-trace-trigger]:focus-visible {
 }
 
 [data-silan-card-btn="secondary"] {
-  padding-inline: 10px;
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.dark [data-silan-card-btn="secondary"] {
-  background: var(--color-silan-row);
+  padding-inline: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-weight: 400;
 }
 
 [data-silan-card-btn="secondary"]:hover {
   background: var(--color-silan-row);
-}
-
-.dark [data-silan-card-btn="secondary"]:hover {
-  background: var(--color-silan-row-on);
+  color: var(--foreground);
 }
 
 [data-silan-card-btn="primary"] {
@@ -1683,11 +1747,8 @@ button[data-silan-trace-trigger]:focus-visible {
 }
 
 [data-silan-card-btn]:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ring);
-}
-
-[data-silan-card-btn="primary"]:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--silan-white);
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
 }
 
 [data-silan-card-kcap] {
@@ -1764,20 +1825,19 @@ button[data-silan-fchip]:hover,
   }
 }
 
-/* Inline Entity Citation Capsule + 2-layer Hover Source Card (parts-spec section 6). */
+/* Quiet post-prose citation chip: 6px radius, borderless mist; hover stays neutral. */
 [data-silan-echip] {
   display: inline-flex;
-  height: 22px;
+  height: 21px;
   align-items: center;
-  gap: 5px;
-  padding-inline: 3px 8.5px;
-  border-radius: 9999px;
+  gap: 4px;
+  padding-inline: 4px 7px;
+  border-radius: 6px;
   background: var(--color-silan-mist);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 75%, transparent);
-  color: var(--foreground);
+  color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 500;
-  line-height: 22px;
+  font-weight: 400;
+  line-height: 21px;
   vertical-align: 1px;
   cursor: pointer;
   outline: none;
@@ -1794,27 +1854,21 @@ button[data-silan-fchip]:hover,
 [data-silan-echip-disc] {
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 9999px;
-  background: var(--color-silan-accent-surface);
-  color: var(--primary);
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  color: var(--muted-foreground);
 }
 
 [data-silan-echip]:hover,
 [data-silan-echip][data-popup-open] {
-  background: var(--color-silan-accent-surface);
-  color: var(--primary);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent);
-}
-
-[data-silan-echip][data-popup-open] [data-silan-echip-disc] {
-  background: var(--silan-action);
-  color: var(--silan-action-foreground);
+  background: var(--color-silan-row-on);
+  color: var(--foreground);
 }
 
 [data-silan-echip]:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--ring);
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
 }
 
 /* Shared GlideMenu highlight (parts-spec section 10). Hover glide only on fine pointers. */
@@ -2343,6 +2397,15 @@ button[data-silan-fchip]:hover,
   animation: silan-header-fade 150ms ease-out;
 }
 
+@keyframes silan-petal-turn {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(72deg);
+  }
+}
+
 [data-silan-header-flower] path[data-rotating] {
   transform-origin: 0 0;
   transform-box: view-box;
@@ -2455,8 +2518,29 @@ button[data-silan-fchip]:hover,
   }
 }
 
-:where(div).chat-markdown.chat-markdown {
-  line-height: 1.74;
+[data-silan-user-bubble] {
+  border-radius: 14px;
+}
+
+[data-silan-user-column] {
+  max-width: 85%;
+}
+
+[data-silan-reply]
+  .chat-markdown
+  a:not(
+    .chat-markdown-file-link,
+    :has([data-slot="context-chip-label"]),
+    [data-markdown-image-link]
+  ) {
+  color: var(--silan-link);
+}
+
+:where([data-silan-nested-shell])
+  :where(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"]):focus-visible {
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
+  --tw-ring-color: transparent;
 }
 
 [data-silan-prose],

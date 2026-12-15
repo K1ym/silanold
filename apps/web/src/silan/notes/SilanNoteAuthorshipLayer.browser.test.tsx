@@ -5,7 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
 import { SilanNoteAuthorshipLayer } from "./SilanNoteAuthorshipLayer";
-import type { SilanNoteBlockAuthorship } from "./silanNotes.logic";
+import type { SilanNoteBlockAuthorship } from "./silanNotesEditing.logic";
 
 function AuthorshipHarness({
   topOffsetPx = 120,

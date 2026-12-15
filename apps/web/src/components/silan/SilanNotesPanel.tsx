@@ -39,14 +39,16 @@ import { SilanNotesCompactToolbar } from "../../silan/notes/SilanNotesCompactToo
 import {
   extractNoteTocEntries,
   isNotePinned,
-  isSilanRunTargetingNote,
-  mergeRestoredSilanBlockAuthors,
   resolveNoteEffectiveSpaceId,
-  resolveSilanNoteAuthorship,
   SILAN_NOTE_PINNED_PROP,
   withNotePropertyPatch,
   type SilanNotesSpaceDescriptor,
 } from "../../silan/notes/silanNotes.logic";
+import {
+  isSilanRunTargetingNote,
+  mergeRestoredSilanBlockAuthors,
+  resolveSilanNoteAuthorship,
+} from "../../silan/notes/silanNotesEditing.logic";
 import { runSilanNoteSoftLifecycleAction } from "../../silan/notes/silanNotesGuards";
 import {
   loadSilanNoteReadingFolds,
@@ -625,6 +627,13 @@ export default function SilanNotesPanel({
               action: "archive",
               ids: [pageId],
               untitledLabel,
+            }).then((ok) => {
+              if (!ok || isSidePanel) return;
+              void openSilanNote(navigate, {
+                environmentId,
+                explicitEnvironmentId,
+                pageId: null,
+              });
             });
           }}
           onTrash={() => {
@@ -634,6 +643,13 @@ export default function SilanNotesPanel({
               action: "trash",
               ids: [pageId],
               untitledLabel,
+            }).then((ok) => {
+              if (!ok || isSidePanel) return;
+              void openSilanNote(navigate, {
+                environmentId,
+                explicitEnvironmentId,
+                pageId: null,
+              });
             });
           }}
         />

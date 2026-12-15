@@ -18,10 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
-import {
-  isAllowedRuntimeCredentialEnvVar,
-  type RuntimeCredentialLeaseEntry,
-} from "../../../secrets/RuntimeCredentialLease.ts";
+import { RuntimeCredentialLease } from "../../ports/HostPort.ts";
 import type { SilanOwner } from "../../foundation/SilanStore.ts";
 import type { ApprovedBotLaunchPlan } from "../SilanBotGovernance.ts";
 import { evaluateBotCredentialApproval } from "../SilanDelegationScope.ts";
@@ -95,7 +92,7 @@ export const validateBotLaunchCredentials = Effect.fn(
   }
   const credentialDisclosures: Array<SilanCredentialApprovalDisclosure> = [];
   for (const binding of credentialBindings) {
-    if (!isAllowedRuntimeCredentialEnvVar(binding.envVar)) {
+    if (!RuntimeCredentialLease.isAllowedRuntimeCredentialEnvVar(binding.envVar)) {
       return yield* fail("credentialDenied");
     }
     const summary = yield* deps.credentials
@@ -141,7 +138,7 @@ const resolveBotLaunchCredentials = Effect.fn("SilanBotService.resolveBotLaunchC
     if (credentials === undefined) {
       return yield* fail("credentialDenied");
     }
-    const runtimeCredentials: Array<RuntimeCredentialLeaseEntry> = [];
+    const runtimeCredentials: Array<RuntimeCredentialLease.RuntimeCredentialLeaseEntry> = [];
     for (const binding of input.credentialBindings) {
       const resolved = yield* credentials
         .resolveForExecution(input.owner, {

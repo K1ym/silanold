@@ -212,10 +212,7 @@ export function SilanCreateSpaceDialog({
             {isEdit ? (
               <T>Update this space’s name, goal, and mounts.</T>
             ) : (
-              <T>
-                A space is an ongoing effort you and Silan push forward together: topics, notes,
-                companions, and optional code mounts in one home.
-              </T>
+              <T>Group related topics, notes, bots, and optional folders.</T>
             )}
           </DialogDescription>
         </DialogHeader>
@@ -250,7 +247,7 @@ export function SilanCreateSpaceDialog({
                       void handleSave();
                     }
                   }}
-                  placeholder={gt("e.g. Q4 pricing experiment, Firmware serial protocol…")}
+                  placeholder={gt("Space name")}
                 />
               </div>
             </div>
@@ -264,7 +261,7 @@ export function SilanCreateSpaceDialog({
                 maxLength={240}
                 value={goal}
                 onChange={(event) => setGoal(event.target.value)}
-                placeholder={gt("What outcome are you aiming for in this space?")}
+                placeholder={gt("Short description or goal")}
               />
             </div>
 
@@ -360,8 +357,8 @@ export function SilanCreateSpaceDialog({
                 )
               ) : null}
               {mountableProjects.length === 0 && stagedLocalMounts.length === 0 ? (
-                <p className="rounded-lg bg-silan-mist px-3 py-2 text-xs text-muted-foreground">
-                  <T>Leave empty for research, writing, or planning spaces.</T>
+                <p className="text-xs text-muted-foreground">
+                  <T>Optional. You can add folders later.</T>
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">

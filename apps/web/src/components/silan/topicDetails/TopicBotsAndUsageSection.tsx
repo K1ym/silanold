@@ -312,8 +312,9 @@ export function TopicDetailsContextMenu({
   const gt = useGT();
   const itemLabels: Record<SilanTopicDetailsItem, string> = {
     workspace: gt("Space & Git"),
+    deliverables: gt("Deliverables"),
     understanding: gt("Understanding"),
-    memoriesAndNotes: gt("Memories & notes"),
+    memoriesAndNotes: gt("Memory"),
     bots: gt("Bots in this topic"),
     usage: gt("Context & usage"),
   };

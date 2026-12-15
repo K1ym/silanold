@@ -229,10 +229,7 @@ export function SilanSpaceMountDialog({
         <DialogHeader>
           <DialogTitle>{gt("Manage mounts for “{space}”", { space: spaceTitle })}</DialogTitle>
           <DialogDescription>
-            <T>
-              A single repository can be mounted into multiple spaces at the same time; topics and
-              notes stay isolated per space.
-            </T>
+            <T>Folders can be shared across spaces while topics and notes stay separate.</T>
           </DialogDescription>
         </DialogHeader>
 
@@ -246,7 +243,7 @@ export function SilanSpaceMountDialog({
                   setErrorMessage(null);
                 }}
                 className={cn(
-                  "-mb-px cursor-pointer rounded-sm border-b-2 pb-2 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  "-mb-px cursor-pointer border-b-2 pb-2 font-medium tabular-nums transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                   activeTab === "existing"
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",
@@ -261,7 +258,7 @@ export function SilanSpaceMountDialog({
                   setErrorMessage(null);
                 }}
                 className={cn(
-                  "-mb-px cursor-pointer rounded-sm border-b-2 pb-2 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  "-mb-px cursor-pointer border-b-2 pb-2 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                   activeTab === "create"
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",
@@ -504,7 +501,7 @@ export function SilanSpaceMountDialog({
 
         <DialogFooter>
           <span className="me-auto text-xs text-muted-foreground">
-            <T>Unmounting only unbinds from this space; local files are never deleted.</T>
+            <T>Unmounting never deletes local files.</T>
           </span>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             <T>Cancel</T>

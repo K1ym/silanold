@@ -1,34 +1,34 @@
 import {
-  ProjectId,
-  type ChatAttachment,
-  type CheckpointRef,
-  type CommandId,
-  type MessageId,
-  type ModelSelection,
-  type OrchestrationGetTurnDiffInput,
-  type OrchestrationGetTurnDiffResult,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type Project,
-  type ProjectCreatePayload,
-  type ProjectUpdatePayload,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type RunId,
-  type RuntimeMode,
-  type RuntimeRequestId,
-  type SecretRequestAnswerInput,
-  type ServerProvider,
-  type ThreadId,
-  type VcsStatusLocalResult,
-} from "@t3tools/contracts";
+  SilanExecutionProjectId,
+  type SilanExecutionActor,
+  type SilanExecutionChatAttachment,
+  type SilanExecutionCheckpointRef,
+  type SilanExecutionCommandId,
+  type SilanExecutionCreationSource,
+  type SilanExecutionDomainEvent,
+  type SilanExecutionMessageId,
+  type SilanExecutionModelSelection,
+  type SilanExecutionProject,
+  type SilanExecutionProjectCreatePayload,
+  type SilanExecutionProjectUpdatePayload,
+  type SilanExecutionProviderCapabilities,
+  type SilanExecutionProviderDriverKind,
+  type SilanExecutionProviderInstanceId,
+  type SilanExecutionProviderInteractionMode,
+  type SilanExecutionRunId,
+  type SilanExecutionRuntimeMode,
+  type SilanExecutionRuntimeRequestId,
+  type SilanExecutionServerCommand,
+  type SilanExecutionServerProvider,
+  type SilanExecutionStoredEvent,
+  type SilanExecutionThreadId,
+  type SilanExecutionThreadProjection,
+  type SilanExecutionTurnItem,
+  type SilanGetTurnDiffInput,
+  type SilanGetTurnDiffResult,
+  type SilanSecretRequestAnswerInput,
+  type SilanVcsStatusLocalResult,
+} from "@t3tools/contracts/silan/execution";
 import type { SilanReadWorkDiffResult, SilanWorkGitHandoff } from "@t3tools/contracts/silan/work";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -63,7 +63,7 @@ export class SilanExecutionError extends Schema.TaggedError<SilanExecutionError>
 export class SilanExecutionProjectConflictError extends Schema.TaggedError<SilanExecutionProjectConflictError>()(
   "SilanExecutionProjectConflictError",
   {
-    conflictingProjectId: ProjectId,
+    conflictingProjectId: SilanExecutionProjectId,
     cause: Schema.Defect(),
   },
 ) {
@@ -86,43 +86,46 @@ export type SilanThreadWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
     };
 
-type ProjectCommand = { readonly commandId: CommandId; readonly projectId: ProjectId };
+type ProjectCommand = {
+  readonly commandId: SilanExecutionCommandId;
+  readonly projectId: SilanExecutionProjectId;
+};
 
 export interface SilanExecutionLaunchInput extends ProjectCommand {
-  readonly threadId?: ThreadId;
+  readonly threadId?: SilanExecutionThreadId;
   readonly reuseExistingThread?: boolean;
   readonly resumeSilanWork?: true;
   readonly controlledWorktreeSetup?: true;
   readonly workRuntimeCredentialLease?: true;
   readonly title: string;
-  readonly modelSelection: ModelSelection;
-  readonly runtimeMode: RuntimeMode;
-  readonly interactionMode: ProviderInteractionMode;
+  readonly modelSelection: SilanExecutionModelSelection;
+  readonly runtimeMode: SilanExecutionRuntimeMode;
+  readonly interactionMode: SilanExecutionProviderInteractionMode;
   readonly workspaceStrategy: SilanThreadWorkspaceStrategy;
   readonly initialMessage?: {
-    readonly messageId?: MessageId;
+    readonly messageId?: SilanExecutionMessageId;
     readonly text: string;
-    readonly attachments: ReadonlyArray<ChatAttachment>;
+    readonly attachments: ReadonlyArray<SilanExecutionChatAttachment>;
   };
-  readonly createdBy: OrchestrationV2Actor;
-  readonly creationSource: OrchestrationV2CreationSource;
+  readonly createdBy: SilanExecutionActor;
+  readonly creationSource: SilanExecutionCreationSource;
   /** Short-lived runtime credentials resolved at launch time; never persisted. */
   readonly runtimeCredentials?: ReadonlyArray<RuntimeCredentialLeaseEntry>;
 }
 
 export interface SilanExecutionDispatchResult {
   readonly sequence: number;
-  readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+  readonly storedEvents: ReadonlyArray<SilanExecutionStoredEvent>;
   readonly replayed?: true;
 }
 
 export type SilanThreadRecordField = "runs" | "turnItems" | "checkpoints" | "providerTurns";
 
 export interface SilanThreadRecordFilter {
-  readonly runIds?: ReadonlyArray<RunId>;
-  readonly turnItemRunIds?: ReadonlyArray<RunId | null>;
-  readonly turnItemRequestIds?: ReadonlyArray<RuntimeRequestId>;
-  readonly turnItemTypes?: ReadonlyArray<OrchestrationV2TurnItem["type"]>;
+  readonly runIds?: ReadonlyArray<SilanExecutionRunId>;
+  readonly turnItemRunIds?: ReadonlyArray<SilanExecutionRunId | null>;
+  readonly turnItemRequestIds?: ReadonlyArray<SilanExecutionRuntimeRequestId>;
+  readonly turnItemTypes?: ReadonlyArray<SilanExecutionTurnItem["type"]>;
 }
 
 export class SilanExecutionPort extends Context.Service<
@@ -139,22 +142,24 @@ export class SilanExecutionPort extends Context.Service<
       readonly orchestration: boolean;
     };
     readonly getProviderDriver: (
-      instanceId: ProviderInstanceId,
-    ) => Effect.Effect<ProviderDriverKind, SilanExecutionError>;
+      instanceId: SilanExecutionProviderInstanceId,
+    ) => Effect.Effect<SilanExecutionProviderDriverKind, SilanExecutionError>;
     readonly getProviderCapabilities: (
-      instanceId: ProviderInstanceId,
-    ) => Effect.Effect<OrchestrationV2ProviderCapabilities, SilanExecutionError>;
+      instanceId: SilanExecutionProviderInstanceId,
+    ) => Effect.Effect<SilanExecutionProviderCapabilities, SilanExecutionError>;
     readonly listProviderAdapterIds: () => Effect.Effect<
-      ReadonlyArray<ProviderInstanceId> | undefined
+      ReadonlyArray<SilanExecutionProviderInstanceId> | undefined
     >;
-    readonly listProviders: () => Effect.Effect<ReadonlyArray<ServerProvider> | undefined>;
+    readonly listProviders: () => Effect.Effect<
+      ReadonlyArray<SilanExecutionServerProvider> | undefined
+    >;
     readonly extractDocumentText: (path: string) => Effect.Effect<string | undefined>;
     readonly claimAttachments: (input: {
       readonly threadId: string;
-      readonly attachments: ReadonlyArray<ChatAttachment>;
+      readonly attachments: ReadonlyArray<SilanExecutionChatAttachment>;
     }) => Effect.Effect<
       {
-        readonly attachments: ReadonlyArray<ChatAttachment>;
+        readonly attachments: ReadonlyArray<SilanExecutionChatAttachment>;
         readonly claimedPaths: ReadonlyArray<string>;
       },
       SilanExecutionError
@@ -162,25 +167,28 @@ export class SilanExecutionPort extends Context.Service<
     readonly releaseAttachments: (claimedPaths: ReadonlyArray<string>) => Effect.Effect<void>;
 
     readonly getProject: (
-      projectId: ProjectId,
+      projectId: SilanExecutionProjectId,
       options?: { readonly includeDeleted?: boolean },
-    ) => Effect.Effect<Option.Option<Project>, SilanExecutionError>;
+    ) => Effect.Effect<Option.Option<SilanExecutionProject>, SilanExecutionError>;
     readonly bootstrapProject: (
-      input: ProjectCreatePayload & ProjectCommand,
+      input: SilanExecutionProjectCreatePayload & ProjectCommand,
     ) => Effect.Effect<
-      { readonly project: Project; readonly created: boolean },
+      { readonly project: SilanExecutionProject; readonly created: boolean },
       SilanExecutionError | SilanExecutionProjectConflictError
     >;
     readonly updateProject: (
-      input: ProjectUpdatePayload & ProjectCommand,
-    ) => Effect.Effect<Project, SilanExecutionError>;
-    readonly listProjects: () => Effect.Effect<ReadonlyArray<Project>, SilanExecutionError>;
+      input: SilanExecutionProjectUpdatePayload & ProjectCommand,
+    ) => Effect.Effect<SilanExecutionProject, SilanExecutionError>;
+    readonly listProjects: () => Effect.Effect<
+      ReadonlyArray<SilanExecutionProject>,
+      SilanExecutionError
+    >;
     readonly ensureExecutionProject?: (input: {
-      readonly commandId: CommandId;
-      readonly projectId?: ProjectId | undefined;
+      readonly commandId: SilanExecutionCommandId;
+      readonly projectId?: SilanExecutionProjectId | undefined;
       readonly workspaceRoot: string;
       readonly title: string;
-    }) => Effect.Effect<ProjectId, SilanExecutionError>;
+    }) => Effect.Effect<SilanExecutionProjectId, SilanExecutionError>;
     readonly inspectGitDirectory?: (cwd: string) => Effect.Effect<
       {
         readonly repoRoot: string | null;
@@ -193,7 +201,7 @@ export class SilanExecutionPort extends Context.Service<
     readonly getCurrentBranch: (cwd: string) => Effect.Effect<string | null, SilanExecutionError>;
     readonly getGitStatus: (
       cwd: string,
-    ) => Effect.Effect<VcsStatusLocalResult, SilanExecutionError>;
+    ) => Effect.Effect<SilanVcsStatusLocalResult, SilanExecutionError>;
     readonly initRepository: (cwd: string) => Effect.Effect<void, SilanExecutionError>;
     readonly listChangedPaths: (
       cwd: string,
@@ -276,58 +284,58 @@ export class SilanExecutionPort extends Context.Service<
 
     readonly launchThread: (input: SilanExecutionLaunchInput) => Effect.Effect<
       {
-        readonly threadId: ThreadId;
-        readonly projection: OrchestrationV2ThreadProjection;
+        readonly threadId: SilanExecutionThreadId;
+        readonly projection: SilanExecutionThreadProjection;
         readonly resumed: boolean;
-        readonly runId?: RunId;
+        readonly runId?: SilanExecutionRunId;
         readonly sequence?: number;
       },
       SilanExecutionError
     >;
-    readonly releaseRuntimeCredentials?: (threadId: ThreadId) => Effect.Effect<void>;
+    readonly releaseRuntimeCredentials?: (threadId: SilanExecutionThreadId) => Effect.Effect<void>;
     readonly getRuntimeCredentialSecrets?: (
-      threadId: ThreadId,
+      threadId: SilanExecutionThreadId,
     ) => Effect.Effect<ReadonlyArray<RedactableSecret>>;
     readonly answerSecretRequest?: (
-      input: SecretRequestAnswerInput,
+      input: SilanSecretRequestAnswerInput,
     ) => Effect.Effect<void, SilanExecutionError>;
     readonly dispatch: (
-      command: OrchestrationV2ServerCommand,
+      command: SilanExecutionServerCommand,
     ) => Effect.Effect<SilanExecutionDispatchResult, SilanExecutionError>;
     readonly sendMessage: (
-      command: Omit<Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>, "type">,
+      command: Omit<Extract<SilanExecutionServerCommand, { type: "message.dispatch" }>, "type">,
     ) => Effect.Effect<SilanExecutionDispatchResult, SilanExecutionError>;
     readonly interruptRun: (input: {
-      readonly commandId: CommandId;
-      readonly threadId: ThreadId;
-      readonly runId: RunId;
+      readonly commandId: SilanExecutionCommandId;
+      readonly threadId: SilanExecutionThreadId;
+      readonly runId: SilanExecutionRunId;
     }) => Effect.Effect<void, SilanExecutionError>;
     readonly getThreadRecords: <K extends SilanThreadRecordField>(
-      threadId: ThreadId,
+      threadId: SilanExecutionThreadId,
       fields: ReadonlyArray<K>,
       filter?: SilanThreadRecordFilter,
-    ) => Effect.Effect<Pick<OrchestrationV2ThreadProjection, "thread" | K>, SilanExecutionError>;
-    readonly getThreadSnapshot: (threadId: ThreadId) => Effect.Effect<
+    ) => Effect.Effect<Pick<SilanExecutionThreadProjection, "thread" | K>, SilanExecutionError>;
+    readonly getThreadSnapshot: (threadId: SilanExecutionThreadId) => Effect.Effect<
       {
         readonly schemaVersion: number;
         readonly snapshotSequence: number;
-        readonly projection: OrchestrationV2ThreadProjection;
+        readonly projection: SilanExecutionThreadProjection;
       },
       SilanExecutionError
     >;
     readonly streamStoredEventsFrom: (input: {
-      readonly threadId: ThreadId;
+      readonly threadId: SilanExecutionThreadId;
       readonly afterSequence?: number;
-      readonly eventType?: OrchestrationV2DomainEvent["type"];
-    }) => Stream.Stream<OrchestrationV2StoredEvent, SilanExecutionError>;
+      readonly eventType?: SilanExecutionDomainEvent["type"];
+    }) => Stream.Stream<SilanExecutionStoredEvent, SilanExecutionError>;
     readonly hasCheckpointRef: (input: {
       readonly cwd: string;
-      readonly checkpointRef: CheckpointRef;
+      readonly checkpointRef: SilanExecutionCheckpointRef;
     }) => Effect.Effect<boolean, SilanExecutionError>;
     readonly diffCheckpoints: (input: {
       readonly cwd: string;
-      readonly fromCheckpointRef: CheckpointRef;
-      readonly toCheckpointRef: CheckpointRef;
+      readonly fromCheckpointRef: SilanExecutionCheckpointRef;
+      readonly toCheckpointRef: SilanExecutionCheckpointRef;
       readonly fallbackFromToHead?: boolean;
       readonly ignoreWhitespace: boolean;
       readonly format?: "patch" | "numstat";
@@ -335,7 +343,7 @@ export class SilanExecutionPort extends Context.Service<
       readonly filePaths?: ReadonlyArray<string>;
     }) => Effect.Effect<string, SilanExecutionError>;
     readonly getTurnDiff: (
-      input: OrchestrationGetTurnDiffInput,
-    ) => Effect.Effect<OrchestrationGetTurnDiffResult, SilanExecutionError>;
+      input: SilanGetTurnDiffInput,
+    ) => Effect.Effect<SilanGetTurnDiffResult, SilanExecutionError>;
   }
 >()("t3/silan/execution/port/SilanExecutionPort") {}

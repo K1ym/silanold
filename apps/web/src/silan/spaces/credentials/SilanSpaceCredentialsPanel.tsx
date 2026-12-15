@@ -543,10 +543,8 @@ export function SilanSpaceCredentialsPanel({
             <div className="text-sm font-medium text-foreground">
               <T>No credentials bound to this space</T>
             </div>
-            <p className="max-w-[340px] text-xs leading-5 text-muted-foreground">
-              <T>
-                Credentials added here apply only to this space and stay on the connected device.
-              </T>
+            <p className="max-w-85 text-xs leading-5 text-muted-foreground">
+              <T>Scoped to this space and stored on the connected device.</T>
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {canCreate ? (

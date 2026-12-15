@@ -72,7 +72,8 @@ export function SilanRecoveryCard({
     <article data-silan-card="err" aria-label={ariaLabel} role="status" className="min-w-0">
       <div data-silan-card-bar="err" className="flex items-center gap-1.5 px-3.5 py-1 text-xs">
         {headerLead}
-        <span className="shrink-0 font-medium text-destructive-foreground">{headline}</span>
+        <span data-silan-card-dot="" aria-hidden="true" />
+        <span className="shrink-0 font-medium text-foreground">{headline}</span>
         {timestampLabel ? (
           <span data-silan-mono="" className="ms-auto shrink-0 text-xs text-muted-foreground">
             {timestampLabel}

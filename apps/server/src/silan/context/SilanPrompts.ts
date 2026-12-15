@@ -6,7 +6,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { ServerConfig } from "../../config.ts";
+import { ServerConfig } from "../ports/HostPort.ts";
 
 declare const __SILAN_SYSTEM_PROMPT__: string;
 declare const __SILAN_COMPACTION_PROMPT__: string;
@@ -65,7 +65,7 @@ export class SilanPrompts extends Context.Service<
 export const layer = Layer.effect(
   SilanPrompts,
   Effect.gen(function* () {
-    const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
     return loadSilanPrompts(config?.stateDir);
   }),
 );

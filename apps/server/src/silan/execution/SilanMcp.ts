@@ -24,7 +24,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
+import { ServerSecretStore } from "../ports/HostPort.ts";
 import {
   SilanCredentials,
   redactCredentialValues,
@@ -208,7 +208,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const connector = yield* SilanMcpConnector;
-  const secrets = yield* Effect.serviceOption(ServerSecretStore);
+  const secrets = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
   const credentials = yield* Effect.serviceOption(SilanCredentials);
   const gate = yield* Semaphore.make(1);
 

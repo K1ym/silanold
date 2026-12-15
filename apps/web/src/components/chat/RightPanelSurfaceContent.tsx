@@ -39,6 +39,7 @@ const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const SilanWorkSurfacePanel = lazy(() => import("../silan/SilanWorkSurfacePanel"));
 const SilanNoteSurfacePanel = lazy(() => import("../silan/SilanNoteSurfacePanel"));
 const SilanChatSurfacePanel = lazy(() => import("../silan/SilanChatSurfacePanel"));
+const SilanMemorySurfacePanel = lazy(() => import("../silan/SilanMemorySidePanel"));
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -158,6 +159,16 @@ export function RightPanelSurfaceContent(props: {
           <SilanChatSurfacePanel
             key={`${scopedThreadKey(threadRef)}:${surface.id}`}
             hostRef={threadRef}
+            environmentId={props.environmentId}
+            surface={surface}
+          />
+        </Suspense>
+      );
+    case "silan-memory":
+      return (
+        <Suspense fallback={null}>
+          <SilanMemorySurfacePanel
+            key={`${scopedThreadKey(threadRef)}:${surface.id}`}
             environmentId={props.environmentId}
             surface={surface}
           />

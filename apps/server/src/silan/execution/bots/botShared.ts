@@ -45,8 +45,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type { ServerConfig } from "../../../config.ts";
-import type { ServerSettingsService } from "../../../serverSettings.ts";
+import type { ServerConfig, ServerSettings } from "../../ports/HostPort.ts";
 import type { SilanCredentials } from "../../foundation/SilanCredentials.ts";
 import type { SilanSpaces } from "../../foundation/SilanSpaces.ts";
 import type { SilanOwner, SilanStore } from "../../foundation/SilanStore.ts";
@@ -133,8 +132,8 @@ export interface SilanBotDeps {
   readonly credentials: SilanCredentials["Service"] | undefined;
   readonly unifiedMemory: SilanMemoryStore["Service"] | undefined;
   readonly modelDriver: SilanModelDriver["Service"] | undefined;
-  readonly settingsService: ServerSettingsService["Service"] | undefined;
-  readonly config: ServerConfig["Service"] | undefined;
+  readonly settingsService: ServerSettings.ServerSettingsService["Service"] | undefined;
+  readonly config: ServerConfig.ServerConfig["Service"] | undefined;
   readonly fs: FileSystem.FileSystem | undefined;
   readonly path: Path.Path | undefined;
   readonly followingThreads: Set<string>;

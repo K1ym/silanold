@@ -1,9 +1,9 @@
 import type { ComponentPropsWithoutRef } from "react";
 import { cn } from "../../../lib/utils";
 
-/** Shared Silan user-message bubble geometry (16/16/4/16px radius, 9/15px padding, mist fill). */
+/** Uniform-radius mist bubble; the exact 14px radius lives on [data-silan-user-bubble] in tokens.css. */
 export const SILAN_USER_BUBBLE_CLASS =
-  "rounded-2xl rounded-ee-sm bg-silan-mist px-3.75 py-2.25 text-foreground wrap-anywhere whitespace-pre-wrap";
+  "rounded-xl bg-silan-mist px-3.5 py-2.25 text-foreground wrap-anywhere whitespace-pre-wrap";
 
 export function SilanUserBubble({ className, ...props }: ComponentPropsWithoutRef<"div">) {
   return (

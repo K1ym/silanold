@@ -33,7 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import type * as ServerConfig from "../../../config.ts";
+import type { ServerConfig } from "../../ports/HostPort.ts";
 import { utf8Prefix, type CurrentSpaceContext } from "../../context/SilanContext.ts";
 import type { SilanMaterial } from "../../foundation/SilanRunStore.ts";
 import type {

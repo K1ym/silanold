@@ -5,7 +5,6 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import {
-  BookIcon,
   FileTextIcon,
   InboxIcon,
   PanelLeftIcon,
@@ -27,6 +26,7 @@ import { startNewSilanTopic } from "../../shortcuts/silanShortcutNavigation";
 import { useEnvironments } from "../../state/environments";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { silan } from "../../state/silan";
+import { SilanBrandMark, SilanQuarterGlyph } from "../onboarding/SilanBrandMarks";
 import { SilanComputerGatePopover } from "./SilanComputerGatePopover";
 import { SilanMachineMenu } from "./SilanMachineMenu";
 import { useSilanReturnToChat } from "./silanNavigation";
@@ -39,10 +39,6 @@ import {
 import { isSilanComputerGated } from "./silanUnconnectedSidebar.logic";
 
 const noCapability = Atom.make(false);
-
-// Official assets/silan/symbol/silan-quarter.svg geometry (viewBox -1 -1 1 1).
-const SILAN_QUARTER_PATH =
-  "M-0.4261 -0.5864C-0.4315 -0.6224 -0.4329 -0.6576 -0.4295 -0.6913C-0.4235 -0.7518 -0.4017 -0.8073 -0.3641 -0.8536C-0.3265 -0.8998 -0.2732 -0.9369 -0.2098 -0.9619C-0.1688 -0.9782 -0.1236 -0.9893 -0.0769 -0.9952C-0.0554 -0.9794 -0.0288 -0.97 0 -0.97L0 -0.2C-0.1105 -0.2 -0.2 -0.1105 -0.2 0L-0.9623 0C-0.9717 -0.0305 -0.9776 -0.0634 -0.9797 -0.0977C-0.9824 -0.1418 -0.9791 -0.1882 -0.9703 -0.2344C-0.9375 -0.258 -0.9162 -0.2964 -0.9162 -0.3399C-0.9162 -0.3542 -0.9185 -0.3679 -0.9227 -0.3807C-0.9027 -0.4233 -0.8781 -0.4628 -0.85 -0.4968C-0.8066 -0.5493 -0.7549 -0.5886 -0.6993 -0.61C-0.6436 -0.6315 -0.5842 -0.6351 -0.5248 -0.6222C-0.4917 -0.615 -0.4586 -0.6027 -0.4261 -0.5864Z";
 
 function HeaderIconTooltip({ label, children }: { label: string; children: ReactElement }) {
   return (
@@ -275,15 +271,7 @@ export function SilanSidebarHeader({
       onClick={() => void returnToChat({ onBeforeNavigate: closeMobile })}
       className="[-webkit-app-region:no-drag] inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-md py-1 pe-1 outline-none transition-opacity hover:opacity-88 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      <span
-        data-silan-brand-mark=""
-        aria-hidden="true"
-        className="inline-flex size-4.5 shrink-0 items-end justify-end overflow-hidden rounded-sm bg-(--silan-cobalt) text-(--silan-white)"
-      >
-        <svg viewBox="-1 -1 1 1" className="size-3.75">
-          <path d={SILAN_QUARTER_PATH} fill="currentColor" />
-        </svg>
-      </span>
+      <SilanBrandMark />
       <span data-silan-wordmark="" className="text-base leading-5 font-normal text-foreground">
         {"Silan"}
       </span>
@@ -427,7 +415,7 @@ export function SilanSidebarHeader({
                 aria-current={memoryActive ? "page" : undefined}
                 className={cn(toolRowClass(memoryActive), "opacity-55 hover:opacity-80")}
               >
-                <BookIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+                <SilanQuarterGlyph className="size-3.75" />
                 <span className="min-w-0 flex-1 truncate">{remembersLabel}</span>
               </button>
             }
@@ -444,7 +432,7 @@ export function SilanSidebarHeader({
             onClick={openRemembersPage}
             className={toolRowClass(memoryActive)}
           >
-            <BookIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
+            <SilanQuarterGlyph className="size-3.75" />
             <span className="min-w-0 flex-1 truncate">{remembersLabel}</span>
           </button>
         )}

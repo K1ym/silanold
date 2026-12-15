@@ -31,7 +31,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { silanEnvironmentSearch } from "../shell/silanSearch";
 import { silanEnvironmentSelectionAtom } from "../shell/silanShellState";
 import { useSilanSpaces } from "../spaces/silanSpacesQuery";
-import { getSilanEmptyPlateSvg } from "./botAssets";
 import { extractBotCommandErrorMessage, silanBots, useSilanBotWorkspace } from "./botOperations";
 import {
   deriveBotAvatarRingState,
@@ -42,11 +41,11 @@ import {
 } from "./botState.logic";
 import {
   BotProposalCard,
-  formatBotActivityShort,
+  formatBotShortRoleBadge,
   KeepTemporaryBotDialog,
 } from "./BotProposalAndKeepDialogs";
 import { CreateBotDialog } from "./CreateBotDialog";
-import { SilanBotAvatar, SilanGroupAvatar } from "./SilanBotAvatar";
+import { formatBotRunnerLabel, SilanBotAvatar, SilanGroupAvatar } from "./SilanBotAvatar";
 import { CreateGroupDialog } from "./SilanGroupPage";
 
 export { formatBotSourceBadge, KeepTemporaryBotDialog } from "./BotProposalAndKeepDialogs";
@@ -390,13 +389,14 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
               count: archivedSummary.visibleGroupCount,
             })
           : gt("Archived");
-  const noBotsSvg = getSilanEmptyPlateSvg("no-bots");
+  const totalBotCount = permanentBots.length + temporaryBots.length;
+
   return (
     <SidebarInset role="main" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron}>
         <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-          <h1 data-silan-display="" className="truncate text-sm font-medium">
-            {gt("Bots & Groups")}
+          <h1 data-silan-display="" className="truncate text-sm font-medium tabular-nums">
+            {totalBotCount > 0 ? `${gt("Bots")} · ${totalBotCount}` : gt("Bots")}
           </h1>
           {!isEmptyDirectory ? (
             <div className="flex shrink-0 items-center gap-2">
@@ -432,37 +432,26 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
       </WorkspacePageHeader>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="relative mx-auto flex max-w-195 flex-col gap-7 px-6 py-8">
+        <div className="relative mx-auto flex w-full max-w-160 flex-col gap-6 px-6 py-7">
           {workspace.isPending ? (
             <p className="text-sm text-muted-foreground" role="status">
               {gt("Loading Bot roster…")}
             </p>
           ) : workspace.error && roster === null ? (
-            <div className="flex items-center gap-3 rounded-xl border border-border p-4 text-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-border/75 py-3 text-sm">
               <span className="text-muted-foreground">{workspace.error}</span>
               <Button size="xs" variant="outline" onClick={workspace.refresh}>
                 {gt("Retry")}
               </Button>
             </div>
           ) : isEmptyDirectory ? (
-            <div
-              className="flex flex-col items-center justify-center gap-4 py-14 text-center"
-              data-testid="bots-empty-state"
-            >
-              {noBotsSvg ? (
-                <div
-                  data-silan-empty-plate=""
-                  aria-hidden="true"
-                  dangerouslySetInnerHTML={{ __html: noBotsSvg }}
-                />
-              ) : null}
-              <div className="max-w-md space-y-1.5">
-                <h2 data-silan-display="" className="text-lg font-medium text-foreground">
-                  {gt("No Bots yet")}
-                </h2>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <div className="flex flex-col items-start gap-3 py-10" data-testid="bots-empty-state">
+              <h2 data-silan-display="" className="text-base font-medium text-foreground">
+                {gt("No Bots yet")}
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
+                  size="sm"
                   variant="default"
                   onClick={() =>
                     void navigate({
@@ -471,10 +460,11 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
                     })
                   }
                 >
-                  <PlusIcon className="size-4" aria-hidden="true" />
+                  <PlusIcon className="size-3.5" aria-hidden="true" />
                   {gt("Create a Bot")}
                 </Button>
                 <Button
+                  size="sm"
                   variant="outline"
                   onClick={() =>
                     void navigate({
@@ -483,7 +473,7 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
                     })
                   }
                 >
-                  <BotIcon className="size-4" aria-hidden="true" />
+                  <BotIcon className="size-3.5" aria-hidden="true" />
                   {gt("Draft a Bot")}
                 </Button>
               </div>
@@ -492,8 +482,8 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
             <>
               {proposedBots.length > 0 ? (
                 <section className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-medium text-muted-foreground">
+                  <div className="flex items-center justify-between border-b border-border/75 pb-1.5">
+                    <h2 className="text-xs font-medium text-muted-foreground tabular-nums">
                       {gt("Draft proposals · {count}", { count: proposedBots.length })}
                     </h2>
                   </div>
@@ -525,58 +515,62 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
               ) : null}
 
               {permanentBots.length > 0 ? (
-                <section className="flex flex-col gap-3">
-                  <h2 className="text-xs font-medium text-muted-foreground">
-                    {gt("Permanent Bots · {count}", { count: permanentBots.length })}
-                  </h2>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <section className="flex flex-col">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/75 pb-1.5 text-2xs font-medium text-muted-foreground tabular-nums">
+                    <h2>{gt("Permanent Bots · {count}", { count: permanentBots.length })}</h2>
+                    <span className="hidden sm:inline">{gt("Access · Runner · Spaces")}</span>
+                  </div>
+                  <div className="divide-y divide-border/60">
                     {permanentBots.map((bot) => {
-                      const catName = categories.find((c) => c.id === bot.categoryId)?.name;
                       const joined = resolveBotJoinedSpaces(bot, spaces);
+                      const primarySpace = joined[0];
+                      const roleTag = primarySpace
+                        ? formatBotShortRoleBadge(primarySpace.role, primarySpace.access, gt)
+                        : (categories.find((c) => c.id === bot.categoryId)?.name ?? null);
+                      const runnerLabel = formatBotRunnerLabel(
+                        bot.defaultRunner,
+                        providerEntries,
+                      ).providerLabel;
                       return (
-                        <Link
-                          key={bot.id}
-                          to="/bots/$botId"
-                          params={{ botId: bot.id }}
-                          search={{ environmentId }}
-                          className="flex items-start gap-3 rounded-xl border border-border bg-card p-3.5 transition-colors hover:bg-secondary/40"
-                        >
-                          <SilanBotAvatar
-                            seed={bot.avatar.seed}
-                            state={deriveBotAvatarRingState(bot)}
-                            size={42}
-                            alt={bot.name}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                data-silan-display=""
-                                className="truncate text-sm font-medium text-foreground"
-                              >
-                                {bot.name}
-                              </span>
-                              {catName ? (
-                                <span className="rounded bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
-                                  {catName}
+                        <div key={bot.id} className="py-0.5">
+                          <Link
+                            to="/bots/$botId"
+                            params={{ botId: bot.id }}
+                            search={{ environmentId }}
+                            className="-mx-2 flex min-h-12 items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-silan-row"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <SilanBotAvatar
+                                seed={bot.avatar.seed}
+                                state={deriveBotAvatarRingState(bot)}
+                                size={26}
+                                alt={bot.name}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  data-silan-display=""
+                                  className="truncate text-sm leading-5 font-medium text-foreground"
+                                >
+                                  {bot.name}
+                                </div>
+                                <p className="truncate text-xs leading-4.5 text-muted-foreground">
+                                  {bot.summary}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                              {roleTag ? (
+                                <span className="inline-flex h-5 items-center rounded-sm bg-silan-mist px-1.5 text-2xs text-muted-foreground">
+                                  {roleTag}
                                 </span>
                               ) : null}
-                            </div>
-                            <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                              {bot.summary}
-                            </p>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-foreground/80">
-                              <span>{formatBotActivityShort(bot, gt)}</span>
+                              <span className="hidden sm:inline">{runnerLabel}</span>
                               {joined.length > 0 ? (
-                                <>
-                                  <span className="text-muted-foreground">·</span>
-                                  <span className="text-muted-foreground">
-                                    {gt("{count} spaces", { count: joined.length })}
-                                  </span>
-                                </>
+                                <span>{gt("{count} spaces", { count: joined.length })}</span>
                               ) : null}
                             </div>
-                          </div>
-                        </Link>
+                          </Link>
+                        </div>
                       );
                     })}
                   </div>
@@ -584,66 +578,67 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
               ) : null}
 
               {temporaryBots.length > 0 ? (
-                <section className="flex flex-col gap-3">
-                  <h2 className="text-xs font-medium text-muted-foreground">
-                    {gt("Temporary · {count}", {
-                      count: temporaryBots.length,
-                      $context: "silan temporary bots heading",
-                    })}
-                  </h2>
-                  <div className="flex flex-col gap-2">
+                <section className="flex flex-col">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/75 pb-1.5 text-2xs font-medium text-muted-foreground tabular-nums">
+                    <h2>
+                      {gt("Temporary · {count}", {
+                        count: temporaryBots.length,
+                        $context: "silan temporary bots heading",
+                      })}
+                    </h2>
+                  </div>
+                  <div className="divide-y divide-border/60">
                     {temporaryBots.map((bot) => {
                       const boundSpaceTitle = bot.spaceId
                         ? (spacesQuery.spacesById.get(bot.spaceId)?.title ?? null)
                         : null;
                       return (
-                        <div
-                          key={bot.id}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
-                        >
-                          <Link
-                            to="/bots/$botId"
-                            params={{ botId: bot.id }}
-                            search={{ environmentId }}
-                            className="flex min-w-0 flex-1 items-center gap-3"
-                          >
-                            <SilanBotAvatar
-                              seed={bot.avatar.seed}
-                              state={deriveBotAvatarRingState(bot)}
-                              size={38}
-                              alt={bot.name}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  data-silan-display=""
-                                  className="truncate text-sm font-medium text-foreground"
-                                >
-                                  {bot.name}
-                                </span>
-                                <span className="rounded bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
-                                  {boundSpaceTitle
-                                    ? `${temporaryBotLabel} · ${boundSpaceTitle}`
-                                    : temporaryBotLabel}
-                                </span>
+                        <div key={bot.id} className="py-0.5">
+                          <div className="-mx-2 flex min-h-12 items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-silan-row">
+                            <Link
+                              to="/bots/$botId"
+                              params={{ botId: bot.id }}
+                              search={{ environmentId }}
+                              className="flex min-w-0 flex-1 items-center gap-2.5"
+                            >
+                              <SilanBotAvatar
+                                seed={bot.avatar.seed}
+                                state={deriveBotAvatarRingState(bot)}
+                                size={26}
+                                alt={bot.name}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    data-silan-display=""
+                                    className="truncate text-sm leading-5 font-medium text-foreground"
+                                  >
+                                    {bot.name}
+                                  </span>
+                                  <span className="inline-flex h-5 items-center rounded-sm bg-silan-mist px-1.5 text-2xs text-muted-foreground">
+                                    {boundSpaceTitle
+                                      ? `${temporaryBotLabel} · ${boundSpaceTitle}`
+                                      : temporaryBotLabel}
+                                  </span>
+                                </div>
+                                <p className="truncate text-xs leading-4.5 text-muted-foreground">
+                                  {bot.summary}
+                                </p>
                               </div>
-                              <p className="truncate text-xs text-muted-foreground">
-                                {bot.summary}
-                              </p>
-                            </div>
-                          </Link>
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() =>
-                              void navigate({
-                                to: "/bots",
-                                search: { environmentId, keepBotId: bot.id },
-                              })
-                            }
-                          >
-                            {gt("Keep…", { $context: "silan keep bot button" })}
-                          </Button>
+                            </Link>
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              onClick={() =>
+                                void navigate({
+                                  to: "/bots",
+                                  search: { environmentId, keepBotId: bot.id },
+                                })
+                              }
+                            >
+                              {gt("Keep…", { $context: "silan keep bot button" })}
+                            </Button>
+                          </div>
                         </div>
                       );
                     })}
@@ -652,11 +647,11 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
               ) : null}
 
               {groups.length > 0 ? (
-                <section className="flex flex-col gap-3">
-                  <h2 className="text-xs font-medium text-muted-foreground">
-                    {gt("Active Groups · {count}", { count: groups.length })}
-                  </h2>
-                  <div className="flex flex-col gap-2">
+                <section className="flex flex-col">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/75 pb-1.5 text-2xs font-medium text-muted-foreground tabular-nums">
+                    <h2>{gt("Active Groups · {count}", { count: groups.length })}</h2>
+                  </div>
+                  <div className="divide-y divide-border/60">
                     {groups.map((group) => {
                       const leadLabel =
                         group.lead.kind === "silan"
@@ -666,47 +661,50 @@ export function SilanBotsLandingPage({ search }: { readonly search: BotsIndexSea
                         ? (spacesQuery.spacesById.get(group.spaceId)?.title ?? null)
                         : null;
                       return (
-                        <Link
-                          key={group.id}
-                          to="/groups/$groupId"
-                          params={{ groupId: group.id }}
-                          search={{ environmentId }}
-                          className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 transition-colors hover:bg-secondary/40"
-                        >
-                          <SilanGroupAvatar
-                            lead={group.lead}
-                            members={group.members}
-                            botsById={botsById}
-                            size={38}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                data-silan-display=""
-                                className="truncate text-sm font-medium text-foreground"
-                              >
-                                {group.title}
-                              </span>
-                              <span data-silan-mono="" className="text-xs text-muted-foreground">
+                        <div key={group.id} className="py-0.5">
+                          <Link
+                            to="/groups/$groupId"
+                            params={{ groupId: group.id }}
+                            search={{ environmentId }}
+                            className="-mx-2 flex min-h-12 items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-silan-row"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <SilanGroupAvatar
+                                lead={group.lead}
+                                members={group.members}
+                                botsById={botsById}
+                                size={26}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  data-silan-display=""
+                                  className="truncate text-sm leading-5 font-medium text-foreground"
+                                >
+                                  {group.title}
+                                </div>
+                                {group.goal ? (
+                                  <p className="truncate text-xs leading-4.5 text-muted-foreground">
+                                    {group.goal}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                              {spaceTitle ? (
+                                <span className="inline-flex h-5 items-center rounded-sm bg-silan-mist px-1.5 text-2xs text-muted-foreground">
+                                  {spaceTitle}
+                                </span>
+                              ) : null}
+                              <span className="hidden sm:inline">
                                 {gt("{lead} leads · {count} members", {
                                   lead: leadLabel,
                                   count:
                                     group.members.length + (group.lead.kind === "silan" ? 1 : 0),
                                 })}
                               </span>
-                              {spaceTitle ? (
-                                <span className="rounded bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
-                                  {spaceTitle}
-                                </span>
-                              ) : null}
                             </div>
-                            {group.goal ? (
-                              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                {group.goal}
-                              </p>
-                            ) : null}
-                          </div>
-                        </Link>
+                          </Link>
+                        </div>
                       );
                     })}
                   </div>

@@ -1,4 +1,8 @@
-import { SilanConversationId, SilanWorkObjectId } from "@t3tools/contracts/silan/domain";
+import {
+  SilanConversationId,
+  SilanSpaceId,
+  SilanWorkObjectId,
+} from "@t3tools/contracts/silan/domain";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -8,6 +12,7 @@ import { reopenClosedView } from "./reopenClosedView";
 import {
   hostRightPanel,
   migratePersistedRightPanelState,
+  openSilanMemoryPanel,
   parseSilanPanelRef,
   pullRequestSurface,
   pullRequestSurfaceId,
@@ -18,6 +23,7 @@ import {
   silanGroupPanelRef,
   silanNotesPanelRef,
   silanTopicPanelRef,
+  toggleSilanMemoryPanel,
   useRightPanelStore,
 } from "./rightPanelStore";
 
@@ -1466,5 +1472,51 @@ describe("rightPanelStore", () => {
         (s) => s.id,
       ),
     ).toEqual(["silan-work:work-1", "silan-note:note-spec"]);
+  });
+
+  it("opens, toggles, updates context, and persists the silan-memory surface", async () => {
+    const topicRef = silanTopicPanelRef(refA.environmentId, "conv-mem-1");
+    const spaceId = SilanSpaceId.make("space-billing");
+    const conversationId = SilanConversationId.make("conv-mem-1");
+
+    openSilanMemoryPanel(topicRef, { spaceId, conversationId, title: "Memory" });
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, topicRef),
+    ).toEqual({
+      id: "silan-memory",
+      kind: "silan-memory",
+      spaceId,
+      conversationId,
+      title: "Memory",
+    });
+
+    toggleSilanMemoryPanel(topicRef, { spaceId, conversationId });
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, topicRef)).toBeNull();
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, topicRef).isOpen,
+    ).toBe(false);
+
+    const nextSpaceId = SilanSpaceId.make("space-fiscal");
+    toggleSilanMemoryPanel(topicRef, { spaceId: nextSpaceId, conversationId });
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, topicRef),
+    ).toEqual({
+      id: "silan-memory",
+      kind: "silan-memory",
+      spaceId: nextSpaceId,
+      conversationId,
+      title: "Memory",
+    });
+
+    await reloadRightPanelStore();
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, topicRef),
+    ).toEqual({
+      id: "silan-memory",
+      kind: "silan-memory",
+      spaceId: nextSpaceId,
+      conversationId,
+      title: "Memory",
+    });
   });
 });

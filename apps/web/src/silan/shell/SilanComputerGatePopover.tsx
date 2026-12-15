@@ -10,14 +10,11 @@ import { cn } from "../../lib/utils";
 import { useRelayEnvironmentDiscovery } from "../../state/environments";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SilanQuarterGlyph } from "../onboarding/SilanBrandMarks";
 import {
   resolveSilanUnconnectedSkeletonCaption,
   type SilanUnconnectedNowMode,
 } from "./silanUnconnectedSidebar.logic";
-
-// Official assets/silan/symbol/silan-quarter.svg geometry (viewBox -1 -1 1 1).
-const SILAN_QUARTER_PATH =
-  "M-0.4261 -0.5864C-0.4315 -0.6224 -0.4329 -0.6576 -0.4295 -0.6913C-0.4235 -0.7518 -0.4017 -0.8073 -0.3641 -0.8536C-0.3265 -0.8998 -0.2732 -0.9369 -0.2098 -0.9619C-0.1688 -0.9782 -0.1236 -0.9893 -0.0769 -0.9952C-0.0554 -0.9794 -0.0288 -0.97 0 -0.97L0 -0.2C-0.1105 -0.2 -0.2 -0.1105 -0.2 0L-0.9623 0C-0.9717 -0.0305 -0.9776 -0.0634 -0.9797 -0.0977C-0.9824 -0.1418 -0.9791 -0.1882 -0.9703 -0.2344C-0.9375 -0.258 -0.9162 -0.2964 -0.9162 -0.3399C-0.9162 -0.3542 -0.9185 -0.3679 -0.9227 -0.3807C-0.9027 -0.4233 -0.8781 -0.4628 -0.85 -0.4968C-0.8066 -0.5493 -0.7549 -0.5886 -0.6993 -0.61C-0.6436 -0.6315 -0.5842 -0.6351 -0.5248 -0.6222C-0.4917 -0.615 -0.4586 -0.6027 -0.4261 -0.5864Z";
 
 export type SilanGatedFeatureKind = "notes" | "inbox" | "memories" | "spaces" | "topics" | "bots";
 
@@ -98,25 +95,17 @@ export function SilanComputerGatePopover({
         >
           <div data-silan-glass-pop="" className="flex w-60 flex-col gap-2 px-3.5 py-3 text-start">
             <div className="flex items-center gap-1.5 text-xs leading-4 font-medium text-foreground">
-              <svg
-                width="14"
-                height="14"
-                viewBox="-1 -1 1 1"
-                aria-hidden="true"
-                className="shrink-0 text-primary"
-              >
-                <path d={SILAN_QUARTER_PATH} fill="currentColor" />
-              </svg>
+              <SilanQuarterGlyph size={14} className="text-muted-foreground" />
               <span>{featureTitle(feature, gt)}</span>
             </div>
             <p className="m-0 text-2xs leading-4 text-muted-foreground">
               {signedOut ? (
                 <T context="silan computer gate popover signed out body">
-                  Sign in to sync your computer and unlock this.
+                  Sign in to connect your device.
                 </T>
               ) : (
                 <T context="silan computer gate popover signed in body">
-                  Open Silan on your computer to unlock this.
+                  Open Silan on your device to connect.
                 </T>
               )}
             </p>
@@ -178,7 +167,9 @@ export function SilanUnconnectedSidebarSkeleton({
   const captionKind = resolveSilanUnconnectedSkeletonCaption(mode);
   const caption =
     captionKind === "connect-to-unlock"
-      ? gt("Unlocks once a computer connects", { $context: "silan unconnected sidebar caption" })
+      ? gt("Available when a device is connected", {
+          $context: "silan unconnected sidebar caption",
+        })
       : gt("Syncs automatically when online", { $context: "silan unconnected sidebar caption" });
 
   const rows: ReadonlyArray<{

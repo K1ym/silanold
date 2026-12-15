@@ -27,7 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
+import { AttachmentStore } from "../ports/HostPort.ts";
 import { extractAttachmentMaterials, type SilanAttachmentServices } from "./SilanAttachments.ts";
 import type { SilanMaterial, SilanRunScope } from "./SilanRunStore.ts";
 
@@ -490,7 +490,7 @@ export const findUnreferencedAttachmentPaths = Effect.fn(
   const paths: string[] = [];
   for (const attachment of candidates) {
     if (referenced.has(attachment.id)) continue;
-    const resolved = resolveAttachmentPath({
+    const resolved = AttachmentStore.resolveAttachmentPath({
       attachmentsDir: services.config.attachmentsDir,
       attachment,
     });

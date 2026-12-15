@@ -10,11 +10,8 @@ import {
   type SilanStartWorkInput,
   type SilanWorkId,
 } from "@t3tools/contracts/silan/work";
-import {
-  type OrchestrationV2Run,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+import { type ProviderInteractionMode, type RuntimeMode } from "@t3tools/contracts";
+import type { SilanExecutionRun } from "@t3tools/contracts/silan/execution";
 import type {
   SilanBotAccessLevel,
   SilanBotId,
@@ -30,7 +27,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { RuntimeCredentialLeaseEntry } from "../../../secrets/RuntimeCredentialLease.ts";
+import type { RuntimeCredentialLease } from "../../ports/HostPort.ts";
 import * as SilanExecutionPort from "../port/SilanExecutionPort.ts";
 import { askRuleMatches, executorAllowed } from "../SilanDelegationScope.ts";
 import { SilanBotService, type PublishBotEvent } from "../SilanBotService.ts";
@@ -591,7 +588,9 @@ export function makeWorkStart({
             if (!ready) return yield* fail("sandboxUnavailable");
             yield* policy.withClaim(authorize, work.id, row.claimId, () => Effect.void);
           }
-          let runtimeCredentials: Array<RuntimeCredentialLeaseEntry> | undefined;
+          let runtimeCredentials:
+            | Array<RuntimeCredentialLease.RuntimeCredentialLeaseEntry>
+            | undefined;
           if (work.credentialBindings !== undefined && work.credentialBindings.length > 0) {
             if (credentials === undefined) {
               return yield* fail("credentialDenied");
@@ -683,7 +682,7 @@ export function makeWorkStart({
             );
         }),
       );
-      const launchedRun = (runs: ReadonlyArray<OrchestrationV2Run>) =>
+      const launchedRun = (runs: ReadonlyArray<SilanExecutionRun>) =>
         runs.find(
           ({ userMessageId }) =>
             userMessageId === workAttemptMessageId(work.id, delegation.attempt),

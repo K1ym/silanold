@@ -94,20 +94,6 @@ export interface SilanAvatarComposerManifest {
   readonly presets: ReadonlyArray<SilanComposerPreset>;
 }
 
-export interface SilanEmptyManifestItem {
-  readonly id: string;
-  readonly file: string;
-  readonly size: readonly [number, number];
-  readonly usageZh: string;
-  readonly usageEn: string;
-}
-
-export interface SilanEmptyManifest {
-  readonly version: number;
-  readonly stylesheet: string;
-  readonly items: ReadonlyArray<SilanEmptyManifestItem>;
-}
-
 export interface SilanComposerCropPosition {
   readonly widthPercent: number;
   readonly heightPercent: number;
@@ -121,10 +107,6 @@ export function parseAvatarsManifest(rawJson: string): SilanAvatarsManifest {
 
 export function parseAvatarComposerManifest(rawJson: string): SilanAvatarComposerManifest {
   return JSON.parse(rawJson) as SilanAvatarComposerManifest;
-}
-
-export function parseEmptyManifest(rawJson: string): SilanEmptyManifest {
-  return JSON.parse(rawJson) as SilanEmptyManifest;
 }
 
 export function parseComposerSeed(

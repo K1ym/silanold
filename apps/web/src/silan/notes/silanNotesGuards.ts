@@ -12,15 +12,15 @@ import {
   captureSilanBlockDeleteSnapshot,
   planSilanNoteLifecycleGuard,
   type SilanNoteBlockAuthorRecord,
-} from "./silanNotes.logic";
+} from "./silanNotesEditing.logic";
 import {
   clearSilanRestoredBlockAuthors,
   recordSilanRestoredBlockAuthor,
 } from "./silanNotesStorage";
 
-export const SILAN_NOTE_COLLAPSE_MS = 140;
+const SILAN_NOTE_COLLAPSE_MS = 140;
 
-export function prefersReducedMotion(): boolean {
+function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
