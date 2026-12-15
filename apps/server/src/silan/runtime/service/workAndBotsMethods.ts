@@ -189,8 +189,9 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     );
     return { ...approval.result, ...execution };
   });
-  const drainQueuedWork =
-    delegation?.drainQueuedWork(publishWorkChange, publishLiveEvent) ?? Effect.void;
+  const drainQueuedWork = Effect.suspend(
+    () => delegation?.drainQueuedWork(publishWorkChange, publishLiveEvent) ?? Effect.void,
+  );
   const revokeWork = Effect.fn("SilanService.revokeWork")(
     (caller: SilanStore.SilanCaller, input: SilanDecideWorkInput) =>
       decideWork(caller, input, false),
