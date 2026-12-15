@@ -113,8 +113,8 @@ it("scopes Notes styles and follows the live T3 appearance through a body portal
 
     await expect.element(menu).toHaveAttribute("data-theme", "dark");
     expect(surface.getAttribute("data-theme")).toBe("dark");
-    expect(getComputedStyle(surface).backgroundColor).toBe("rgb(27, 27, 30)");
-    expect(getComputedStyle(portal).backgroundColor).toBe("rgb(36, 36, 36)");
+    expect(getComputedStyle(surface).backgroundColor).toBe("rgb(30, 30, 33)");
+    expect(getComputedStyle(portal).backgroundColor).toBe("rgb(38, 38, 42)");
     expect(getComputedStyle(portal).colorScheme).toBe("dark");
     expect(outsideStyles(document.body).paper).toBe("");
     expect(outsideStyles(outside).notesFont).toBe("");

@@ -3301,9 +3301,7 @@ describe("SilanBotFlows browser interactions", () => {
     const spaceDialog = page.getByRole("dialog", { name: "New space" });
     await waitForSettledPopup(spaceDialog);
 
-    const spaceTitleInput = spaceDialog.getByPlaceholder(
-      "e.g. Q4 pricing experiment, Firmware serial protocol…",
-    );
+    const spaceTitleInput = spaceDialog.getByPlaceholder("Space name");
     await expect.element(spaceTitleInput).toHaveFocus();
     await userEvent.fill(spaceTitleInput, "Release Space");
     await userEvent.click(spaceDialog.getByRole("button", { name: "Create space" }));

@@ -170,9 +170,9 @@ describe("SilanPaper & NotesSurface shared typography", () => {
 
       const mistCard = screen.container.querySelector("[data-silan-paper-card='mist']")!;
       const surface = screen.container.querySelector("[data-silan-notes-surface]")!;
-      expect(getComputedStyle(surface).backgroundColor).toBe("rgb(27, 27, 30)");
-      expect(getComputedStyle(mistCard).backgroundColor).toBe("rgb(36, 36, 36)");
-      expect(getComputedStyle(noteCallout).backgroundColor).toBe("rgb(36, 36, 36)");
+      expect(getComputedStyle(surface).backgroundColor).toBe("rgb(30, 30, 33)");
+      expect(getComputedStyle(mistCard).backgroundColor).toBe("rgb(38, 38, 42)");
+      expect(getComputedStyle(noteCallout).backgroundColor).toBe("rgb(38, 38, 42)");
     } finally {
       setAppearanceMode(previousAppearance);
     }
