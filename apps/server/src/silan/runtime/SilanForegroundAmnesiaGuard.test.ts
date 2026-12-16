@@ -311,16 +311,7 @@ it.effect("excludes superseded memories from hydrated run memoryUses citations",
     if (toolReplies.length > 0) return reply("Noted.");
     turn += 1;
     if (turn === 1) return batch(save("团团：三岁"));
-    return batch([
-      "saveMemory",
-      {
-        action: "revise",
-        replacesMemoryId: oldMemoryId,
-        kind: "fact",
-        text: "团团：四岁",
-        quote: "团团：四岁",
-      },
-    ]);
+    return batch(save("团团：四岁"));
   });
   return Effect.gen(function* () {
     const { send, service } = yield* create();
