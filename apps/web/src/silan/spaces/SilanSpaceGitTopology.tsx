@@ -61,7 +61,7 @@ function formatLaneCaption(lane: SpaceTopologyLane, gt: ReturnType<typeof useGT>
   switch (lane.kind) {
     case "merged":
       return lane.mergedShortSha
-        ? gt("Fast-forward merged into {branch} @ {sha}", {
+        ? gt("Merged into {branch} @ {sha}", {
             branch: lane.targetBranch,
             sha: lane.mergedShortSha,
           })
@@ -662,7 +662,7 @@ export function SilanSpaceGitTopology({
                 disabled={busyWorkId !== null}
                 onClick={() => void handleRebase(actionableLane)}
               >
-                <T>Rebase</T>
+                <T>Sync main into branch</T>
               </Button>
             ) : null}
             {actionableLane.canFastForwardMerge && canMergePerm ? (

@@ -332,6 +332,24 @@ export function makeWorkPolicyApproval({
           sourceRun.conversationId !== source.conversationId
         )
           return yield* fail("denied");
+        if (!proposal.mcpOperation) {
+          const [stopped] = yield* sql`
+            SELECT 1 FROM silan_work w
+            LEFT JOIN silan_work_delegations d ON d.work_id = w.id
+              AND d.attempt = (SELECT MAX(attempt) FROM silan_work_delegations WHERE work_id = w.id)
+            WHERE w.environment_id = ${owner.environmentId} AND w.owner_scope = ${owner.ownerScope}
+              AND w.principal_id = ${owner.principalId} AND w.conversation_id = ${source.conversationId}
+              AND (w.status = 'revoked' OR (d.status = 'cancelled' AND d.stop_command_id IS NOT NULL))
+              AND (
+                ((w.source_run_id = ${source.id} OR json_extract(d.delegation_json,'$.requestedByRunId') = ${source.id})
+                  AND (lower(json_extract(w.work_json,'$.title')) = lower(${proposal.title})
+                    OR lower(json_extract(w.work_json,'$.goal')) = lower(${proposal.goal})))
+                OR EXISTS (SELECT 1 FROM silan_coordinator_events e
+                  WHERE e.work_id = w.id AND e.kind = 'work_cancelled' AND e.claimed_by_run_id = ${source.id}))
+            LIMIT 1
+          `;
+          if (stopped) return yield* fail("denied");
+        }
         const inputPrefix = resolvedProjectId !== undefined ? ".t3-silan-inputs/inputs" : "inputs";
         const materialIds = proposal.materialIds ?? [];
         const materials =

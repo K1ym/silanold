@@ -252,8 +252,28 @@ const make = Effect.gen(function* () {
     ...results,
     decideResult: (...args: Parameters<typeof results.decideResult>) =>
       withLifecycle(results.decideResult(...args)).pipe(Effect.tap(() => notifyCoordinatorEvents)),
-    list: attempts.list,
-    check: attempts.check,
+    list: Effect.fn("SilanDelegationService.listWithMerges")(function* (
+      ...[authorize, input]: Parameters<typeof attempts.list>
+    ) {
+      const owner = yield* authorize;
+      const { works } = yield* attempts.list(Effect.succeed(owner), input);
+      return {
+        works: yield* Effect.forEach(
+          works,
+          (work) => gitHandoffOps.syncExternalMerge(owner, work),
+          { concurrency: 2 },
+        ),
+      };
+    }),
+    check: Effect.fn("SilanDelegationService.checkWithMerge")(function* (
+      ...[authorize, input]: Parameters<typeof attempts.check>
+    ) {
+      const owner = yield* authorize;
+      return yield* gitHandoffOps.syncExternalMerge(
+        owner,
+        yield* attempts.check(Effect.succeed(owner), input),
+      );
+    }),
     listWorkFileSnapshots: Effect.fn("SilanDelegationService.listWorkFileSnapshots")(
       function* (authorize: Authorize, input: { readonly workId: SilanWorkId }) {
         const owner = yield* authorize;

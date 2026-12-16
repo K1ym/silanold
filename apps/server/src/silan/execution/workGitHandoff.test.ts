@@ -165,6 +165,12 @@ const testProviders: ReadonlyArray<ServerProvider> = [
     auth: { status: "authenticated" },
     models: [
       {
+        slug: "quick-preview-free",
+        name: "Quick preview",
+        isDefault: true,
+        isCustom: false,
+      },
+      {
         slug: "gemini-4-neon",
         name: "Gemini 4 Neon",
         isCustom: false,
@@ -693,6 +699,7 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
           const agExec = executors.find((e) => e.instanceId === antigravityInstanceId);
           assert.ok(codexExec);
           assert.ok(agExec);
+          expect(agExec.model).toBe("gemini-4-neon");
           assert.strictEqual(codexExec.optionDescriptors?.[0]?.id, "reasoningEffort");
           assert.strictEqual(agExec.optionDescriptors?.[0]?.id, "thought_level");
           assert.strictEqual(codexExec.models?.[0]?.optionDescriptors?.[0]?.id, "reasoningEffort");
@@ -1349,16 +1356,14 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             assert.strictEqual(failedGateErr.reason, "gateReceiptRequired");
           }
 
-          // Record passing gate receipt for new SHA.
-          const gateRecorded = yield* delegation.recordWorkGateReceipt(owner, {
+          const gateRecorded = yield* delegation.runWorkGate(owner, {
             workId: publicWork.id,
             headCommit: newHeadCommit,
-            kind: "gate-explicit",
-            targetPaths: ["apps/server/src/silan/execution"],
-            exitCode: 0,
-            allPassed: true,
-            summary: "[gate] ALL PASSED",
+            kind: "explicit-gate",
+            targetPaths: [],
           });
+          expect(gateRecorded.receipt.kind).toBe("git-cleanliness");
+          expect(gateRecorded.receipt.allPassed).toBe(true);
           assert.strictEqual(gateRecorded.receipt.headCommit, newHeadCommit);
 
           // Missing high-risk acknowledgement is rejected with highRiskPathConfirmationRequired!
@@ -1505,6 +1510,65 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             yield* runGit(git, conflictWork.resource.directory, ["rev-parse", "HEAD"]),
             conflictOrigHead,
           );
+          const lookup = { conversationId, workId: conflictWork.id };
+          const before = yield* delegation.check(Effect.succeed(owner), lookup);
+          expect(before.delegation?.result?.mergeReceipt).toBeUndefined();
+          yield* runGit(git, publicRepoDir, [
+            "merge",
+            "--no-edit",
+            "-X",
+            "theirs",
+            conflictOrigHead,
+          ]);
+          const synced = yield* delegation.check(Effect.succeed(owner), lookup);
+          expect(synced.delegation?.result?.mergeReceipt).toMatchObject({
+            mergedCommit: conflictOrigHead,
+            targetBranch: "main",
+          });
+          expect(synced.status).toBe("completed");
+          // A manual stop must survive another proposal in this same foreground run.
+          const authorize = Effect.succeed(owner);
+          const propose = (key: string) =>
+            policy.propose(authorize, { conversationId, id: sourceRunId }, CommandId.make(key), {
+              title: "Research",
+              goal: "Read the report",
+              categories: ["read"],
+              mountId: mountPublic.id,
+              budget: 1,
+              expiresInMinutes: 30,
+              askUser: true,
+            });
+          const work = (yield* propose("first")).result.work;
+          const approved = (yield* policy.decide(
+            authorize,
+            {
+              workId: work.id,
+              conversationId,
+              expectedRevision: work.revision,
+              commandId: CommandId.make("accept"),
+            },
+            true,
+          )).result.work;
+          const started = (yield* delegation.start(
+            authorize,
+            {
+              workId: work.id,
+              conversationId,
+              expectedRevision: approved.revision,
+              commandId: CommandId.make("start"),
+              instanceId: codexInstanceId,
+              model: "gpt-6.2-astra",
+            },
+            () => Effect.void,
+          )).result.work;
+          yield* delegation.cancel(authorize, {
+            workId: work.id,
+            conversationId,
+            expectedRevision: started.revision,
+            commandId: CommandId.make("stop"),
+            attempt: 1,
+          });
+          expect(yield* Effect.flip(propose("duplicate"))).toMatchObject({ reason: "denied" });
         }).pipe(Effect.provide(harness.layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

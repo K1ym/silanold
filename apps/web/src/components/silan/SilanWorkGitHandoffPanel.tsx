@@ -1,3 +1,4 @@
+import { WorkMergeFallback } from "./WorkMergeFallback";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -322,10 +323,10 @@ export function SilanWorkGitHandoffPanel({
     void loadDiffPage({ pathPrefix: null });
   };
 
-  const handleRunGate = async (event: FormEvent) => {
-    event.preventDefault();
-    const trimmedScript = gateScriptPath.trim();
-    if (!trimmedScript || busy || !canRunGate) return;
+  const handleRunGate = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const trimmedScript = event ? gateScriptPath.trim() : "";
+    if (busy || !canRunGate) return;
     setPendingAction("gate");
     setActionError(null);
     setActionNotice(null);
@@ -336,10 +337,12 @@ export function SilanWorkGitHandoffPanel({
       input: {
         workId: effectiveWork.id,
         headCommit: gitHandoff.headCommit,
-        kind: gateKind.trim() || "hostGate",
-        scriptPath: trimmedScript,
-        targetPaths: parseGateTargetPaths(gateTargetsRaw),
-        ...(selectedCredentialIds.length > 0 ? { credentialIds: [...selectedCredentialIds] } : {}),
+        kind: trimmedScript ? gateKind.trim() || "hostGate" : "explicit-gate",
+        ...(trimmedScript ? { scriptPath: trimmedScript } : {}),
+        targetPaths: trimmedScript ? parseGateTargetPaths(gateTargetsRaw) : [],
+        ...(trimmedScript && selectedCredentialIds.length > 0
+          ? { credentialIds: [...selectedCredentialIds] }
+          : {}),
       },
     });
     setPendingAction(null);
@@ -503,7 +506,9 @@ export function SilanWorkGitHandoffPanel({
               onClick={() => void handleRebase()}
             >
               <RefreshCwIcon className="size-3" aria-hidden="true" />
-              <span>{pendingAction === "rebase" ? gt("Rebasing…") : gt("Rebase onto target")}</span>
+              <span>
+                {pendingAction === "rebase" ? gt("Rebasing…") : gt("Sync main into branch")}
+              </span>
             </Button>
           ) : null}
         </div>
@@ -570,6 +575,7 @@ export function SilanWorkGitHandoffPanel({
         gateLogExpanded={gateLogExpanded}
         onToggleGateLog={() => setGateLogExpanded((prev) => !prev)}
         gateFormOpen={gateFormOpen}
+        onRunDefault={() => void handleRunGate()}
         onToggleGateForm={() => setGateFormOpen((prev) => !prev)}
         gateScriptPath={gateScriptPath}
         onChangeGateScriptPath={setGateScriptPath}
@@ -634,6 +640,7 @@ export function SilanWorkGitHandoffPanel({
 
       {!mergeReceipt ? (
         <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+          <WorkMergeFallback work={effectiveWork} />
           {blockingHint ? (
             <p data-silan-git-merge-hint="" className="text-2xs text-muted-foreground">
               {blockingHint}
@@ -650,7 +657,7 @@ export function SilanWorkGitHandoffPanel({
               >
                 <RefreshCwIcon className="size-3" aria-hidden="true" />
                 <span>
-                  {pendingAction === "rebase" ? gt("Rebasing…") : gt("Rebase onto target")}
+                  {pendingAction === "rebase" ? gt("Rebasing…") : gt("Sync main into branch")}
                 </span>
               </Button>
             ) : null}
@@ -675,7 +682,7 @@ export function SilanWorkGitHandoffPanel({
                   disabled={busy}
                   onClick={onAcceptWithoutMerge}
                 >
-                  <T>Accept without merge</T>
+                  <T>Accept (keep on branch)</T>
                 </Button>
               ) : null}
               <button

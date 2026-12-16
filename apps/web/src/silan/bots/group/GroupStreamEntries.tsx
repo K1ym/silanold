@@ -437,6 +437,9 @@ export function GroupBotStreamEntryView({
 
   return (
     <div className="flex flex-col gap-4">
+      {assignment.groupPrompt && !silanUserTexts.has(assignment.groupPrompt) ? (
+        <GroupUserBubble text={assignment.groupPrompt} knownNames={knownMentionNames} />
+      ) : null}
       {directUserMessages.length > 1
         ? directUserMessages
             .slice(1)
@@ -472,7 +475,13 @@ export function GroupBotStreamEntryView({
             </span>
           </div>
 
-          {assistantMessages.length > 0 ? (
+          {assignment.groupReply ? (
+            <ChatMarkdown text={assignment.groupReply} cwd={undefined} />
+          ) : assignment.groupPrompt ? (
+            <p className="text-sm text-muted-foreground">
+              {running ? gt("Working…") : gt("No reply. Send the message again to retry.")}
+            </p>
+          ) : assistantMessages.length > 0 ? (
             <div data-silan-grp-mtx="" className="flex flex-col gap-2">
               {assistantMessages.slice(-2).map((msgItem) => (
                 <div key={msgItem.id}>

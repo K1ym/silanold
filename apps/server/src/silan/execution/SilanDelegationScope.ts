@@ -120,7 +120,7 @@ export function evaluateSelfApproval(input: SelfApprovalInput): SelfApprovalVerd
   const { settings } = input;
   const pendingReasons: SilanWorkPendingReason[] = [];
   if (settings.approval === "user") pendingReasons.push("approvalMode");
-  if (input.askUser) pendingReasons.push("userRequested");
+  if (input.askUser || input.executorKind === "silanMcp") pendingReasons.push("userRequested");
   if ((input.credentialBindings?.length ?? 0) > 0) pendingReasons.push("credentialUse");
   const matchedAskRule = settings.askBefore.find((rule) =>
     askRuleMatches(rule, {

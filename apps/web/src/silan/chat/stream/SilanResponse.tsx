@@ -56,6 +56,7 @@ import {
   partitionCitationGroupEntities,
   resolveTurnCitations,
 } from "./citations.logic";
+import { SilanWorkNotices } from "./SilanWorkNotices";
 import { ForkMessage } from "./ForkMessage";
 import { SilanResponseText } from "./SilanResponseText";
 import { SilanOpenUiActionsProvider } from "../inlineBlocks/SilanOpenUiBlocks";
@@ -312,6 +313,9 @@ export function SilanResponse({
   return (
     <SilanOpenUiActionsProvider value={openUiActions}>
       <article className="group/silan-reply flex min-w-0 flex-col gap-2.5" aria-label="Silan">
+        {anchoredWorks?.map((work) => (
+          <SilanWorkNotices key={work.id} work={work} environmentId={environmentId} />
+        ))}
         {run.materialNames.length ? (
           <p className="text-xs text-muted-foreground">
             <T>Saved text attachments</T>

@@ -225,6 +225,7 @@ export function SilanWorkGitGateSection({
   runningGate,
   gateLogExpanded,
   onToggleGateLog,
+  onRunDefault,
   gateFormOpen,
   onToggleGateForm,
   gateScriptPath,
@@ -246,6 +247,7 @@ export function SilanWorkGitGateSection({
   readonly runningGate: boolean;
   readonly gateLogExpanded: boolean;
   readonly onToggleGateLog: () => void;
+  readonly onRunDefault: () => void;
   readonly gateFormOpen: boolean;
   readonly onToggleGateForm: () => void;
   readonly gateScriptPath: string;
@@ -277,7 +279,11 @@ export function SilanWorkGitGateSection({
               className="inline-flex items-center gap-1.5 font-medium text-foreground"
             >
               <i className="inline-block size-1.5 shrink-0 rounded-full bg-silan-ok" />
-              <span>{gt("Gate passed")}</span>
+              <span>
+                {gateStatus.receipt.kind === "git-cleanliness"
+                  ? gt("Git checks passed · No tests ran")
+                  : gt("Gate passed")}
+              </span>
             </span>
           ) : gateStatus.kind === "failed" ? (
             <span
@@ -305,7 +311,9 @@ export function SilanWorkGitGateSection({
               className="inline-flex items-center gap-1.5 text-muted-foreground"
             >
               <i className="inline-block size-1.5 shrink-0 rounded-full bg-muted-foreground/45" />
-              <span>{gt("No host gate receipt yet")}</span>
+              <span>
+                {gt("Run the configured gate or use built-in Git checks if none is configured.")}
+              </span>
             </span>
           )}
 
@@ -329,16 +337,21 @@ export function SilanWorkGitGateSection({
             </InlineButton>
           ) : null}
           {!isMerged && canRunGate ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="secondary"
-              disabled={busy}
-              onClick={onToggleGateForm}
-            >
-              <PlayIcon className="size-3" aria-hidden="true" />
-              <span>{gt("Run gate")}</span>
-            </Button>
+            <>
+              <InlineButton tone="muted" onClick={onToggleGateForm}>
+                {gt("Custom script")}
+              </InlineButton>
+              <Button
+                type="button"
+                size="xs"
+                variant="secondary"
+                disabled={busy}
+                onClick={onRunDefault}
+              >
+                <PlayIcon className="size-3" aria-hidden="true" />
+                <span>{runningGate ? gt("Running gate…") : gt("Run gate")}</span>
+              </Button>
+            </>
           ) : null}
         </div>
       </div>

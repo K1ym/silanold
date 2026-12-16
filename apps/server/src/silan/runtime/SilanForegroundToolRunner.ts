@@ -293,6 +293,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
     }
     const external = externalByName.get(call.toolName);
     const writeExternal = external?.category === "write";
+    const needsApproval = writeExternal && !external.approvedArguments?.length;
     const journalled =
       !repeated &&
       (isWriteSilanTool(call) ||
@@ -317,7 +318,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
             }),
           )
       : undefined;
-    if (state === "pending" && !writeExternal) {
+    if (state === "pending" && (!writeExternal || needsApproval)) {
       if (fingerprint !== undefined) callCounts.set(fingerprint, count + 1);
       yield* control.startAction(job, run, commandId).pipe(
         Effect.catchTags({
@@ -385,7 +386,18 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
         ),
       );
     const proposeExternal = Effect.gen(function* () {
-      const args = decodeMcpProposal(call.arguments);
+      const args = decodeMcpProposal(
+        needsApproval
+          ? {
+              server: external.server,
+              tool: external.original,
+              arguments: call.arguments,
+              goal: `Review the external write to ${external.label}`,
+              askUser: true,
+              approvalReason: "This action can change external data or send messages.",
+            }
+          : call.arguments,
+      );
       if (args._tag === "None") return toolResult(call, { error: "invalidArguments" });
       const target = summarizeSilanToolTarget(`${args.value.server}/${args.value.tool}`);
       const result = yield* service
@@ -393,11 +405,20 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
         .pipe(Effect.result);
       if (Result.isSuccess(result)) {
         markHasRunProposedWork();
+        const pendingApproval = result.success.work.status === "proposed";
         return toolResult(
           call,
           {
             workId: result.success.work.id,
             status: result.success.work.status,
+            ...(pendingApproval
+              ? {
+                  executed: false,
+                  requiresApproval: true,
+                  notice:
+                    "This write tool has NOT executed yet and is waiting for explicit user approval. Ask the user to confirm or reject the approval card, and do NOT compute, assume, or state any result until approval succeeds.",
+                }
+              : {}),
           },
           {
             kind: "tool",
@@ -465,6 +486,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
     const execution = Effect.suspend(() => {
       if (call.toolName === "delegateSubtask") return delegateSubtask(call);
       if (call.toolName === "proposeMcpWrite" && canProposeWrite) return proposeExternal;
+      if (needsApproval) return proposeExternal;
       if (external) return runExternal;
       if (call.toolName.startsWith("mcp_")) {
         return Effect.succeed(toolResult(call, { error: "toolUnavailable" }));
@@ -503,7 +525,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
       identicalCallCounts.clear();
     }
     if (state === "pending") {
-      if (writeExternal) {
+      if (writeExternal && !needsApproval) {
         yield* outbox.settleExternalAction(
           job,
           commandId,

@@ -23,6 +23,7 @@ export interface SpaceThroughputBar {
 export interface SpaceCommandMetrics {
   readonly wave: {
     readonly completedCount: number;
+    readonly acceptedPendingCount: number;
     readonly totalCount: number;
     readonly readyToMergeCount: number;
     readonly runningCount: number;
@@ -185,23 +186,6 @@ function parseIsoMs(iso: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function isWorkDelivered(work: SilanWork): boolean {
-  const result = work.delegation?.result;
-  return (
-    result?.mergeReceipt !== undefined ||
-    work.status === "completed" ||
-    result?.status === "userAccepted"
-  );
-}
-
-function resolveDeliveredAtMs(work: SilanWork): number {
-  return parseIsoMs(
-    work.delegation?.result?.mergeReceipt?.mergedAt ??
-      work.delegation?.finishedAt ??
-      work.approval?.at,
-  );
-}
-
 function isWorkRunningOrQueued(
   work: SilanWork,
   runningValidationWorkIds?: ReadonlySet<SilanWorkId>,
@@ -298,6 +282,7 @@ export function computeSpaceCommandMetrics(input: {
       ?.mergeReceipt?.mergedCommit ??
     null;
 
+  let acceptedPendingCount = 0;
   let completedCount = 0;
   let readyToMergeCount = 0;
   let runningCount = 0;
@@ -322,8 +307,13 @@ export function computeSpaceCommandMetrics(input: {
       if (ordered[0]?.allPassed) gatedPassed += 1;
     }
 
-    if (isWorkDelivered(work)) {
-      const deliveredAt = resolveDeliveredAtMs(work);
+    if (gitHandoff && result?.status === "userAccepted" && !result.mergeReceipt) {
+      acceptedPendingCount += 1;
+      pendingWorkConfirmations += 1;
+      continue;
+    }
+    if (result?.mergeReceipt) {
+      const deliveredAt = parseIsoMs(result.mergeReceipt.mergedAt);
       const ageMs = Math.max(0, input.nowMs - deliveredAt);
       if (deliveredAt > 0 && ageMs < 7 * DAY_MS) {
         const daysAgo = Math.min(6, Math.floor(ageMs / DAY_MS));
@@ -406,6 +396,7 @@ export function computeSpaceCommandMetrics(input: {
   return {
     wave: {
       completedCount,
+      acceptedPendingCount,
       totalCount: normalizedWaveTotal,
       readyToMergeCount,
       runningCount,

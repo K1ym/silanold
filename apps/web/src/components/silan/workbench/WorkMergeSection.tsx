@@ -1,3 +1,4 @@
+import { WorkMergeFallback } from "../WorkMergeFallback";
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -187,7 +188,7 @@ export function WorkMergeSection({
               className="size-3.5 shrink-0 text-silan-ok-foreground"
             />
             <span className="font-medium text-foreground">
-              {gt("Fast-forward merged into {branch}", { branch: mergeReceipt.targetBranch })}
+              {gt("Merged into {branch}", { branch: mergeReceipt.targetBranch })}
             </span>
             <span data-silan-mono="" className="text-muted-foreground">
               {shortGitSha(mergeReceipt.mergedCommit)}
@@ -217,6 +218,7 @@ export function WorkMergeSection({
         </div>
       ) : (
         <>
+          <WorkMergeFallback work={work} />
           {gitHandoff.highRiskPaths.length > 0 ? (
             <div data-silan-git-high-risk="" className="mb-4 flex flex-col gap-2.5">
               {gitHandoff.highRiskPaths.map((filePath) => {
@@ -292,7 +294,7 @@ export function WorkMergeSection({
                   disabled={busy}
                   onClick={onAcceptWithoutMerge}
                 >
-                  <T>Accept without merge</T>
+                  <T>Accept (keep on branch)</T>
                 </Button>
               ) : null}
               <button

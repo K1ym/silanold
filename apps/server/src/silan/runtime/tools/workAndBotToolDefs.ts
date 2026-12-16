@@ -39,7 +39,7 @@ const workEvidenceProperty = { type: "string", maxLength: SILAN_WORK_MAX_EVIDENC
 export const proposeMcpWriteTool = {
   name: "proposeMcpWrite",
   description:
-    "Propose one enabled external MCP write listed under externalMcp.proposableWrites. Pass its server and tool names with exact arguments, and explain the intended effect in the goal. Pending writes surface in chat and Now (此刻). askUser true keeps it pending for the user; false self-approves inside the configured delegation scope (an explicit current request naming the exact target/recipient and message already authorizes askUser false). Always give a one-line approvalReason and declare every matching actions label.",
+    "Propose one enabled external MCP write listed under externalMcp.proposableWrites. Pass its server and tool names with exact arguments, and explain the intended effect in the goal. Each external write requires explicit user approval. Set askUser to true and explain the risk. Wait for approval before calling the tool with exactly the approved arguments.",
   parameters: {
     type: "object",
     properties: {
@@ -49,14 +49,13 @@ export const proposeMcpWriteTool = {
       goal: { type: "string" },
       askUser: {
         type: "boolean",
-        description:
-          "true keeps it pending for the user; false self-approves within the configured scope.",
+        description: "Always true for external writes.",
       },
       approvalReason: {
         type: "string",
         minLength: 1,
         maxLength: SILAN_WORK_MAX_APPROVAL_REASON_LENGTH,
-        description: "One line: why you asked, or why you self-approved.",
+        description: "Explain the effect and risk of this write.",
       },
       actions: {
         type: "array",

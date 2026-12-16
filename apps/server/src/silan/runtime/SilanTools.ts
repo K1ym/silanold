@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts/silan/protocol";
 import * as Effect from "effect/Effect";
 
+import { executeSpaceTool, spaceToolEntries, type SpaceToolActions } from "./tools/spaceTools.ts";
 import {
   executeMaterialAndCredentialTool,
   findConversationsToolEntry,
@@ -79,6 +80,7 @@ export {
 // authorized tool even when it is not mounted.
 
 export type SilanToolGroup =
+  | "spaces"
   | "memory"
   | "notes"
   | "work"
@@ -91,6 +93,7 @@ export type SilanToolGroup =
   | "search";
 
 export const SILAN_TOOL_GROUPS: Record<SilanToolGroup, ReadonlyArray<string>> = {
+  spaces: ["space.create", "space.updateProgress"],
   memory: ["searchMemory", "openMemory", "readMemoryEvidence", "saveMemory", "proposeWorkingRule"],
   notes: [
     "findNotes",
@@ -156,7 +159,7 @@ const SILAN_CORE_TOOLS: ReadonlyArray<string> = [
 export const discoverSilanToolsTool: SilanModelToolDefinition = {
   name: "discoverSilanTools",
   description:
-    "Find and activate Silan tools for the next round. Categories: memory, notes, work, workGit, bots, credentials, temporal, conversations, recall, search. Returns the matched group names and tool names; activated tools become callable immediately after this call.",
+    "Find and activate Silan tools for the next round. Categories: spaces, memory, notes, work, workGit, bots, credentials, temporal, conversations, recall, search. Returns the matched group names and tool names; activated tools become callable immediately after this call.",
   parameters: {
     type: "object",
     properties: {
@@ -175,6 +178,7 @@ export const discoverSilanToolsTool: SilanModelToolDefinition = {
 const toolInventory: ReadonlyArray<SilanToolInventoryEntry> = [
   ...leadingMaterialToolEntries,
   ...coreMemoryToolEntries,
+  ...spaceToolEntries,
   ...workAndBotToolEntries,
   ...workGitAndValidationToolEntries,
   proposeWorkingRuleToolEntry,
@@ -208,6 +212,7 @@ const BOT_FORBIDDEN_TOOLS = new Set<string>([
   "listCredentials",
   "proposeWorkingRule",
   "proposeMcpWrite",
+  ...SILAN_TOOL_GROUPS.spaces,
   "proposeWork",
   ...workFollowUpTools,
   "listAvailableExecutors",
@@ -285,6 +290,7 @@ export function isWriteSilanTool(call: SilanModelToolCall) {
 }
 
 const TOOL_GROUP_ALIASES: Record<SilanToolGroup, ReadonlyArray<string>> = {
+  spaces: ["space", "spaces", "空间", "进度", "progress"],
   memory: [
     "memory",
     "memories",
@@ -450,6 +456,7 @@ const INTENT_PATTERNS: ReadonlyArray<readonly [SilanToolGroup, RegExp]> = [
     "work",
     /@\w|代码|文件|目录|仓库|分支|提交|合并|部署|编译|实现|修复|重构|任务|\bgit\b|\bdiff\b|\bbranch\b|\bcommit\b|\bmerge\b|\bdeploy\b|\bbuild\b|\bimplement\b|\brefactor\b|\brepo\b|\bfile\b|\bfolder\b|\bdelegat|\bsubtask/i,
   ],
+  ["spaces", /空间|进度|\bspaces?\b|\bprogress\b/i],
   ["workGit", /\bgit\b|\bdiff\b|\brebase\b|\breview\b|\bpull request\b|\bpr\b|分支|合并|评审/i],
   ["notes", /笔记|备忘|文档|表格|数据库|\bnote\b|\bnotes\b|\bmarkdown\b|\bdatabase\b/i],
   [
@@ -537,6 +544,7 @@ export function selectSilanRoundTools(
 
 export interface SilanToolActions
   extends
+    SpaceToolActions,
     MaterialAndCredentialToolActions,
     WorkAndBotToolActions,
     MemoryToolActions,
@@ -582,6 +590,8 @@ export const executeSilanTool = Effect.fn("SilanTools.execute")(function* (
       hint: "Activated tool groups are mounted for the next round; call them directly.",
     });
   }
+  if (SILAN_TOOL_GROUPS.spaces.includes(call.toolName))
+    return yield* executeSpaceTool(call, actions);
   const fromMaterialOrCred = yield* executeMaterialAndCredentialTool(call, actions, respond);
   if (fromMaterialOrCred !== undefined) return fromMaterialOrCred;
   const fromWorkOrBot = yield* executeWorkAndBotTool(call, actions, respond);

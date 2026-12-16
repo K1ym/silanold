@@ -28,6 +28,7 @@ import { cn, randomUUID } from "../../lib/utils";
 import { silan } from "../../state/silan";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
+import { WorkProgressNotice } from "../chat/stream/SilanWorkNotices";
 import { formatWorkRunnerName } from "../chat/thinking/WorkApproval.logic";
 import type { SpaceLiveWorksPartition } from "./silanSpaceLiveWorks.logic";
 import { extractWorkSpecSnapshots } from "./silanSpaceTopology.logic";
@@ -136,12 +137,12 @@ export function SilanSpaceLiveWorksSection({
   const describeActor = (work: SilanWork): string => {
     const bot = work.botId ? botsById.get(work.botId) : undefined;
     if (bot) {
-      const model = work.delegation?.model;
+      const model = work.delegation?.actualModel ?? work.delegation?.model;
       return model ? `${bot.name} · ${model}` : bot.name;
     }
     if (work.delegation) {
       const runner = formatWorkRunnerName(work.delegation.instanceId);
-      return `${runner} · ${work.delegation.model}`;
+      return `${runner} · ${work.delegation.actualModel ?? work.delegation.model}`;
     }
     return "Silan";
   };
@@ -276,6 +277,13 @@ export function SilanSpaceLiveWorksSection({
                     </span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                       <span>{describeActor(work)}</span>
+                      {work.delegation ? (
+                        <WorkProgressNotice
+                          work={work}
+                          environmentId={environmentId}
+                          showModel={false}
+                        />
+                      ) : null}
                       {queuedOnly ? (
                         <>
                           <span aria-hidden="true">·</span>
@@ -350,15 +358,17 @@ export function SilanSpaceLiveWorksSection({
               canRebasePerm;
 
             const statusText =
-              work.status === "proposed"
-                ? gt("Awaiting approval")
-                : work.delegation?.status === "clarification"
-                  ? gt("Waiting for answer")
-                  : isFailed
-                    ? gt("Needs attention", { $context: "silan space work row" })
-                    : canQuickFastForward
-                      ? gt("Ready to fast-forward merge")
-                      : gt("Ready for acceptance");
+              gitHandoff && work.delegation?.result?.status === "userAccepted"
+                ? gt("Accepted · Pending merge")
+                : work.status === "proposed"
+                  ? gt("Awaiting approval")
+                  : work.delegation?.status === "clarification"
+                    ? gt("Waiting for answer")
+                    : isFailed
+                      ? gt("Needs attention", { $context: "silan space work row" })
+                      : canQuickFastForward
+                        ? gt("Ready to fast-forward merge")
+                        : gt("Ready for acceptance");
 
             return (
               <div
@@ -465,7 +475,7 @@ export function SilanSpaceLiveWorksSection({
                         disabled={decisionBusyWorkId !== null}
                         onClick={() => void handleQuickRebase(work)}
                       >
-                        <T>Rebase</T>
+                        <T>Sync main into branch</T>
                       </Button>
                     ) : null}
                     {canQuickFastForward ? (
@@ -558,7 +568,8 @@ export function SilanSpaceLiveWorksSection({
                   <span className="min-w-0 truncate text-foreground">{work.title}</span>
                   {mergeReceipt ? (
                     <span data-silan-mono="" className="shrink-0 text-xs text-silan-ok-foreground">
-                      · {shortGitSha(mergeReceipt.mergedCommit)} → {mergeReceipt.targetBranch}
+                      {gt("Merged")} · {shortGitSha(mergeReceipt.mergedCommit)} →{" "}
+                      {mergeReceipt.targetBranch}
                     </span>
                   ) : null}
                 </button>

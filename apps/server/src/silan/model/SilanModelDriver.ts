@@ -33,6 +33,19 @@ import { createProxyAwareFetch } from "./ModelNetworkProxy.ts";
 import * as OpenAICompatibleDriver from "./OpenAICompatibleDriver.ts";
 import * as OpenAIResponsesDriver from "./OpenAIResponsesDriver.ts";
 
+// OpenAI and Anthropic function names exclude periods. Keep dotted names in Silan journals.
+const wireTool = (name: string) =>
+  name === "space.create"
+    ? "space_create"
+    : name === "space.updateProgress"
+      ? "space_updateProgress"
+      : name;
+const restoreTool = (event: SilanModelStreamEvent): SilanModelStreamEvent =>
+  "toolName" in event &&
+  (event.toolName === "space_create" || event.toolName === "space_updateProgress")
+    ? { ...event, toolName: event.toolName.replace("_", ".") }
+    : event;
+
 export interface SilanModelWindowSettings {
   readonly defaultModel?: string | undefined;
   readonly contextWindowTokens?: number | undefined;
@@ -559,6 +572,20 @@ const make = Effect.gen(function* () {
       const effectiveModel = request.selection.model || selection.model;
       const input: SilanModelRequest = {
         ...request,
+        ...(request.tools
+          ? { tools: request.tools.map((tool) => ({ ...tool, name: wireTool(tool.name) })) }
+          : {}),
+        messages: request.messages.map((message) =>
+          message.role === "assistant" && message.toolCalls
+            ? {
+                ...message,
+                toolCalls: message.toolCalls.map((call) => ({
+                  ...call,
+                  toolName: wireTool(call.toolName),
+                })),
+              }
+            : message,
+        ),
         selection: {
           instanceId: selection.instanceId,
           model: effectiveModel,
@@ -584,6 +611,7 @@ const make = Effect.gen(function* () {
               ? OpenAIResponsesDriver.connect(connection, input, signal)
               : OpenAICompatibleDriver.connect(connection, input, signal)
         ).pipe(
+          Effect.map(Stream.map(restoreTool)),
           Effect.provideService(HttpClient.HttpClient, http),
           Effect.provideService(FetchHttpClient.Fetch, proxiedFetch),
         );

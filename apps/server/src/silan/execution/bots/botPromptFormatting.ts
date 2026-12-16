@@ -210,7 +210,7 @@ export function formatBotGuidancePrompt(input: {
       input.groupGoal && input.groupGoal.trim().length > 0
         ? `Goal: ${input.groupGoal.trim()}`
         : null,
-      "Discussion boundary: This Group has no mounted code repository. Stay in this isolated read-only discussion workspace and do not inspect or modify repositories elsewhere on the machine; focus on answering, reasoning, and coordinating with the Group.",
+      "Discussion boundary: This discussion has no mounted code repository available. Stay in this isolated read-only discussion workspace and do not inspect or modify repositories elsewhere on the machine; focus on answering, reasoning, and coordinating with the Group.",
     ].filter((line): line is string => line !== null);
     sections.push(groupLines.join("\n"));
   }

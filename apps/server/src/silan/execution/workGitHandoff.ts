@@ -1,3 +1,4 @@
+import { runHostGit } from "./workHostGateRunner.ts";
 import type { makeWorkAttemptStore } from "./delegation/workAttemptStore.ts";
 import { publishWorkLifecycle } from "./policy/workLifecycle.ts";
 import type * as Path from "effect/Path";
@@ -197,6 +198,72 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
     return project.workspaceRoot;
   });
 
+  const syncExternalMerge = Effect.fn("SilanWorkGitHandoff.syncExternalMerge")(
+    function* (owner: SilanOwner, work: SilanWork) {
+      const result = work.delegation?.result;
+      const git = result?.gitHandoff;
+      if (
+        work.status === "revoked" ||
+        !git ||
+        result?.mergeReceipt ||
+        !FULL_SHA_RE.test(git.headCommit) ||
+        git.aheadCount <= 0 ||
+        git.baseCommit === git.headCommit ||
+        result?.status === "boundaryViolation" ||
+        result?.status === "userRejected"
+      )
+        return work;
+      const repoRoot = yield* resolveMountRepoRoot(owner, work);
+      const target = yield* deps.execution.inspectRepoTargetState({
+        repoRoot,
+        targetBranch: result?.mergeProposed?.targetBranch,
+      });
+      if (
+        target.targetBranch === git.branch ||
+        target.targetCommit === git.baseCommit ||
+        !FULL_SHA_RE.test(target.targetCommit)
+      )
+        return work;
+      // Recovery of an interrupted app merge can modify the checkout. External detection is read-only.
+      yield* runHostGit(repoRoot, [
+        "merge-base",
+        "--is-ancestor",
+        git.headCommit,
+        target.targetCommit,
+      ]);
+      return yield* deps.lock.withLock(
+        work.id,
+        deps.sql.withTransaction(
+          Effect.gen(function* () {
+            const fresh = yield* readOwnedWork(owner, work.id);
+            const row = yield* deps.latest(work.id);
+            const latest = row?.delegation.result;
+            if (
+              !row ||
+              row.pendingMerge ||
+              fresh.revision !== work.revision ||
+              row.delegation.attempt !== work.delegation?.attempt ||
+              latest?.gitHandoff?.headCommit !== git.headCommit ||
+              latest.mergeReceipt
+            )
+              return work;
+            const mergeReceipt = {
+              mergedCommit: git.headCommit,
+              targetBranch: target.targetBranch,
+              mergedAt: DateTime.formatIso(yield* DateTime.now),
+            };
+            const delegation = { ...row.delegation, result: { ...latest, mergeReceipt } };
+            yield* deps.save(work.id, delegation, row.providerSequence);
+            const completed =
+              fresh.status === "completed" ? fresh : yield* deps.advanceResult(fresh, "completed");
+            return { ...completed, delegation };
+          }),
+        ),
+      );
+    },
+    (effect, _owner, work) => effect.pipe(Effect.orElseSucceed(() => work)),
+  );
+
   const readWorkDiff = Effect.fn("SilanDelegationService.readWorkDiff")(
     function* (ownerOrAuthorize: WorkOwnerOrAuthorize, rawInput: SilanReadWorkDiffInput) {
       const owner = yield* resolveOwner(ownerOrAuthorize);
@@ -263,7 +330,8 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
         targetHeadCommit: target.targetCommit,
         behindTarget:
           baseCommit !== target.targetCommit &&
-          row?.delegation.result?.mergeReceipt?.mergedCommit !== target.targetCommit,
+          row?.delegation.result?.mergeReceipt?.mergedCommit !== headCommit &&
+          headCommit !== target.targetCommit,
       };
     },
     (effect, _owner, input) =>
@@ -791,6 +859,7 @@ export function makeWorkGitHandoffOperations(deps: WorkGitHandoffDeps) {
   return {
     resolveMountRepoRoot,
     readWorkDiff,
+    syncExternalMerge,
     recordWorkGateReceipt,
     rebaseWork,
     mergeWorkFastForward,

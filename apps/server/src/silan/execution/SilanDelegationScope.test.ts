@@ -131,19 +131,19 @@ it("askBefore mcp rule hits the named server and tool only", () => {
   const mcp = { executorKind: "silanMcp" as const, mcp: { server: "mail", tool: "send" } };
   const serverRule = scope({ askBefore: [{ kind: "mcp", server: "mail" }] });
   const hit = evaluateSelfApproval({ ...base, settings: serverRule, ...mcp });
-  NodeAssert.deepEqual(hit.pendingReasons, ["askBefore"]);
+  NodeAssert.deepEqual(hit.pendingReasons, ["userRequested", "askBefore"]);
   NodeAssert.deepEqual(hit.matchedAskRule, { kind: "mcp", server: "mail" });
   const miss = evaluateSelfApproval({
     ...base,
     settings: scope({ askBefore: [{ kind: "mcp", server: "files" }] }),
     ...mcp,
   });
-  NodeAssert.deepEqual(miss.pendingReasons, []);
+  NodeAssert.deepEqual(miss.pendingReasons, ["userRequested"]);
 
   const toolRule = scope({ askBefore: [{ kind: "mcp", server: "mail", tool: "send" }] });
   NodeAssert.deepEqual(
     evaluateSelfApproval({ ...base, settings: toolRule, ...mcp }).pendingReasons,
-    ["askBefore"],
+    ["userRequested", "askBefore"],
   );
   NodeAssert.deepEqual(
     evaluateSelfApproval({
@@ -156,7 +156,7 @@ it("askBefore mcp rule hits the named server and tool only", () => {
   NodeAssert.deepEqual(evaluateSelfApproval({ ...base, settings: toolRule }).pendingReasons, []);
 });
 
-it("an MCP write self-approves inside scope without executor or slot checks", () => {
+it("an MCP write requires confirmation inside scope without executor or slot checks", () => {
   const verdict = evaluateSelfApproval({
     ...base,
     executorKind: "silanMcp",
@@ -164,7 +164,7 @@ it("an MCP write self-approves inside scope without executor or slot checks", ()
     enabledExecutors: [],
     activeDelegations: 8,
   });
-  NodeAssert.deepEqual(verdict.pendingReasons, []);
+  NodeAssert.deepEqual(verdict.pendingReasons, ["userRequested"]);
 });
 
 it("executors falls back to enabled instances when unset", () => {

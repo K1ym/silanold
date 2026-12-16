@@ -36,6 +36,7 @@ it.effect(
             },
             {
               name: "update",
+              description: "Update one item",
               inputSchema: { type: "object" },
               annotations: { readOnlyHint: false },
             },
@@ -99,7 +100,16 @@ it.effect(
           },
         ]);
         assert.ok(tool);
-        assert.deepEqual(unauthorized, []);
+        const [write] = unauthorized;
+        assert.ok(write);
+        assert.deepEqual(write.parameters, { type: "object" });
+        assert.equal(write.description, "Update one item");
+        assert.deepEqual(write.approvedArguments, []);
+        assert.equal(
+          (yield* Effect.result(mcp.invoke(authorize, write.name, {}, "write")))._tag,
+          "Failure",
+        );
+        assert.equal(calls, 0);
         assert.equal(tool.description, "Find the fixture");
         assert.deepEqual(yield* mcp.invoke(authorize, tool.name, {}), {
           content: [{ type: "text", text: "fixture lookup" }],
@@ -113,6 +123,19 @@ it.effect(
         });
         assert.equal((yield* Effect.result(mcp.invoke(authorize, tool.name, {})))._tag, "Failure");
         assert.equal(calls, 1);
+        for (const permission of ["readOnly", "approveWrites"] as const) {
+          const { servers } = yield* mcp.configure(authorize, {
+            action: "add",
+            name: permission,
+            permission,
+            transport: { kind: "http", url: "http://127.0.0.1/mcp" },
+          });
+          const added = servers.find((entry) => entry.name === permission);
+          assert.deepEqual(
+            added?.tools.map((entry) => entry.enabled),
+            [true, permission === "approveWrites"],
+          );
+        }
       }).pipe(
         Effect.provide(
           SilanMcp.layer.pipe(
