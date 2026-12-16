@@ -4,6 +4,7 @@ import {
   AuthTokenExchangeGrantType,
   AuthEnvironmentBootstrapTokenType,
   AuthAccessTokenType,
+  AuthImeClientScopes,
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -23,6 +24,10 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
+import * as ProjectHttp from "../project/http.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -30,7 +35,22 @@ import * as AuthHttp from "./http.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
-class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
+class AuthTestApi extends HttpApi.make("environment")
+  .add(EnvironmentHttpApi.groups.auth)
+  .add(EnvironmentHttpApi.groups.projects) {}
+
+const layerUnusedProjectServices = Layer.mergeAll(
+  Layer.succeed(ProjectService.ProjectService, {
+    snapshot: Effect.die("Not reached when scope check fails."),
+  } as unknown as ProjectService.ProjectService["Service"]),
+  Layer.succeed(ServerRuntimeStartup.ServerRuntimeStartup, {
+    enqueueCommand: () => Effect.die("Not reached when scope check fails."),
+  } as unknown as ServerRuntimeStartup.ServerRuntimeStartup["Service"]),
+  Layer.succeed(
+    ProjectCloneTracker.ProjectCloneTracker,
+    {} as unknown as ProjectCloneTracker.ProjectCloneTracker["Service"],
+  ),
+);
 
 const layerConfig = Layer.effect(
   ServerConfig.ServerConfig,
@@ -54,6 +74,7 @@ const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
 );
 const layerRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
   Layer.provide(AuthHttp.layer),
+  Layer.provide(ProjectHttp.layer.pipe(Layer.provide(layerUnusedProjectServices))),
   Layer.provide(AuthHttp.layerAuthenticatedAuth),
   Layer.provideMerge(layerEnvironmentAuth),
   Layer.provide(layerConfig),
@@ -260,6 +281,158 @@ it.live("checks token-endpoint DPoP proofs without writing replay state", () =>
           expect(badProof.status).toBe(401);
           expect(badProof.headers.get("www-authenticate")).toBe("DPoP");
           expect(written).toEqual([]);
+        }),
+      (environment) => Effect.promise(() => environment.dispose()),
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+// The web handler runs on its own runtime, so proofs need wall-clock time.
+it.live("issues, exchanges, renews, and confines an IME-scoped DPoP session over HTTP", () =>
+  Effect.gen(function* () {
+    const random = yield* SecureRandom.SecureRandom;
+    const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
+      get: () => Effect.succeedNone,
+      set: () => Effect.void,
+      create: () => Effect.void,
+      getOrCreateRandom: () => Effect.die("Not used by these routes."),
+      remove: () => Effect.void,
+    });
+    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+      Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
+    );
+    const tokenUrl = "http://127.0.0.1/oauth/token";
+    const key = makeDpopKey();
+    const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+      (environment) =>
+        Effect.promise(async () => {
+          const devResponse = await environment.handler(
+            postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
+            requestContext,
+          );
+          expect(devResponse.status).toBe(200);
+          const devCookie =
+            devResponse.headers
+              .getSetCookie()
+              .find((cookie) => cookie.startsWith("t3_dev_session_"))
+              ?.split(";", 1)[0] ?? "";
+
+          const pairingResponse = await environment.handler(
+            postJson(
+              "/api/auth/pairing-token",
+              { label: "Silan IME", scopes: [...AuthImeClientScopes] },
+              { cookie: devCookie },
+            ),
+            requestContext,
+          );
+          expect(pairingResponse.status).toBe(200);
+          const pairing = (await pairingResponse.json()) as { credential: string; label?: string };
+          expect(pairing.label).toBe("Silan IME");
+
+          const exchangedResponse = await environment.handler(
+            new Request(tokenUrl, {
+              method: "POST",
+              headers: {
+                host: "127.0.0.1",
+                dpop: key.sign({ method: "POST", url: tokenUrl, token: "", iat }),
+              },
+              body: new URLSearchParams({
+                grant_type: AuthTokenExchangeGrantType,
+                subject_token: pairing.credential,
+                subject_token_type: AuthEnvironmentBootstrapTokenType,
+                requested_token_type: AuthAccessTokenType,
+                client_label: "Silan IME · Lenovo TB324ZC",
+                client_device_type: "tablet",
+                client_os: "Android 16",
+              }),
+            }),
+            requestContext,
+          );
+          expect(exchangedResponse.status).toBe(200);
+          const exchanged = (await exchangedResponse.json()) as {
+            access_token: string;
+            token_type: string;
+            scope: string;
+          };
+          expect(exchanged.token_type).toBe("DPoP");
+          expect(exchanged.scope).toBe(AuthImeClientScopes.join(" "));
+
+          const renewedResponse = await environment.handler(
+            new Request(tokenUrl, {
+              method: "POST",
+              headers: {
+                host: "127.0.0.1",
+                dpop: key.sign({ method: "POST", url: tokenUrl, token: "", iat }),
+              },
+              body: new URLSearchParams({
+                grant_type: AuthTokenExchangeGrantType,
+                subject_token: exchanged.access_token,
+                subject_token_type: AuthAccessTokenType,
+                requested_token_type: AuthAccessTokenType,
+              }),
+            }),
+            requestContext,
+          );
+          expect(renewedResponse.status).toBe(200);
+          const renewed = (await renewedResponse.json()) as {
+            access_token: string;
+            token_type: string;
+            scope: string;
+          };
+          expect(renewed.token_type).toBe("DPoP");
+          expect(renewed.scope).toBe(AuthImeClientScopes.join(" "));
+
+          const dpopHeaders = (method: string, path: string) => ({
+            host: "127.0.0.1",
+            authorization: `DPoP ${renewed.access_token}`,
+            dpop: key.sign({
+              method,
+              url: `http://127.0.0.1${path}`,
+              token: renewed.access_token,
+              iat,
+            }),
+          });
+
+          const sessionResponse = await environment.handler(
+            new Request("http://127.0.0.1/api/auth/session", {
+              headers: dpopHeaders("GET", "/api/auth/session"),
+            }),
+            requestContext,
+          );
+          expect(sessionResponse.status).toBe(200);
+          expect(await sessionResponse.json()).toMatchObject({
+            authenticated: true,
+            scopes: [],
+            permissions: [...AuthImeClientScopes],
+          });
+
+          const projectsResponse = await environment.handler(
+            new Request("http://127.0.0.1/api/projects", {
+              headers: dpopHeaders("GET", "/api/projects"),
+            }),
+            requestContext,
+          );
+          expect(projectsResponse.status).toBe(403);
+          expect(await projectsResponse.json()).toMatchObject({
+            code: "insufficient_scope",
+            requiredPermission: "orchestration:read",
+          });
+
+          const pairingDeniedResponse = await environment.handler(
+            postJson(
+              "/api/auth/pairing-token",
+              { scopes: ["ime:assist"] },
+              dpopHeaders("POST", "/api/auth/pairing-token"),
+            ),
+            requestContext,
+          );
+          expect(pairingDeniedResponse.status).toBe(403);
+          expect(await pairingDeniedResponse.json()).toMatchObject({
+            code: "insufficient_scope",
+            requiredPermission: "access:write",
+          });
         }),
       (environment) => Effect.promise(() => environment.dispose()),
     );

@@ -15,7 +15,9 @@ import {
   type AdvertisedEndpoint,
   type AuthClientMetadata,
   type AuthClientSession,
+  type AuthEnvironmentScope,
   type AuthGrantScope,
+  AuthImeClientScopes,
   type AuthPairingLink,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
@@ -32,6 +34,13 @@ import {
   getDesktopUpdateDownloadedVersion,
   resolveDesktopUpdateButtonAction,
 } from "../desktopUpdate.logic";
+
+const IME_SCOPE_SET = new Set<AuthEnvironmentScope>(AuthImeClientScopes);
+
+/** True when a session or pairing link grants only narrow Silan IME scopes. */
+export function isImeScopedGrant(scopes: ReadonlyArray<AuthEnvironmentScope>): boolean {
+  return scopes.length > 0 && scopes.every((scope) => IME_SCOPE_SET.has(scope));
+}
 
 /** Keep terminal:read with terminal:operate to avoid creating unseen shells on every script run. */
 export function togglePairingScopeSelection(

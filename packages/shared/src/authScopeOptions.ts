@@ -6,6 +6,9 @@ import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   type AuthGrantScope,
+  AuthImeAssistScope,
+  AuthImeMemoryWriteScope,
+  AuthImeVoiceTranscribeScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -110,6 +113,21 @@ export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
     scope: AuthRelayConfigureScope,
     title: msg("Configure Silan Connect (admin)"),
     description: msg("Set up or replace Silan Connect on this computer."),
+  },
+  {
+    scope: AuthImeAssistScope,
+    title: msg("Use Silan IME assist"),
+    description: msg("Rewrite, complete, ask Silan, and polish voice text from the keyboard."),
+  },
+  {
+    scope: AuthImeMemoryWriteScope,
+    title: msg("Sync Silan IME typing data"),
+    description: msg("Upload typing snippets from this keyboard and delete its own uploads."),
+  },
+  {
+    scope: AuthImeVoiceTranscribeScope,
+    title: msg("Transcribe Silan IME voice"),
+    description: msg("Send keyboard voice recordings to this computer for speech-to-text."),
   },
 ];
 
