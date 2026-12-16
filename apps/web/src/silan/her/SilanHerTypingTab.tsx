@@ -586,7 +586,7 @@ export function SilanHerTypingTab({
             {isSearchPending
               ? gt("Searching…", { $context: "silan her search status" })
               : debouncedQuery.length > 0
-                ? gt("{count} hits", {
+                ? gt("{count, plural, one {{count} hit} other {{count} hits}}", {
                     count: totalCount,
                     $context: "silan her search status",
                   })
