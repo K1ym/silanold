@@ -5,7 +5,7 @@ import { useGT } from "gt-react";
 import { useDeadlinePassed } from "../../../hooks/useDeadline";
 import { silan } from "../../../state/silan";
 import { zeroProgressDeadline } from "../../spaces/silanSpaceLiveWorks.logic";
-import { mergeLiveWorkProgress } from "../thinking/WorkApproval.logic";
+import { mergeLiveWorkProgress } from "../inlineBlocks/workWaveModelOptions.logic";
 
 export function WorkProgressNotice({
   work,

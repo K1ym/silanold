@@ -339,7 +339,7 @@ export function makeWorkPolicyApproval({
               AND d.attempt = (SELECT MAX(attempt) FROM silan_work_delegations WHERE work_id = w.id)
             WHERE w.environment_id = ${owner.environmentId} AND w.owner_scope = ${owner.ownerScope}
               AND w.principal_id = ${owner.principalId} AND w.conversation_id = ${source.conversationId}
-              AND (w.status = 'revoked' OR (d.status = 'cancelled' AND d.stop_command_id IS NOT NULL))
+              AND d.status = 'cancelled' AND d.stop_command_id IS NOT NULL
               AND (
                 ((w.source_run_id = ${source.id} OR json_extract(d.delegation_json,'$.requestedByRunId') = ${source.id})
                   AND (lower(json_extract(w.work_json,'$.title')) = lower(${proposal.title})
