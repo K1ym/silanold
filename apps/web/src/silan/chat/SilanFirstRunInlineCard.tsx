@@ -190,7 +190,7 @@ export function SilanFirstRunInlineCard({
       setSavingKeyForm(false);
       if (probe._tag === "Failure") {
         setSaveError(
-          sanitizeModelTestError(formatEnvironmentQueryError(probe.cause), draft.apiKey.trim()),
+          sanitizeModelTestError(formatEnvironmentQueryError(probe.cause), draft.keyDraft.trim()),
         );
         return;
       }
