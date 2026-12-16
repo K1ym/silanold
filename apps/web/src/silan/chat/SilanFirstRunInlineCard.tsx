@@ -15,6 +15,7 @@ import { isElectron } from "../../env";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useEnvironments } from "../../state/environments";
+import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { silan } from "../../state/silan";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -23,6 +24,7 @@ import {
   createInitialSilanModelDraft,
   requiresSilanApiKey,
   resolveSilanModelDraft,
+  sanitizeModelTestError,
   type SilanModelDraft,
   type SilanModelPresetId,
   type SilanModelValidationError,
@@ -56,8 +58,14 @@ export function SilanFirstRunInlineCard({
   const updateSilanModel = useAtomCommand(serverEnvironment.updateSilanModelSettings, {
     reportFailure: false,
   });
+  const listSilanModels = useAtomCommand(serverEnvironment.listSilanModels, {
+    reportFailure: false,
+  });
   const canSaveModel = useAtomValue(
     serverEnvironment.updateSilanModelSettings.permissionAtom(environmentId),
+  );
+  const canTestModel = useAtomValue(
+    serverEnvironment.listSilanModels.permissionAtom(environmentId),
   );
 
   const activeEnvironment = environments.find((env) => env.environmentId === environmentId);
@@ -165,6 +173,27 @@ export function SilanFirstRunInlineCard({
     if (resolution.kind !== "valid") {
       setValidationError(resolution.kind === "invalid" ? resolution.error : "missingModel");
       return;
+    }
+    setSaveError(null);
+    setValidationError(null);
+    if (canTestModel) {
+      setSavingKeyForm(true);
+      const probe = await listSilanModels({
+        environmentId,
+        input: {
+          protocol: resolution.value.protocol,
+          baseUrl: resolution.value.baseUrl,
+          ...(resolution.value.apiKey !== undefined ? { apiKey: resolution.value.apiKey } : {}),
+          testModel: resolution.value.model,
+        },
+      });
+      setSavingKeyForm(false);
+      if (probe._tag === "Failure") {
+        setSaveError(
+          sanitizeModelTestError(formatEnvironmentQueryError(probe.cause), draft.apiKey.trim()),
+        );
+        return;
+      }
     }
     await persistModel(resolution.value, { kind: "form" });
   };

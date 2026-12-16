@@ -479,9 +479,7 @@ export function SilanComposer({
           : gt("Continue")
         : replying
           ? gt("Add to queue")
-          : modelConfigured
-            ? gt("Send", { $context: "silan composer send button" })
-            : gt("Save message");
+          : gt("Send", { $context: "silan composer send button" });
 
   const hasRetryOrContinue =
     !activeRun && latestRun && (latestRun.status === "interrupted" || canRetry) && modelConfigured;
