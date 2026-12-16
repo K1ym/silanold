@@ -7,6 +7,27 @@ import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { isWorkResultReviewable } from "../../components/silan/SilanWorkGitHandoffPanel.logic";
 import type { SilanSpaceStatus } from "./silanSpaces.logic";
 
+export function zeroProgressDeadline(
+  work: SilanWork,
+  progress = work.delegation?.progress,
+): number | null {
+  const run = work.delegation;
+  if (
+    !run ||
+    (run.status !== "starting" && run.status !== "running") ||
+    progress?.files.length ||
+    progress?.steps?.length ||
+    progress?.tests?.total ||
+    progress?.recentActivities?.length ||
+    progress?.activeActivity ||
+    progress?.latestThoughtSummary ||
+    progress?.liveUsage?.outputTokens
+  )
+    return null;
+  const start = Date.parse(run.requestedAt);
+  return Number.isFinite(start) ? start + 60_000 : null;
+}
+
 export interface SpaceLiveWorksPartition {
   readonly running: ReadonlyArray<SilanWork>;
   readonly attention: ReadonlyArray<SilanWork>;
@@ -56,7 +77,12 @@ export function partitionSpaceLiveWorks(
       continue;
     }
 
+    if (result?.mergeReceipt) {
+      done.push(work);
+      continue;
+    }
     if (
+      (result?.gitHandoff && result.status === "userAccepted") ||
       (work.status === "proposed" && !expiredProposal) ||
       execStatus === "clarification" ||
       execStatus === "failed" ||
@@ -72,7 +98,6 @@ export function partitionSpaceLiveWorks(
     }
 
     if (
-      result?.mergeReceipt !== undefined ||
       work.status === "completed" ||
       result?.status === "userAccepted" ||
       result?.status === "executed"

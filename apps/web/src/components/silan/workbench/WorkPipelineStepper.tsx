@@ -171,7 +171,7 @@ export function WorkPipelineStepper({
           {canRebase ? (
             <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={onRebase}>
               <RefreshCwIcon aria-hidden="true" className="size-3" />
-              <span>{rebasing ? gt("Rebasing…") : gt("Rebase onto target")}</span>
+              <span>{rebasing ? gt("Rebasing…") : gt("Sync main into branch")}</span>
             </Button>
           ) : null}
         </div>

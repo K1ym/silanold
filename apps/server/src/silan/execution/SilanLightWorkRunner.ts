@@ -293,6 +293,7 @@ export function makeSilanLightWorkRunner({
       return `error: unknown tool '${call.toolName}'`;
     });
 
+    let actualModel = row.delegation.model;
     const streamTurn = (messages: ReadonlyArray<SilanModelMessage>) => {
       const response = {
         text: "",
@@ -307,6 +308,9 @@ export function makeSilanLightWorkRunner({
         (event) =>
           Effect.sync(() => {
             switch (event.type) {
+              case "responseStarted":
+                actualModel = event.model;
+                break;
               case "textDelta":
                 response.text = (response.text + event.text).slice(0, FINAL_MESSAGE_CAP + 1);
                 break;
@@ -437,7 +441,7 @@ export function makeSilanLightWorkRunner({
                 instanceId: current.delegation.instanceId,
                 model: current.delegation.model,
                 options: current.delegation.options,
-                actualModel: binding.selection.model,
+                actualModel,
               });
               const result: SilanWorkResult = {
                 status: "executed",
@@ -458,6 +462,7 @@ export function makeSilanLightWorkRunner({
               );
               const delegation = {
                 ...transition(current.delegation, { type: "executed", at }),
+                actualModel,
                 confirmedSelection,
                 result: { ...result, experience },
               };

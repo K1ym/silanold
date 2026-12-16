@@ -343,7 +343,7 @@ const make = Effect.gen(function* () {
               const description = Array.from(tool.description ?? "")
                 .slice(0, 240)
                 .join("");
-              const requiresWrite = tool.annotations?.readOnlyHint === false;
+              const requiresWrite = tool.annotations?.readOnlyHint !== true;
               const hash = yield* digest.digestHex(
                 Digest.sha256,
                 encoder.encode(
@@ -414,7 +414,22 @@ const make = Effect.gen(function* () {
         tools: [],
       };
       yield* discover(owner, initialEntry).pipe(
-        Effect.flatMap((entry) => authorize.pipe(Effect.andThen(put(owner, entry)))),
+        Effect.flatMap((entry) => {
+          let slots =
+            MAX_ENABLED_TOOLS -
+            entries.flatMap((item) => item.tools).filter((tool) => tool.enabled).length;
+          const tools = entry.tools.map((tool) => {
+            if (
+              !input.permission ||
+              slots <= 0 ||
+              (tool.requiresWrite && input.permission !== "approveWrites")
+            )
+              return tool;
+            slots -= 1;
+            return { ...tool, enabled: true };
+          });
+          return authorize.pipe(Effect.andThen(put(owner, { ...entry, tools })));
+        }),
         Effect.onError(() =>
           input.secret !== undefined && secrets._tag === "Some"
             ? secrets.value.remove(key).pipe(Effect.ignore)
@@ -506,14 +521,15 @@ const make = Effect.gen(function* () {
     const ready = entries.filter(({ status }) => status === "ready");
     const tools = ready.flatMap((entry) =>
       entry.tools.flatMap((tool) =>
-        tool.enabled &&
-        (tool.category === "read" || approved.some(({ tool: name }) => name === tool.name))
+        tool.enabled
           ? [
               {
                 name: tool.name,
                 description: tool.description,
                 parameters: tool.parameters,
                 category: tool.category,
+                server: entry.name,
+                original: tool.original,
                 label: `${entry.name}/${tool.original}`,
                 ...(tool.category === "write"
                   ? {

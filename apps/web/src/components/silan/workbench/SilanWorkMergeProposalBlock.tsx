@@ -171,7 +171,7 @@ function SilanWorkMergeProposalBlock({
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2.5">
         <span className="text-sm font-medium whitespace-nowrap text-foreground">
           {entry.isMerged
-            ? gt("Fast-forward merged into local {branch}", {
+            ? gt("Merged into local {branch}", {
                 branch: entry.targetBranch,
                 $context: "silan linear merge block title",
               })
@@ -337,6 +337,9 @@ function SilanWorkMergeProposalBlock({
               $context: "silan linear merge footer note",
             })}
           </span>
+          {!entry.isMerged && entry.work.delegation?.result?.status === "userAccepted"
+            ? gt("Accepted · Pending merge")
+            : null}
           <InlineButton tone="default" onClick={() => onOpenWorkInPanel(entry.work)}>
             <T context="silan linear merge inspect action">View diff in panel</T>
           </InlineButton>

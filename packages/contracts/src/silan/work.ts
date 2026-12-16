@@ -654,9 +654,8 @@ export const SilanRunWorkGateInput = Schema.Struct({
   workId: SilanWorkId,
   headCommit: gitSha,
   kind: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
-  scriptPath: TrimmedNonEmptyString.check(
-    Schema.isMaxLength(512),
-    Schema.makeFilter(isWellFormedUnicode),
+  scriptPath: Schema.optionalKey(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(512), Schema.makeFilter(isWellFormedUnicode)),
   ),
   targetPaths: Schema.Array(SilanWorkRelativePath).check(Schema.isMaxLength(64)),
   credentialBindings: Schema.optionalKey(SilanCredentialBindings),

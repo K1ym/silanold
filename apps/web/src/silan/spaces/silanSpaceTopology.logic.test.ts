@@ -11,6 +11,7 @@ import {
 import { SilanWorkId, type SilanWork, type SilanWorkProgress } from "@t3tools/contracts/silan/work";
 import { describe, expect, it } from "vite-plus/test";
 
+import { zeroProgressDeadline } from "./silanSpaceLiveWorks.logic";
 import {
   buildSpaceGitTopology,
   computeSpaceCommandMetrics,
@@ -167,6 +168,9 @@ describe("silanSpaceTopology.logic", () => {
       },
     });
 
+    expect(zeroProgressDeadline(runningWork)).toBe(Date.parse("2026-12-07T14:41:00.000Z"));
+    expect(zeroProgressDeadline(runningWork, { revision: 1, files: ["README.md"] })).toBeNull();
+    expect(zeroProgressDeadline(mergedToday)).toBeNull();
     const staleRebaseWork = makeWork("14".repeat(16), {
       delegation: {
         attempt: 1,
@@ -203,6 +207,22 @@ describe("silanSpaceTopology.logic", () => {
         },
       },
     });
+
+    const accepted = {
+      ...staleRebaseWork,
+      status: "completed" as const,
+      delegation: {
+        ...staleRebaseWork.delegation!,
+        result: { ...staleRebaseWork.delegation!.result!, status: "userAccepted" as const },
+      },
+    };
+    const pending = computeSpaceCommandMetrics({ works: [mergedToday, accepted], nowMs: NOW_MS });
+    expect(pending.wave).toMatchObject({
+      completedCount: 1,
+      acceptedPendingCount: 1,
+      totalCount: 2,
+    });
+    expect(pending.throughput.total7d).toBe(1);
 
     const metrics = computeSpaceCommandMetrics({
       works: [mergedYesterday, mergedToday, runningWork, staleRebaseWork],

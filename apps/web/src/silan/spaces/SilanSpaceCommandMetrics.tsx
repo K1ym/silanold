@@ -21,6 +21,11 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
       }),
     );
   }
+  if (wave.acceptedPendingCount > 0) {
+    waveFootnoteParts.push(
+      gt("{count} accepted · pending merge", { count: wave.acceptedPendingCount }),
+    );
+  }
   if (wave.readyToMergeCount > 0) {
     waveFootnoteParts.push(
       gt("{count} ready", {
@@ -54,6 +59,7 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
     0,
     wave.totalCount -
       wave.completedCount -
+      wave.acceptedPendingCount -
       wave.readyToMergeCount -
       wave.runningCount -
       wave.needsRebaseCount,
@@ -67,6 +73,16 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
             label: gt("Merged", { $context: "silan space progress segment" }),
             weight: wave.completedCount,
             tone: "neutral" as const,
+          },
+        ]
+      : []),
+    ...(wave.acceptedPendingCount > 0
+      ? [
+          {
+            id: "accepted",
+            label: gt("Accepted · Pending merge"),
+            weight: wave.acceptedPendingCount,
+            tone: "subtle" as const,
           },
         ]
       : []),
@@ -129,9 +145,7 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
           >
             {wave.completedCount} / {wave.totalCount}
           </div>
-          <span className="truncate text-xs text-muted-foreground tabular-nums">
-            {waveFootnote}
-          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">{waveFootnote}</span>
         </div>
         <SilanProportionalStrip
           segments={waveSegments}

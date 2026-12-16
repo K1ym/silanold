@@ -68,6 +68,7 @@ import {
   type ThreadStatus,
 } from "./botShared.ts";
 import type { SilanBotThreadSupervisor } from "./botThreadSupervisor.ts";
+import { startLightGroupReply } from "./lightGroupReply.ts";
 import { makeGroupCrud } from "./groupCrud.ts";
 
 type ReadWorkDiff = (
@@ -173,13 +174,10 @@ ${page.diff}`,
 
   const launchBotThread = Effect.fn("SilanBotService.launchBotThread")(
     function* (authorize: Authorize, input: SilanLaunchBotThreadInput, notify: PublishBotEvent) {
-      if (!execution?.available.threadLaunch) {
-        return yield* fail("providerUnavailable");
-      }
       type PreparedLaunch = {
         readonly bot: SilanBot;
-        readonly effectiveRunner: Extract<SilanBotRunner, { readonly kind: "codingCli" }>;
-        readonly resolvedProjectId: ProjectId;
+        readonly effectiveRunner: SilanBotRunner;
+        readonly resolvedProjectId: ProjectId | null;
         readonly resolvedSpaceId: SilanSpaceId | null;
         readonly resolvedMountId: SilanSpaceMountId | null;
         readonly resolvedWorkspaceRoot: string | undefined;
@@ -208,6 +206,26 @@ ${page.diff}`,
         if (!botRow) return yield* fail("notFound");
         const { bot } = botRow;
 
+        const effectiveRunner = yield* shared
+          .resolveScopedBotRunner(owner, bot, {
+            explicitRunner: input.runner,
+            groupId: input.groupId,
+            conversationId: input.conversationId,
+          })
+          .pipe(Effect.catchTags({ SqlError: sqlFailed }));
+        const light = effectiveRunner.kind === "silanModel";
+        if (light) {
+          if (
+            !input.groupId ||
+            !input.initialMessage?.trim() ||
+            input.parentThreadId ||
+            input.credentialBindings?.length ||
+            !deps.modelDriver
+          )
+            return yield* fail("providerUnavailable");
+        } else if (!execution?.available.threadLaunch) {
+          return yield* fail("providerUnavailable");
+        }
         const targetSpaceId = input.spaceId ?? null;
         let resolvedProjectId: ProjectId | undefined;
         let resolvedMountId: SilanSpaceMountId | null = null;
@@ -215,9 +233,12 @@ ${page.diff}`,
         let resolvedMountTitle: string | undefined;
         let resolvedMountRepoRoot: string | null | undefined;
         let resolvedMountBaseRef: string | null | undefined;
-        let discussionOnly = false;
+        let discussionOnly = light;
 
-        if (targetSpaceId !== null) {
+        if (light) {
+          if (bot.tenancy === "temporary" && bot.spaceId && bot.spaceId !== targetSpaceId)
+            return yield* fail("crossSpaceForbidden");
+        } else if (targetSpaceId !== null) {
           yield* shared
             .requireSpaceExists(owner, targetSpaceId)
             .pipe(Effect.catchTags({ SqlError: sqlFailed }));
@@ -296,6 +317,8 @@ ${page.diff}`,
           if ((discussionGroup.spaceId ?? null) !== targetSpaceId) {
             return yield* fail("crossSpaceForbidden");
           }
+          if (input.conversationId && input.conversationId !== discussionGroup.conversationId)
+            return yield* fail("crossSpaceForbidden");
           const isGroupLead =
             discussionGroup.lead.kind === "bot" && discussionGroup.lead.botId === bot.id;
           const groupMember = discussionGroup.members.find((m) => m.botId === bot.id);
@@ -329,16 +352,6 @@ ${page.diff}`,
           }
         }
 
-        const effectiveRunner = yield* shared
-          .resolveScopedBotRunner(owner, bot, {
-            explicitRunner: input.runner,
-            groupId: input.groupId,
-            conversationId: input.conversationId,
-          })
-          .pipe(Effect.catchTags({ SqlError: sqlFailed }));
-        if (effectiveRunner.kind !== "codingCli") {
-          return yield* fail("invalidTransition");
-        }
         const driver = yield* shared.validateReadyRunner(effectiveRunner, {
           requireRegistry: true,
         });
@@ -346,7 +359,7 @@ ${page.diff}`,
         const repoRoot =
           !discussionOnly && projectWorkspaceRoot !== undefined
             ? (resolvedMountRepoRoot ??
-              (execution.available.gitWorkflow
+              (execution?.available.gitWorkflow
                 ? yield* execution
                     .getRepositoryRoot(projectWorkspaceRoot)
                     .pipe(Effect.orElseSucceed(() => null))
@@ -362,8 +375,12 @@ ${page.diff}`,
               SilanBotProjectMembership,
               "role" | "access" | "whoCanAssign" | "maxHelpers" | "allowedActions"
             >
-          | undefined =
-          targetSpaceId !== null
+          | undefined = light
+          ? normalizeMembershipPatch({
+              role: discussionGroupMemberRole ?? "member",
+              access: "readOnly",
+            })
+          : targetSpaceId !== null
             ? yield* shared
                 .readSpaceMembership(owner, targetSpaceId, bot.id)
                 .pipe(Effect.catchTags({ SqlError: sqlFailed }))
@@ -525,31 +542,30 @@ ${page.diff}`,
         });
         if (!verdict.ok) return yield* verdict.error;
 
-        const { credentialBindings, credentialDisclosures } = yield* validateBotLaunchCredentials(
-          deps,
-          {
-            owner,
-            bot,
-            spaceId: targetSpaceId,
-            projectId: resolvedProjectId ?? null,
-            runner: effectiveRunner,
-            callerKind: caller.kind,
-            credentialBindings: input.credentialBindings,
-            credentialApproval: input.credentialApproval,
-          },
-        );
+        const { credentialBindings, credentialDisclosures } = light
+          ? { credentialBindings: undefined, credentialDisclosures: undefined }
+          : yield* validateBotLaunchCredentials(deps, {
+              owner,
+              bot,
+              spaceId: targetSpaceId,
+              projectId: resolvedProjectId ?? null,
+              runner: effectiveRunner,
+              callerKind: caller.kind,
+              credentialBindings: input.credentialBindings,
+              credentialApproval: input.credentialApproval,
+            });
 
         let workspaceStrategy: SilanExecutionPort.SilanThreadWorkspaceStrategy = { type: "root" };
-        if (discussionOnly) {
+        if (discussionOnly && !light) {
           const workspace = yield* prepareGroupDiscussionDirectory(owner, input.groupId!);
           resolvedProjectId = workspace.projectId;
           workspaceStrategy = { type: "existing_worktree", worktreePath: workspace.directory };
         } else if (
           verdict.plan.requiresIsolatedWorktree &&
           projectWorkspaceRoot &&
-          (execution.available.gitWorkflow || resolvedMountBaseRef != null)
+          (execution?.available.gitWorkflow || resolvedMountBaseRef != null)
         ) {
-          const currentBranch = execution.available.gitWorkflow
+          const currentBranch = execution?.available.gitWorkflow
             ? yield* execution
                 .getCurrentBranch(projectWorkspaceRoot)
                 .pipe(Effect.orElseSucceed(() => null))
@@ -580,14 +596,14 @@ ${page.diff}`,
                     AND project_id = ${resolvedProjectId!}
                 `.pipe(Effect.catchTags({ SqlError: sqlFailed }));
 
-        const supportsMcpTools = yield* prompts.resolveExecutorSupportsMcp(
-          effectiveRunner.instanceId,
-        );
+        const supportsMcpTools =
+          effectiveRunner.kind === "codingCli" &&
+          (yield* prompts.resolveExecutorSupportsMcp(effectiveRunner.instanceId));
         const threadTitle = input.title ?? `${bot.name} · ${projectTitle}`;
         return {
           bot,
           effectiveRunner,
-          resolvedProjectId: resolvedProjectId!,
+          resolvedProjectId: resolvedProjectId ?? null,
           resolvedSpaceId: targetSpaceId,
           resolvedMountId,
           resolvedWorkspaceRoot: projectWorkspaceRoot,
@@ -639,7 +655,10 @@ ${page.diff}`,
             launchInput = prepared;
             yield* shared.ensureScopeState(owner, now);
 
-            if (prepared.resolvedSpaceId !== null) {
+            if (
+              prepared.resolvedSpaceId !== null &&
+              prepared.effectiveRunner.kind === "codingCli"
+            ) {
               const existingMembership = yield* shared.readSpaceMembership(
                 owner,
                 prepared.resolvedSpaceId,
@@ -658,7 +677,7 @@ ${page.diff}`,
                   now,
                 );
               }
-            } else if (!prepared.discussionOnly) {
+            } else if (!prepared.discussionOnly && prepared.resolvedProjectId) {
               const existingMembership = yield* shared.readMembership(
                 owner,
                 prepared.resolvedProjectId,
@@ -694,6 +713,9 @@ ${page.diff}`,
               spaceId: prepared.resolvedSpaceId,
               mountId: prepared.resolvedMountId,
               projectId: prepared.resolvedProjectId,
+              ...(prepared.effectiveRunner.kind === "silanModel" && input.initialMessage
+                ? { groupPrompt: input.initialMessage }
+                : {}),
               runner: prepared.effectiveRunner,
               roleInTask: prepared.plan.roleInTask,
               parentThreadId: input.parentThreadId ?? null,
@@ -774,7 +796,21 @@ ${page.diff}`,
       if (committed.replayed) return committed.result;
       const owner = yield* authorize;
 
-      if (launchInput && allocatedThreadId) {
+      if (launchInput?.effectiveRunner.kind === "silanModel" && guidanceText && deps.modelDriver) {
+        yield* startLightGroupReply(
+          deps,
+          shared,
+          owner,
+          committed.result.assignment,
+          deps.modelDriver,
+          guidanceText,
+          notify,
+        );
+      } else if (
+        launchInput?.effectiveRunner.kind === "codingCli" &&
+        launchInput.resolvedProjectId &&
+        allocatedThreadId
+      ) {
         yield* executeBotThreadLaunch(deps, shared, {
           owner,
           threadId: allocatedThreadId,

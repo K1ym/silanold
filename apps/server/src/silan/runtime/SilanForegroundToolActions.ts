@@ -165,6 +165,14 @@ export function buildForegroundToolActions(
       const content = recalledResults.get(id);
       return content === undefined ? undefined : { content };
     },
+    mutateRunSpace: (change) =>
+      service
+        .mutateRunSpace(job, run, { commandId, change })
+        .pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => advanceNextEpoch(result.scopeContextEpoch, true)),
+          ),
+        ),
     proposeWork: (input) => {
       if (actorBotProfile) {
         if (

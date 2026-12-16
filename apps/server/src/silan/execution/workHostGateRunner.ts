@@ -567,6 +567,70 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
       ) {
         return yield* fail("headCommitMismatch");
       }
+      if (!input.scriptPath) {
+        if (
+          !deps.resolveMountRepoRoot ||
+          !recordedHandoff ||
+          !COMMIT.test(input.headCommit) ||
+          !COMMIT.test(baseCommit) ||
+          input.credentialBindings?.length ||
+          input.credentialIds?.length ||
+          sanitizedTargetPaths.length > 0
+        )
+          return yield* fail("invalidInputs");
+        const started = DateTime.toEpochMillis(yield* DateTime.now);
+        const repoRoot = yield* deps.resolveMountRepoRoot(owner, work);
+        const target = yield* deps.execution
+          .inspectRepoTargetState({ repoRoot })
+          .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
+        const live = yield* deps.execution
+          .collectWorkGitHandoff({
+            cwd: row.directory,
+            baseCommit,
+            ignoredPrefixes: [".t3-silan-inputs"],
+          })
+          .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
+        if (live.headCommit !== input.headCommit) return yield* fail("headCommitMismatch");
+        if (live.dirtyWorktree || target.dirtyWorktree) return yield* fail("dirtyWorktree");
+        if (
+          target.targetCommit !== baseCommit ||
+          target.targetCommit !== options.trustedScriptCommit
+        )
+          return yield* fail("needsRebase");
+        if (
+          !live.branch ||
+          live.collectionStatus !== "complete" ||
+          live.aheadCount <= 0 ||
+          live.diffStat.filesChanged <= 0
+        )
+          return yield* fail("gitHandoffUnavailable");
+        yield* runHostGit(repoRoot, ["merge-base", "--is-ancestor", baseCommit, input.headCommit]);
+        const diagnostics =
+          "Git only. Both checkouts are clean and the non-empty change can fast-forward. No test script ran.";
+        const recorded = yield* deps.recordWorkGateReceipt(
+          owner,
+          {
+            workId: work.id,
+            headCommit: input.headCommit,
+            kind: "git-cleanliness",
+            targetPaths: [],
+            exitCode: 0,
+            allPassed: true,
+            summary: diagnostics,
+          },
+          { attempt: row.delegation.attempt, baseCommit },
+        );
+        return {
+          ...recorded,
+          durationMs: Math.max(0, DateTime.toEpochMillis(yield* DateTime.now) - started),
+          attempt: row.delegation.attempt,
+          baseCommit,
+          allPassed: true,
+          candidateDrifted: false,
+          failureStage: undefined,
+          diagnostics,
+        };
+      }
       const scriptPath = deps.path.resolve(row.directory, input.scriptPath);
       const { realScriptPath, executable } = yield* resolveMountedHostScript(
         deps.fs,
@@ -760,9 +824,17 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
     function* (ownerOrAuthorize: WorkOwnerOrAuthorize, input: SilanRunWorkGateInput) {
       const owner = yield* resolveOwner(ownerOrAuthorize);
       yield* readOwnedWork(owner, input.workId);
-      const job = yield* jobs.start(yield* Effect.scope, input.workId, (report) =>
-        runGate(owner, input, { report }),
-      );
+      const scope = yield* Effect.scope;
+      if (!input.scriptPath && (input.credentialIds?.length || input.credentialBindings?.length))
+        return yield* fail("invalidInputs");
+      const job = input.scriptPath
+        ? yield* jobs.start(scope, input.workId, (report) => runGate(owner, input, { report }))
+        : yield* start(scope, owner, {
+            workId: input.workId,
+            headCommit: input.headCommit,
+            profileId: "explicit-gate",
+            targetPaths: input.targetPaths,
+          });
       const { receipt, work, durationMs } = yield* job.awaitResult;
       return { receipt, work, durationMs } satisfies SilanRunWorkGateResult;
     },
@@ -789,6 +861,7 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
       if (!row || !base || !COMMIT.test(base)) return yield* fail("gitHandoffUnavailable");
       let profile = yield* deps.resolveProfile?.(owner, work, input.profileId) ?? Effect.undefined;
       let trustedScriptCommit: string | undefined;
+      let hasProfiles = false;
       if (!profile && deps.resolveMountRepoRoot) {
         const repoRoot = yield* deps.resolveMountRepoRoot(owner, work);
         const target = yield* deps.execution
@@ -796,10 +869,21 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
           .pipe(Effect.mapError(() => fail("gitHandoffUnavailable")));
         trustedScriptCommit = target.targetCommit;
         for (const file of ["silan.json", "t3.json"]) {
-          const raw = yield* runHostGit(repoRoot, ["show", `${target.targetCommit}:${file}`]).pipe(
-            Effect.orElseSucceed(() => ""),
-          );
-          const profiles = parseJsonRecord(parseJsonRecord(raw)?.workGateProfiles);
+          const tracked = yield* runHostGit(repoRoot, [
+            "ls-tree",
+            "--name-only",
+            target.targetCommit,
+            "--",
+            file,
+          ]);
+          if (!tracked.trim()) continue;
+          const raw = yield* runHostGit(repoRoot, ["show", `${target.targetCommit}:${file}`]);
+          const manifest = parseJsonRecord(raw);
+          if (!manifest) return yield* fail("invalidInputs", "The gate configuration is invalid.");
+          const profiles = parseJsonRecord(manifest.workGateProfiles);
+          hasProfiles ||=
+            manifest.workGateProfiles !== undefined &&
+            (!profiles || Object.keys(profiles).length > 0);
           const config = parseJsonRecord(
             Object.hasOwn(profiles ?? {}, input.profileId)
               ? profiles?.[input.profileId]
@@ -818,9 +902,15 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
           }
         }
       }
-      if (!profile) return yield* fail("invalidInputs", "Unknown gate profile.");
+      if (
+        !profile &&
+        (hasProfiles ||
+          !["default", "explicit-gate"].includes(input.profileId) ||
+          !trustedScriptCommit)
+      )
+        return yield* fail("invalidInputs", "Unknown gate profile.");
       const { profileId, ...request } = input;
-      const { scriptPath, packages, credentialIds } = profile;
+      const { scriptPath, packages, credentialIds } = profile ?? {};
       return yield* jobs.start(
         scope,
         input.workId,
@@ -830,7 +920,7 @@ export function makeWorkHostGateRunner(deps: WorkHostGateRunnerDeps) {
             {
               ...request,
               kind: profileId,
-              scriptPath,
+              ...(scriptPath ? { scriptPath } : {}),
               ...(credentialIds ? { credentialIds } : {}),
             },
             {

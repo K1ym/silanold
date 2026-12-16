@@ -183,6 +183,7 @@ function SilanMcpServersBody({ environmentId }: { readonly environmentId: Enviro
               const args = String(data.get("args") ?? "");
               const input = decodeInput({
                 action: "add",
+                permission: text("permission"),
                 name: text("displayName"),
                 transport:
                   transport === "http"
@@ -315,6 +316,25 @@ function SilanMcpServersBody({ environmentId }: { readonly environmentId: Enviro
                 />
               </div>
             </div>
+            <fieldset className="space-y-2 text-xs" disabled={pending}>
+              <legend>
+                <T>Choose which tools to enable</T>
+              </legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="permission" value="readOnly" required />
+                <T>Read only</T>
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="permission" value="approveWrites" required />
+                <T>Read and request approval for each write</T>
+              </label>
+              <p className="text-muted-foreground">
+                <T>
+                  Writes can change external data or send messages. Review each request before it
+                  runs. Up to eight tools can be enabled across servers.
+                </T>
+              </p>
+            </fieldset>
             <div className="flex items-center gap-2">
               <Button type="submit" size="sm" disabled={pending}>
                 <T>Add server</T>

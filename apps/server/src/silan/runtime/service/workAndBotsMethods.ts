@@ -531,7 +531,7 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
         {
           title: "MCP write",
           goal: input.goal,
-          askUser: input.askUser,
+          askUser: true,
           ...(input.approvalReason === undefined ? {} : { approvalReason: input.approvalReason }),
           ...(input.actions === undefined ? {} : { actions: input.actions }),
           categories: ["write"],

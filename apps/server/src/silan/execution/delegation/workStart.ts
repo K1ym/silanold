@@ -130,6 +130,7 @@ export function makeWorkStart({
       const owner = yield* authorize;
       let provisioned: string | undefined;
       let isLightRunner = false;
+      let lightBinding: Effect.Success<SilanModelDriver["Service"]["binding"]> | undefined;
       let requiredCategory: "read" | "write" = "read";
       let launchRuntimeMode: RuntimeMode = "auto-accept-edits";
       let launchInteractionMode: ProviderInteractionMode = "default";
@@ -442,6 +443,12 @@ export function makeWorkStart({
                   .pipe(Effect.mapError(() => fail("sandboxUnavailable")));
               }
             }
+            if (isLightRunner) {
+              if (!modelDriver || !lightRunner) return yield* fail("providerUnavailable");
+              lightBinding = yield* modelDriver.binding.pipe(
+                Effect.mapError(() => fail("providerUnavailable")),
+              );
+            }
             const claim = yield* policy.claim(authorize, grant, {
               workId: work.id,
               directory,
@@ -455,7 +462,10 @@ export function makeWorkStart({
               sourceRunId,
               ...(requestedByRunId === undefined ? {} : { requestedByRunId }),
               instanceId: input.instanceId,
-              model: input.model,
+              model:
+                lightBinding && input.model === "silan-model"
+                  ? lightBinding.selection.model
+                  : input.model,
               ...(validatedOptions === undefined ? {} : { options: validatedOptions }),
               status: "starting",
               requestedAt: now,
@@ -526,10 +536,8 @@ export function makeWorkStart({
         yield* bots.publishActivityForBot(owner, work.botId, notifyBot).pipe(Effect.ignore);
       }
       const { delegation, directory } = row;
-      if (isLightRunner && lightRunner) {
-        const binding = modelDriver
-          ? yield* modelDriver.binding.pipe(Effect.mapError(() => fail("providerUnavailable")))
-          : yield* fail("providerUnavailable");
+      if (lightBinding && lightRunner) {
+        const binding = lightBinding;
         yield* lightRunner({
           owner,
           work,

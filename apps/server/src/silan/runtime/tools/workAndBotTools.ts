@@ -303,6 +303,13 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
     const result = yield* Effect.result(actions.proposeWork(input.success));
     if (Result.isFailure(result)) {
       const error = result.failure;
+      if (error._tag === "SilanWorkError" && error.reason === "denied") {
+        return respond({
+          error: "denied",
+          retryable: false,
+          message: "Do not propose another work in this turn. Wait for a new user request.",
+        });
+      }
       if (error._tag === "SilanWorkError" && error.reason === "mountRequired") {
         const mountables = actions.listMountableProjects
           ? yield* actions.listMountableProjects().pipe(

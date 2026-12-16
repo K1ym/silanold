@@ -50,6 +50,7 @@ export const SilanConfigureMcpInput = Schema.Union([
   Schema.Struct({ action: Schema.Literal("list") }),
   Schema.Struct({
     action: Schema.Literal("add"),
+    permission: Schema.optionalKey(Schema.Literals(["readOnly", "approveWrites"])),
     name: text(80),
     transport: SilanMcpTransportConfig,
     secret: Schema.optionalKey(

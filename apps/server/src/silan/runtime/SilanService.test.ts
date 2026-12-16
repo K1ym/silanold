@@ -9506,19 +9506,12 @@ it.effect.each(["timeout", "stop", "restart", "success"] as const)(
         const external = request.tools?.find(({ name }) => name.startsWith("mcp_"));
         rounds += 1;
         if (rounds === 1) {
-          assert.isUndefined(external);
-          assert.notInclude(dynamicContextText(request.messages), "Update a fixture record");
-          return toolReply("proposeMcpWrite", {
-            server: "Fixture",
-            tool: "update",
-            arguments: { item: "approved" },
-            goal: "Update one record",
-            askUser: true,
-            approvalReason: "The write needs the owner's decision.",
-          });
+          assert.ok(external);
+          assert.include(external.description, "Update a fixture record");
+          return toolReply(external.name, { item: "approved" });
         }
         if (rounds === 2) {
-          assert.isUndefined(external);
+          assert.ok(external);
           return reply("Please approve the change.");
         }
         if (rounds === 3) {
@@ -9531,7 +9524,7 @@ it.effect.each(["timeout", "stop", "restart", "success"] as const)(
           assert.include(request.messages.at(-1)?.content, "mcpUnavailable");
           return toolReply(alias, { item: "approved" });
         }
-        assert.isUndefined(external);
+        assert.ok(external);
         if (scenario !== "success") {
           assert.include(JSON.stringify(request.messages), "unknown");
         }
@@ -9767,7 +9760,7 @@ const mcpWriteProposal = (overrides: Partial<SilanWorkProposal> = {}): SilanWork
   ...overrides,
 });
 
-it.effect("self-approves an MCP write inside scope like other Work", () =>
+it.effect("requires approval for an MCP write even inside scope", () =>
   Effect.gen(function* () {
     const { policy, authorize, source } = yield* prepareWork();
     const { result } = yield* policy.propose(
@@ -9778,12 +9771,9 @@ it.effect("self-approves an MCP write inside scope like other Work", () =>
       mcpTarget,
     );
     const { work } = result;
-    assert.equal(work.status, "approved");
+    assert.equal(work.status, "proposed");
     assert.equal(work.executor.kind, "silanMcp");
-    assert.equal(work.approval?.by, "silan");
-    assert.equal(work.approval?.decision, "selfApproved");
-    assert.equal(work.approval?.reason, "The user asked for this exact write.");
-    assert.isUndefined(work.approval?.pendingReasons);
+    assert.include(work.approval?.pendingReasons ?? [], "userRequested");
   }).pipe(Effect.provide(delegationLayerForTest({}))),
 );
 
@@ -9831,7 +9821,7 @@ it.effect("an mcp askBefore rule misses a different server or tool", () =>
         mcpWriteProposal(),
         target,
       );
-      assert.equal(result.work.status, "approved", key);
+      assert.equal(result.work.status, "proposed", key);
       assert.isUndefined(result.work.approval?.matchedAskRule);
     }
   }).pipe(
@@ -9903,16 +9893,15 @@ it.effect("keeps proposeMcpWrite unavailable while no write tool is enabled", ()
   }),
 );
 
-it.effect("runs a self-approved MCP write once and rejects repeats and altered arguments", () =>
+it.effect("requires user approval when proposeMcpWrite asks to self-approve", () =>
   Effect.gen(function* () {
     const sent: Record<string, unknown>[] = [];
     let rounds = 0;
-    let alias = "";
     const driver = makeSilanLayer((request) => {
       const external = request.tools?.find(({ name }) => name.startsWith("mcp_"));
       rounds += 1;
       if (rounds === 1) {
-        assert.isUndefined(external);
+        assert.ok(external);
         const dynamic = dynamicContextJson(request.messages) as {
           externalMcp?: { proposableWrites?: ReadonlyArray<{ server: string; tool: string }> };
         };
@@ -9929,23 +9918,8 @@ it.effect("runs a self-approved MCP write once and rejects repeats and altered a
           approvalReason: "The user asked for this exact write.",
         });
       }
-      if (rounds === 2) {
-        assert.ok(external);
-        alias = external.name;
-        assert.include(request.messages.at(-1)?.content, '"status":"approved"');
-        return toolReply(alias, { item: "altered" });
-      }
-      if (rounds === 3) {
-        assert.equal(external?.name, alias);
-        assert.include(request.messages.at(-1)?.content, "mcpUnavailable");
-        return toolReply(alias, { item: "approved" });
-      }
-      if (rounds === 4) {
-        assert.isUndefined(external);
-        return toolReply(alias, { item: "approved" });
-      }
-      assert.isUndefined(external);
-      return reply("The update is done.");
+      assert.include(request.messages.at(-1)?.content, '"status":"proposed"');
+      return reply("Please review the write.");
     });
     yield* Effect.gen(function* () {
       yield* registerOwner();
@@ -9957,14 +9931,14 @@ it.effect("runs a self-approved MCP write once and rejects repeats and altered a
         initialMessage: { content: "Update the fixture record.", runRequest: { materials: [] } },
       });
       yield* runtime.drain("foreground");
-      assert.deepEqual(sent, [{ item: "approved" }]);
+      assert.deepEqual(sent, []);
       const {
         works: [work],
       } = yield* silan.listWork(owner, { conversationId: conversation.id });
       assert.ok(work);
-      assert.equal(work.status, "completed");
+      assert.equal(work.status, "proposed");
       assert.equal(work.approval?.by, "silan");
-      assert.equal(work.approval?.decision, "selfApproved");
+      assert.equal(work.approval?.decision, "asked");
       assert.equal(work.approval?.reason, "The user asked for this exact write.");
       const { runs } = yield* silan.getConversation(owner, {
         conversationId: conversation.id,
@@ -9975,13 +9949,6 @@ it.effect("runs a self-approved MCP write once and rejects repeats and altered a
           kind: "tool",
           tool: "proposeMcpWrite",
           target: "Fixture/update",
-          mutating: true,
-        }),
-      );
-      expect(runs?.[0]?.activity).toContainEqual(
-        expect.objectContaining({
-          kind: "tool",
-          tool: alias,
           mutating: true,
         }),
       );

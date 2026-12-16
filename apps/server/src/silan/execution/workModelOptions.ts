@@ -25,7 +25,14 @@ const invalidOptions = (detail: string) =>
   new SilanWorkError({ reason: "invalidModelOptions", detail });
 
 const resolveDefaultModel = (provider: ServerProvider): string | undefined => {
+  const configured = DEFAULT_MODEL_BY_PROVIDER[provider.driver];
+  const regular = provider.models.filter(
+    ({ slug, name }) => !/(?:^|[\s:_/-])(?:free|preview)(?:$|[\s:_/-])/iu.test(`${slug} ${name}`),
+  );
   const model =
+    regular.find((candidate) => candidate.isDefault)?.slug ??
+    regular.find((candidate) => candidate.slug === configured)?.slug ??
+    regular.find((candidate) => !candidate.isCustom)?.slug ??
     provider.models.find((candidate) => candidate.isDefault && !candidate.isCustom)?.slug ??
     provider.models.find((candidate) => candidate.isDefault)?.slug ??
     provider.models.find((candidate) => !candidate.isCustom)?.slug ??
@@ -35,13 +42,16 @@ const resolveDefaultModel = (provider: ServerProvider): string | undefined => {
   return trimmed && trimmed.length > 0 ? trimmed : undefined;
 };
 
-const toExecutorModels = (provider: ServerProvider): ReadonlyArray<SilanWorkExecutorModelOption> =>
+const toExecutorModels = (
+  provider: ServerProvider,
+  selected: string,
+): ReadonlyArray<SilanWorkExecutorModelOption> =>
   provider.models.map((entry) => {
     const descriptors = entry.capabilities?.optionDescriptors;
     return {
       slug: entry.slug,
       name: entry.name,
-      ...(entry.isDefault ? { isDefault: true } : {}),
+      ...(entry.slug === selected ? { isDefault: true } : {}),
       ...(descriptors && descriptors.length > 0 ? { optionDescriptors: descriptors } : {}),
     };
   });
@@ -78,7 +88,7 @@ export const listAvailableWorkExecutors = Effect.fn("SilanWorkModelOptions.listA
         if (model === undefined) return [];
         const defaultEntry = provider.models.find((entry) => entry.slug === model);
         const optionDescriptors = defaultEntry?.capabilities?.optionDescriptors;
-        const models = toExecutorModels(provider);
+        const models = toExecutorModels(provider, model);
         return [
           {
             instanceId: provider.instanceId,

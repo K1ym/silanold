@@ -452,14 +452,20 @@ export function WorkValidationCharts({
             </div>
           ) : null}
 
-          <SilanProportionalStrip
-            segments={flameSegments}
-            selectedId={activeStageId}
-            onSelect={(id) => setSelectedStageId(id)}
-            height="tall"
-            showLegendTicks
-            ariaLabel={gt("Time share across automated check stages")}
-          />
+          {activeGateReceipt?.kind === "git-cleanliness" && gateStatus.kind === "passed" ? (
+            <p className="text-xs text-muted-foreground">
+              {gt("Git checks passed · No tests ran")}
+            </p>
+          ) : (
+            <SilanProportionalStrip
+              segments={flameSegments}
+              selectedId={activeStageId}
+              onSelect={(id) => setSelectedStageId(id)}
+              height="tall"
+              showLegendTicks
+              ariaLabel={gt("Time share across automated check stages")}
+            />
+          )}
 
           {gateStatus.kind === "failed" ||
           (effectiveGateProgress && effectiveGateProgress.logTail.trim().length > 0) ? (

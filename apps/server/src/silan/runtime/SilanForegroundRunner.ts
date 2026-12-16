@@ -387,7 +387,15 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         webSearchCredential,
       } = yield* loadRoundSurfaces(job, run, conversation, contextBasis, finalizing);
       const externalByName = new Map(externalTools.map((tool) => [tool.name, tool]));
-      const externalToolDefs = externalTools.map(({ name, parameters }) => ({ name, parameters }));
+      const externalToolDefs = externalTools.map(
+        ({ name, parameters, category, description, label }) => ({
+          name,
+          parameters,
+          ...(category === "write"
+            ? { description: `${label} (requires user approval). ${description}` }
+            : {}),
+        }),
+      );
       const systemAppendix =
         (iteration === 0
           ? yield* loadReentryBriefAppendix(sql, run, contextBasis.previousUserMessageAt, nowMs)

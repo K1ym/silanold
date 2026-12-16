@@ -62,6 +62,9 @@ export function writeCallTarget(call: SilanModelToolCall) {
       return [];
     case "proposeWorkingRule":
       return [args.ruleKey];
+    case "space.updateProgress":
+      return [];
+    case "space.create":
     case "createNote":
       return [args.title];
     case "createNoteDatabase":

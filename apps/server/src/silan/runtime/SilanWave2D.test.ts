@@ -392,6 +392,62 @@ it("detects the four spoken control triggers and rejects near-misses", () => {
 
 const serviceLayer = makeSilanLayer(() => reply("pong"));
 
+it.effect.each(["space.create", "space.updateProgress"] as const)(
+  "routes %s through the scoped space service",
+  (toolName) => {
+    let calls = 0;
+    return Effect.gen(function* () {
+      const service = yield* SilanService;
+      const runtime = yield* SilanRuntime;
+      yield* registerOwner();
+      const { space } = yield* service.mutateSpace(owner, {
+        commandId: CommandId.make("create-test-space"),
+        change: { action: "create", title: "Planning", goal: "Prepare roadmap" },
+      });
+      yield* service.createConversation(owner, {
+        commandId: CommandId.make("space-tools"),
+        title: "Progress",
+        spaceId: space.id,
+        initialMessage: {
+          content: "Update space progress or create a space",
+          runRequest: { materials: [] },
+        },
+      });
+      yield* runtime.drain("foreground");
+      const { entries } = yield* service.listSpaces(owner, { statuses: ["candidate", "active"] });
+      if (toolName === "space.create")
+        expect(entries).toContainEqual(
+          expect.objectContaining({ title: "New project", status: "candidate", adopted: false }),
+        );
+      else
+        expect(entries).toContainEqual(
+          expect.objectContaining({ id: space.id, progressSummary: "Research done", revision: 2 }),
+        );
+    }).pipe(
+      Effect.provide(
+        makeSilanLayer((request) => {
+          if (calls++ > 0) return reply("Done");
+          expect(request.tools?.some((t) => t.name === toolName)).toBe(true);
+          return Stream.fromIterable<SilanModelStreamEvent>([
+            started,
+            {
+              type: "toolCallCompleted",
+              toolName,
+              toolCallId: "space",
+              index: 0,
+              arguments:
+                toolName === "space.create"
+                  ? { title: "New project", goal: "Investigate" }
+                  : { progressSummary: "Research done" },
+            },
+            { type: "completed", finishReason: "tool_calls" },
+          ]);
+        }),
+      ),
+    );
+  },
+);
+
 it.effect("resolveSpokenControl stops a queued run and reports a receipt", () =>
   Effect.gen(function* () {
     const service = yield* SilanService;

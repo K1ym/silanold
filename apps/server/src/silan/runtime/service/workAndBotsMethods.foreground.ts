@@ -188,7 +188,8 @@ export function makeForegroundWorkMethods(
             targetHeadCommit: target?.targetCommit ?? null,
             behindTarget: target
               ? git.baseCommit !== target.targetCommit &&
-                mergeReceipt?.mergedCommit !== target.targetCommit
+                mergeReceipt?.mergedCommit !== git.headCommit &&
+                target.targetCommit !== git.headCommit
               : null,
             diffStat: git.diffStat,
             dirty: git.dirtyWorktree,
