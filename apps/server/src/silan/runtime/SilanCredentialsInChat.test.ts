@@ -33,6 +33,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -1121,6 +1122,125 @@ describe("Silan credentials in chat (Slice 2)", () => {
         }
         assert.isTrue(sawSavedRequest);
         assert.isTrue(sawCreatedCred);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+});
+
+describe("Silan credentials post-send safety (Slice 4)", () => {
+  it.effect("scrubs inbound ghp_ and sk-proj- secrets before storage and the model request", () => {
+    const githubSecret = fakeSecret("ghp_", "InboundPasteToken7qW2eR9tY4uI6oP1aS3dF8gH5j");
+    const openaiSecret = fakeSecret("sk-proj-", "InboundPasteKey3zX8cV1bN6mK4lP9qW2eR7tY5u");
+    const requests: Array<SilanModelRequest> = [];
+    const layer = makeTestLayer({
+      stream: (request) => {
+        requests.push(request);
+        return reply("Noted.");
+      },
+    });
+    return Effect.gen(function* () {
+      yield* registerOwner();
+      const service = yield* SilanService.SilanService;
+      const runtime = yield* SilanRuntime;
+      const conversationId = SilanConversationId.make("conv-inbound-guard");
+      const created = yield* service.createConversation(owner, {
+        commandId: CommandId.make("create-inbound-guard"),
+        conversationId,
+        initialMessage: {
+          content: `Use my GitHub token ${githubSecret} to open the PR.`,
+          runRequest: { materials: [] },
+        },
+      });
+      yield* runtime.drain("foreground");
+      const appended = yield* service.appendUserMessage(owner, {
+        commandId: CommandId.make("append-inbound-guard"),
+        conversationId,
+        expectedRevision: (yield* service.getConversation(owner, { conversationId })).conversation
+          .revision,
+        content: `And this one: ${openaiSecret}`,
+        runRequest: { materials: [] },
+      });
+      yield* runtime.drain("foreground");
+
+      assert.include(created.message?.content ?? "", "[SCRUBBED:ghp_••••");
+      assert.include(appended.message.content, "[SCRUBBED:sk-proj-••••");
+      assert.equal(requests.length, 2);
+      const sent = JSON.stringify(requests);
+      const stored = yield* dumpAllSilanTables;
+      for (const secret of [githubSecret, openaiSecret]) {
+        assert.notInclude(sent, secret);
+        assert.notInclude(stored, secret);
+      }
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "absorbAndScrubMessage saves the pasted secret and erases every persisted copy and FTS term",
+    () => {
+      const secret = fakeSecret("ghp_", "PostSendScrubToken5mN8bV2cX7zL4kJ9hG3fD6sA1q");
+      const layer = makeTestLayer({ stream: () => reply(`Echoing ${secret} back.`) });
+      return Effect.gen(function* () {
+        yield* registerOwner();
+        const service = yield* SilanService.SilanService;
+        const runtime = yield* SilanRuntime;
+        const sql = yield* SqlClient.SqlClient;
+        const conversationId = SilanConversationId.make("conv-post-send-scrub");
+        const created = yield* service.createConversation(owner, {
+          commandId: CommandId.make("create-post-send-scrub"),
+          conversationId,
+          allowPlaintextSecretSend: true,
+          initialMessage: {
+            content: `Here is the token: ${secret}`,
+            runRequest: { materials: [] },
+          },
+        });
+        yield* runtime.drain("foreground");
+        const ftsBody = secret.toLowerCase();
+        yield* sql`
+          INSERT INTO silan_memory_entry_fts (tokens, summary_tokens, environment_id, owner_scope)
+          VALUES (${`token ${ftsBody}`}, ${"github token"}, ${environmentId}, ${"local-owner"})
+        `;
+        const base64 = Buffer.from(secret, "utf8").toString("base64");
+        yield* sql`
+          INSERT INTO silan_command_receipts (
+            environment_id, principal_id, target_scope, command_id, operation, payload_digest, result_json
+          )
+          SELECT environment_id, principal_id, target_scope, 'scrub-probe', operation, payload_digest,
+            ${JSON.stringify({ encoded: base64 })}
+          FROM silan_command_receipts LIMIT 1
+        `;
+        const before = yield* dumpAllSilanTables;
+        assert.include(before, secret);
+        assert.include(before, base64);
+
+        const messageId = created.message!.id;
+        const result = yield* service.absorbAndScrubMessage(owner, {
+          conversationId,
+          messageId,
+          saveToVault: { name: "GitHub from chat" },
+        });
+        assert.equal(result.detectedCount, 1);
+        assert.isAtLeast(result.scrubbedRowCount, 4);
+        const credential = result.credential!;
+        assert.equal(credential.serviceKind, "github");
+        assert.equal(credential.envVarName, "GITHUB_TOKEN");
+
+        const after = yield* dumpAllSilanTables;
+        assert.notInclude(after, secret);
+        assert.notInclude(after, base64);
+        assert.notInclude(after, ftsBody);
+        assert.include(after, `[cred:${credential.slug}]`);
+        const ftsHits = yield* sql<{ readonly n: number }>`
+          SELECT count(*) AS n FROM silan_memory_entry_fts WHERE silan_memory_entry_fts MATCH ${`"${ftsBody}"`}
+        `;
+        assert.equal(ftsHits[0]?.n, 0);
+
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        const saved = yield* store.get(SilanCredentials.credentialSecretKey(credential.id));
+        assert.equal(new TextDecoder().decode(Option.getOrThrow(saved)), secret);
+
+        const again = yield* service.absorbAndScrubMessage(owner, { conversationId, messageId });
+        assert.deepStrictEqual(again, { detectedCount: 0, scrubbedRowCount: 0 });
       }).pipe(Effect.provide(layer));
     },
   );

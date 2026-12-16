@@ -101,7 +101,7 @@ export type ThreadStatus = TrackedBotThreadState["status"];
 export type StoredThreadRow = {
   readonly threadId: ThreadId;
   readonly botId: SilanBotId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly workId: SilanWorkId | null;
   readonly status: ThreadStatus;
   readonly providerSequence: number;

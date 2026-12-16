@@ -19,7 +19,9 @@ import {
   SilanConversationId,
   SilanPrincipalId,
   SilanRevision,
+  SilanSpaceId,
 } from "@t3tools/contracts/silan/domain";
+import { SilanWorkId } from "@t3tools/contracts/silan/delegation";
 import { SilanModelError } from "@t3tools/contracts/silan/protocol";
 import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { McpSchema, McpServer } from "effect/ai";
@@ -47,6 +49,7 @@ import { SilanModelDriver } from "../../../silan/model/SilanModelDriver.ts";
 import * as SilanService from "../../../silan/runtime/SilanService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 
 const environmentId = EnvironmentId.make("silan-mcp-memory-env");
 const owner: AuthenticatedSession = {
@@ -128,6 +131,7 @@ it.effect(
         McpHttpServer.layerBotMemoryVisibility,
       ).pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(liveThreadsLayer),
         Layer.provideMerge(silanLayer),
         Layer.provideMerge(NodeServices.layer),
       );
@@ -550,6 +554,355 @@ it.effect(
         expect(openAfterRevoke.denied).toEqual([
           { id: globalGrantedToA.id, reason: "grantRequired" },
         ]);
+      }).pipe(Effect.provide(testLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "silan_memory_propose enforces bot taint, scope governance, dedupe, conflict, and per-thread limits",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "silan-mcp-propose-" });
+
+      const silanLayer = Silan.layerServices.pipe(
+        Layer.provide(
+          Layer.succeed(SilanModelDriver, {
+            binding: Effect.fail(new SilanModelError({ reason: "unconfigured" })),
+          }),
+        ),
+        Layer.provide(
+          Layer.mergeAll(
+            layerFromAdapters([mockAdapter]),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed({
+                ...DEFAULT_SERVER_SETTINGS,
+                silanDelegation: {
+                  ...DEFAULT_SILAN_DELEGATION_SETTINGS,
+                  approval: "user",
+                },
+              }),
+            }),
+          ),
+        ),
+        Layer.provide(
+          Layer.merge(
+            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+            NodeCrypto.layer,
+          ),
+        ),
+        Layer.provideMerge(SqlitePersistence.layerFromPath(path.join(homeDir, "silan.sqlite"))),
+        Layer.provide(ServerConfig.layerTest(homeDir, homeDir)),
+      );
+
+      const testLayer = Layer.mergeAll(
+        McpHttpServer.layerSilanMemoryToolkit,
+        McpHttpServer.layerBotMemoryVisibility,
+      ).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(liveThreadsLayer),
+        Layer.provideMerge(silanLayer),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const silan = yield* SilanService.SilanService;
+        const memoryStore = yield* SilanMemoryStore;
+        const botService = yield* SilanBotService;
+        const mcpServer = yield* McpServer.McpServer;
+
+        const sessions = yield* AuthSessions.AuthSessionRepository;
+        const issuedAt = yield* DateTime.now;
+        yield* sessions.create({
+          ...owner,
+          scopes: [...owner.scopes],
+          issuedAt,
+          expiresAt: DateTime.add(issuedAt, { days: 7 }),
+          client: {
+            label: null,
+            ipAddress: null,
+            userAgent: null,
+            deviceType: "desktop",
+            os: null,
+            browser: null,
+          },
+        });
+
+        const spaceA = (yield* silan.mutateSpace(owner, {
+          commandId: CommandId.make("cmd-propose-space-a"),
+          change: { action: "create", title: "Alpha Space", goal: "Alpha backend" },
+        })).space;
+        const spaceB = (yield* silan.mutateSpace(owner, {
+          commandId: CommandId.make("cmd-propose-space-b"),
+          change: { action: "create", title: "Beta Space", goal: "Beta frontend" },
+        })).space;
+
+        const createdConvA = yield* silan.createConversation(owner, {
+          commandId: CommandId.make("cmd-propose-conv-a"),
+          conversationId: SilanConversationId.make("conv-propose-a"),
+          spaceId: spaceA.id,
+          initialMessage: { content: "Start propose work", runRequest: { materials: [] } },
+        });
+        const convA = createdConvA.conversation;
+        const ownerScope = convA.ownerScope;
+        const memOwner = { environmentId, ownerScope };
+        const silanOwner = {
+          environmentId,
+          ownerScope,
+          principalId: SilanPrincipalId.make("local-owner"),
+        };
+
+        const botA = (yield* silan.mutateBot(owner, {
+          commandId: CommandId.make("cmd-propose-bot-a"),
+          change: {
+            action: "create",
+            name: "Bot Alpha",
+            summary: "Alpha engineer",
+            defaultRunner: { kind: "codingCli", instanceId: runnerInstance, model: "gpt-5" },
+          },
+        })).bot;
+        yield* silan.setSpaceGovernance(owner, {
+          commandId: CommandId.make("cmd-propose-gov-a"),
+          spaceId: spaceA.id,
+          ensureRulesNote: false,
+          memberships: [{ operation: "upsert", botId: botA.id, role: "member" }],
+        });
+
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        const botAThreadId = ThreadId.make("thread-propose-alpha");
+        const botAForeignSpaceThreadId = ThreadId.make("thread-propose-alpha-beta-space");
+        const botARateLimitThreadId = ThreadId.make("thread-propose-alpha-flood");
+        const normalThreadId = ThreadId.make("thread-propose-regular");
+
+        const register = (threadId: ThreadId, spaceId: SilanSpaceId) =>
+          botService.registerWorkThreadAssignment(silanOwner, {
+            threadId,
+            botId: botA.id,
+            spaceId,
+            projectId: ProjectId.make("proj-alpha"),
+            workId: SilanWorkId.make("a1b2c3d4e5f60718293a4b5c6d7e8f90"),
+            conversationId: convA.id,
+            roleInTask: "lead",
+            effectiveAccess: "readOnly",
+            headline: "Propose work",
+            now: nowIso,
+          });
+        yield* register(botAThreadId, spaceA.id);
+        yield* register(botAForeignSpaceThreadId, spaceB.id);
+        yield* register(botARateLimitThreadId, spaceA.id);
+
+        const makeScope = (
+          threadId: ThreadId | undefined,
+        ): McpInvocationContext.McpInvocationContext["Service"] => ({
+          environmentId,
+          requestNamespace: threadId ?? "outside-client",
+          thread: threadId
+            ? {
+                threadId,
+                providerSessionId: `session-${threadId}`,
+                providerInstanceId: runnerInstance,
+              }
+            : undefined,
+          client: threadId
+            ? undefined
+            : { sessionId: "external-cli", label: "External CLI", access: "full-access" },
+          capabilities: new Set(["orchestration"] as const),
+          issuedAt: 1,
+        });
+
+        const callPropose = (
+          scope: McpInvocationContext.McpInvocationContext["Service"],
+          args: Record<string, unknown>,
+        ) =>
+          mcpServer
+            .callTool({ name: "silan_memory_propose", arguments: args })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+              Effect.provideService(McpSchema.McpServerClient, mcpClient),
+            );
+        const propose = (threadId: ThreadId, args: Record<string, unknown>) =>
+          callPropose(makeScope(threadId), args);
+
+        const listEntry = (memoryId: string) =>
+          memoryStore.list(memOwner, { limit: 100 }).pipe(
+            Effect.map((page) => page.entries.find((entry) => entry.id === memoryId)),
+            Effect.orDie,
+          );
+
+        // 1. "self" scope writes an immediately-active bot-scoped memory with bot taint.
+        const selfProposal = parseToolJson(
+          yield* propose(botAThreadId, {
+            scope: "self",
+            kind: "fact",
+            summary: "Alpha cache TTL",
+            body: "The alpha cache TTL is 90 seconds.",
+            evidenceQuote: "cache TTL 90s",
+          }),
+        ) as {
+          readonly memoryId: string;
+          readonly status: string;
+          readonly scope: { readonly kind: string };
+          readonly deduplicated: boolean;
+        };
+        expect(selfProposal.deduplicated).toBe(false);
+        expect(selfProposal.status).toBe("active");
+        expect(selfProposal.scope).toEqual({ kind: "bot", botId: botA.id });
+        const selfEntry = yield* listEntry(selfProposal.memoryId);
+        expect(selfEntry).toMatchObject({
+          origin: "botObserved",
+          tier: "inferred",
+          confirmed: false,
+          pinned: false,
+          sensitivity: "standard",
+          author: { kind: "bot", botId: botA.id, sourceThreadId: botAThreadId },
+        });
+
+        // 2. "selfInSpace" activates as botInSpace when the bot is a member of the bound space.
+        const inSpaceProposal = parseToolJson(
+          yield* propose(botAThreadId, {
+            scope: "selfInSpace",
+            kind: "preference",
+            summary: "Alpha review checklist",
+            body: "Check the migration order before merging alpha changes.",
+          }),
+        ) as {
+          readonly memoryId: string;
+          readonly status: string;
+          readonly scope: { readonly kind: string; readonly spaceId?: string };
+          readonly deduplicated: boolean;
+        };
+        expect(inSpaceProposal.status).toBe("active");
+        expect(inSpaceProposal.scope).toEqual({
+          kind: "botInSpace",
+          botId: botA.id,
+          spaceId: spaceA.id,
+        });
+
+        // 3. "space" scope can never self-activate: it lands in the candidate queue.
+        const spaceProposal = parseToolJson(
+          yield* propose(botAThreadId, {
+            scope: "space",
+            kind: "fact",
+            summary: "Alpha deploy window",
+            body: "Alpha deploys happen on Tuesdays.",
+          }),
+        ) as {
+          readonly memoryId: string;
+          readonly status: string;
+          readonly scope: { readonly kind: string };
+        };
+        expect(spaceProposal.status).toBe("candidate");
+        expect(spaceProposal.scope).toEqual({ kind: "space", spaceId: spaceA.id });
+
+        // 4. Space-bound proposals require the bot to be a member of the bound space.
+        const foreignSpaceProposal = yield* propose(botAForeignSpaceThreadId, {
+          scope: "space",
+          kind: "fact",
+          summary: "Beta deploy window",
+          body: "Beta deploys happen on Fridays.",
+        });
+        expect(foreignSpaceProposal.isError).toBe(true);
+        expect(parseToolJson(foreignSpaceProposal)).toMatchObject({ code: "invalid_request" });
+        const foreignSelfInSpace = yield* propose(botAForeignSpaceThreadId, {
+          scope: "selfInSpace",
+          kind: "fact",
+          summary: "Beta habits",
+          body: "Beta space habits.",
+        });
+        expect(foreignSelfInSpace.isError).toBe(true);
+
+        // 5. Identical proposals deduplicate instead of writing a second row.
+        const dedupeProposal = parseToolJson(
+          yield* propose(botAThreadId, {
+            scope: "self",
+            kind: "fact",
+            summary: "Alpha cache TTL",
+            body: "The alpha cache TTL is 90 seconds.",
+          }),
+        ) as { readonly memoryId: string; readonly deduplicated: boolean };
+        expect(dedupeProposal.deduplicated).toBe(true);
+        expect(dedupeProposal.memoryId).toBe(selfProposal.memoryId);
+
+        // 6. A conflicting same-summary proposal lands as a candidate marked against the live entry.
+        const conflictProposal = parseToolJson(
+          yield* propose(botAThreadId, {
+            scope: "self",
+            kind: "fact",
+            summary: "Alpha cache TTL",
+            body: "The alpha cache TTL is 30 seconds.",
+          }),
+        ) as { readonly memoryId: string; readonly status: string; readonly deduplicated: boolean };
+        expect(conflictProposal.deduplicated).toBe(false);
+        expect(conflictProposal.status).toBe("candidate");
+        const conflictEntry = yield* listEntry(conflictProposal.memoryId);
+        expect(conflictEntry?.conflictWithId).toBe(selfProposal.memoryId);
+
+        // 7. workingRule proposals need a valid rule key/value pair.
+        const badRule = yield* propose(botAThreadId, {
+          scope: "self",
+          kind: "workingRule",
+          summary: "Reply format",
+          body: "Reply with bullets.",
+        });
+        expect(badRule.isError).toBe(true);
+        expect(parseToolJson(badRule)).toMatchObject({ code: "invalid_request" });
+
+        // 8. Proposals are capped per thread: the 8 allowed writes land, the 9th is refused.
+        for (let i = 0; i < 8; i += 1) {
+          const result = yield* propose(botARateLimitThreadId, {
+            scope: "self",
+            kind: "fact",
+            summary: `Flood note ${i}`,
+            body: `Flood body ${i}.`,
+          });
+          expect(result.isError).not.toBe(true);
+        }
+        const ninth = yield* propose(botARateLimitThreadId, {
+          scope: "self",
+          kind: "fact",
+          summary: "Flood note 9",
+          body: "Flood body 9.",
+        });
+        expect(ninth.isError).toBe(true);
+        expect(parseToolJson(ninth)).toMatchObject({ code: "invalid_request" });
+
+        // 9. Each written proposal leaves a "written" audit row attributed to the bot thread.
+        const writeRows = yield* memoryStore.listAccessLog(memOwner, {
+          botId: botA.id,
+          threadId: botAThreadId,
+        });
+        expect(
+          writeRows.some(
+            (row) =>
+              row.memoryId === selfProposal.memoryId &&
+              row.accessKind === "written" &&
+              row.threadId === botAThreadId,
+          ),
+        ).toBe(true);
+
+        // 10. Non-bot threads and outside clients cannot propose.
+        const regularProposal = yield* propose(normalThreadId, {
+          scope: "self",
+          kind: "fact",
+          summary: "Impersonation attempt",
+          body: "Regular thread tries to write bot memory.",
+        });
+        expect(regularProposal.isError).toBe(true);
+        expect(parseToolJson(regularProposal)).toMatchObject({ code: "capability_denied" });
+        const outsideProposal = yield* Effect.result(
+          callPropose(makeScope(undefined), {
+            scope: "self",
+            kind: "fact",
+            summary: "Outside proposal",
+            body: "Outside client tries to propose.",
+          }),
+        );
+        expect(outsideProposal._tag === "Failure" || outsideProposal.success.isError === true).toBe(
+          true,
+        );
       }).pipe(Effect.provide(testLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -19,6 +19,7 @@ import {
   type AuthPairingLink,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
+  DEFAULT_NETWORK_NO_PROXY,
   type DesktopBridge,
   type DesktopServerExposureState,
   type DesktopSshEnvironmentTarget,
@@ -27,6 +28,7 @@ import {
   type EnvironmentId,
   type ServerAuthPolicy,
   type ServerDirectEndpoint,
+  validateNetworkProxyUrl,
 } from "@t3tools/contracts";
 import {
   getDesktopUpdateDownloadedVersion,
@@ -534,4 +536,59 @@ export function describeConnectDeviceClient(
     (value): value is string => typeof value === "string" && value.length > 0,
   );
   return bits.length > 0 ? [...new Set(bits)].join(" · ") : resolve(msg("Unknown device"));
+}
+
+export type NetworkProxyPatchResult =
+  | {
+      readonly ok: true;
+      readonly patch: {
+        readonly networkProxyUrl: string | null;
+        readonly networkNoProxy: string | null;
+      };
+    }
+  | {
+      readonly ok: false;
+      readonly error: string;
+    };
+
+export function prepareNetworkProxyPatch(
+  input: {
+    readonly proxyUrl: string;
+    readonly noProxy: string;
+  },
+  resolve: MessageResolver = m,
+): NetworkProxyPatchResult {
+  const validated = validateNetworkProxyUrl(input.proxyUrl);
+  if (!validated.ok) {
+    return {
+      ok: false,
+      error:
+        validated.reason === "unsupported-protocol"
+          ? resolve(msg("Proxy URL must start with http://, https://, or socks5://."))
+          : resolve(msg("Enter a valid proxy URL, such as http://127.0.0.1:7890.")),
+    };
+  }
+  const trimmedNoProxy = input.noProxy.trim();
+  return {
+    ok: true,
+    patch: {
+      networkProxyUrl: validated.normalized,
+      networkNoProxy: trimmedNoProxy.length > 0 ? trimmedNoProxy : DEFAULT_NETWORK_NO_PROXY,
+    },
+  };
+}
+
+export function hasNetworkProxyChanges(input: {
+  readonly draftProxyUrl: string;
+  readonly draftNoProxy: string;
+  readonly savedProxyUrl: string | null;
+  readonly savedNoProxy: string | null;
+}): boolean {
+  const normalizedDraftUrl = input.draftProxyUrl.trim();
+  const normalizedSavedUrl = (input.savedProxyUrl ?? "").trim();
+  const normalizedDraftNoProxy = input.draftNoProxy.trim() || DEFAULT_NETWORK_NO_PROXY;
+  const normalizedSavedNoProxy = (input.savedNoProxy ?? "").trim() || DEFAULT_NETWORK_NO_PROXY;
+  return (
+    normalizedDraftUrl !== normalizedSavedUrl || normalizedDraftNoProxy !== normalizedSavedNoProxy
+  );
 }

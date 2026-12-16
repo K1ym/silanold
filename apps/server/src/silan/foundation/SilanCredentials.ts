@@ -16,6 +16,7 @@ import { makeCredentialVault } from "./credentials/credentialVault.ts";
 import { makeCredentialExecution } from "./credentials/credentialExecution.ts";
 import { makeCredentialRequests } from "./credentials/credentialRequests.ts";
 import { makeCredentialMaintenance } from "./credentials/credentialMaintenance.ts";
+import { makeCredentialScrub } from "./credentials/credentialScrub.ts";
 
 export { buildCredentialPreviewHint, credentialSecretKey } from "./credentials/shared.ts";
 export type {
@@ -84,7 +85,8 @@ const make = Effect.gen(function* () {
     requestColumns,
     toRequestRecord,
   });
-  return { ...vault, ...execution, ...requests, ...maintenance };
+  const scrub = makeCredentialScrub(deps, { createUnlocked });
+  return { ...vault, ...execution, ...requests, ...maintenance, ...scrub };
 });
 
 export class SilanCredentials extends Context.Service<

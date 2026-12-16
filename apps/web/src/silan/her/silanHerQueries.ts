@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
 import type {
+  SilanBotId,
   SilanMemoryId,
   SilanNoteBlockId,
   SilanWorkObjectId,
@@ -172,7 +173,8 @@ export const silanMemoryAccessLogQueryAtom = createEnvironmentQueryAtomFamily(
       Atom.make((get) => get(silan.stateAtom(environmentId)).memorySequence),
     execute: Effect.fn("SilanHerClient.listMemoryAccessLog")(function* (input: {
       readonly environmentId: EnvironmentId;
-      readonly memoryId: SilanMemoryId;
+      readonly memoryId?: SilanMemoryId | undefined;
+      readonly botId?: SilanBotId | undefined;
       readonly limit?: number | undefined;
     }): Effect.fn.Return<
       SilanListMemoryAccessLogResult,
@@ -181,7 +183,8 @@ export const silanMemoryAccessLogQueryAtom = createEnvironmentQueryAtomFamily(
     > {
       const registry = yield* AtomRegistry.AtomRegistry;
       const rpcInput: SilanListMemoryAccessLogInput = {
-        memoryId: input.memoryId,
+        ...(input.memoryId !== undefined ? { memoryId: input.memoryId } : {}),
+        ...(input.botId !== undefined ? { botId: input.botId } : {}),
         excludeL0: true,
         limit: input.limit ?? 30,
       };

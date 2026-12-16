@@ -29,6 +29,7 @@ import { SILAN_DEFAULT_WINDOW } from "../context/SilanContext.ts";
 import * as AnthropicMessagesDriver from "./AnthropicMessagesDriver.ts";
 import { isOfficialAnthropicBaseUrl, shouldUseAnthropicProtocol } from "./AnthropicWire.ts";
 import { SILAN_FIRST_OUTPUT_TIMEOUT_MS } from "./OpenAIStream.ts";
+import { createProxyAwareFetch } from "./ModelNetworkProxy.ts";
 import * as OpenAICompatibleDriver from "./OpenAICompatibleDriver.ts";
 import * as OpenAIResponsesDriver from "./OpenAIResponsesDriver.ts";
 
@@ -569,13 +570,24 @@ const make = Effect.gen(function* () {
         reasoningEffort: configured?.reasoningEffort,
         firstOutputTimeoutMs,
       };
-      const acquire = (
-        useAnthropic
-          ? AnthropicMessagesDriver.connect(connection, input, signal)
-          : configured?.protocol === "responses"
-            ? OpenAIResponsesDriver.connect(connection, input, signal)
-            : OpenAICompatibleDriver.connect(connection, input, signal)
-      ).pipe(Effect.provideService(HttpClient.HttpClient, http));
+      const proxySettings = {
+        networkProxyUrl: current.networkProxyUrl,
+        networkNoProxy: current.networkNoProxy,
+      };
+      const acquire = Effect.gen(function* () {
+        const baseFetch = yield* FetchHttpClient.Fetch;
+        const proxiedFetch = createProxyAwareFetch(baseFetch, proxySettings);
+        return yield* (
+          useAnthropic
+            ? AnthropicMessagesDriver.connect(connection, input, signal)
+            : configured?.protocol === "responses"
+              ? OpenAIResponsesDriver.connect(connection, input, signal)
+              : OpenAICompatibleDriver.connect(connection, input, signal)
+        ).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.provideService(FetchHttpClient.Fetch, proxiedFetch),
+        );
+      });
       if (signal === undefined) {
         return Stream.unwrap(acquire).pipe(withCatalogCostUsd(effectiveModel));
       }

@@ -573,16 +573,18 @@ function ArtifactCard({
     });
   };
 
+  const iconPath = (() => {
+    const trimmedPath = block.filePath?.trim();
+    if (trimmedPath) return trimmedPath;
+    const trimmedNote = noteName.trim();
+    return /\.[a-z0-9]{1,10}$/i.test(trimmedNote) ? trimmedNote : `${trimmedNote || "note"}.md`;
+  })();
+
   return (
     <div className="flex flex-col gap-1.5">
       <div data-silan-artifact-card="" data-silan-oui-artifact="">
         <div className="flex min-w-0 items-center gap-2.5">
-          <PierreEntryIcon
-            pathValue={block.filePath ?? `${noteName}.md`}
-            kind="file"
-            theme={theme}
-            className="size-4.5"
-          />
+          <PierreEntryIcon pathValue={iconPath} kind="file" theme={theme} className="size-4.5" />
           <div className="min-w-0">
             <p className="truncate text-sm leading-5 font-medium text-foreground">{block.title}</p>
             <p className="truncate text-xs leading-4.5 text-muted-foreground tabular-nums">

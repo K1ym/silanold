@@ -1,4 +1,5 @@
-import { SilanMemoryId } from "@t3tools/contracts/silan/domain";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { SilanMemoryId, SilanPrincipalId } from "@t3tools/contracts/silan/domain";
 import {
   SilanMemoryEntryError,
   type SilanListMemoryAccessLogInput,
@@ -51,10 +52,13 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
 import type * as SilanActionGate from "../../execution/SilanActionGate.ts";
+import { isLiveThreadStatus } from "../../execution/bots/botShared.ts";
 import { WORKING_RULE_JOB_PREFIX, type SilanJob } from "../../foundation/SilanOutbox.ts";
 import type * as SilanStore from "../../foundation/SilanStore.ts";
 import {
   SilanMemoryStoreError,
+  type SilanProposeBotMemoryInput,
+  type SilanProposeBotMemoryResult,
   type SilanProposeWorkingRuleResult,
 } from "../../memory/SilanMemoryStore.ts";
 import type { SilanServiceContext } from "./shared.ts";
@@ -71,6 +75,7 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
     consolidator,
     unifiedMemory,
     memoryTemporal,
+    bots,
     gate,
     publishLiveEvent,
   } = ctx;
@@ -876,6 +881,40 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
     (effect) => gate.withPermit(Effect.uninterruptible(effect)),
   );
 
+  const proposeBotMemoryForThread = Effect.fn("SilanService.proposeBotMemoryForThread")(
+    function* (
+      environmentId: EnvironmentId,
+      threadId: ThreadId,
+      input: SilanProposeBotMemoryInput,
+    ): Effect.fn.Return<SilanProposeBotMemoryResult, SilanMemoryEntryMutationError> {
+      if (!unifiedMemory) return yield* new SilanAccessDeniedError({});
+      const identity = yield* bots.readBotThreadIdentity(environmentId, threadId);
+      if (!identity || !isLiveThreadStatus(identity.status)) {
+        return yield* new SilanAccessDeniedError({});
+      }
+      const owner: SilanStore.SilanOwner = {
+        environmentId: identity.environmentId,
+        ownerScope: identity.ownerScope,
+        principalId: SilanPrincipalId.make("local-owner"),
+      };
+      const proposed = yield* unifiedMemory
+        .proposeBotMemory(owner, {
+          botId: identity.botId,
+          spaceId: identity.spaceId,
+          workId: identity.workId,
+          threadId,
+          conversationId: identity.conversationId,
+          ...input,
+        })
+        .pipe(Effect.mapError(mapMemoryStoreError));
+      if (!proposed.deduplicated) {
+        yield* publishUnifiedMemoryChange(owner, false);
+      }
+      return proposed;
+    },
+    (effect) => gate.withPermit(Effect.uninterruptible(effect)),
+  );
+
   return {
     listMemoryEntries,
     searchMemoryEntries,
@@ -884,6 +923,7 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
     listMemoryGrants,
     revokeMemoryGrant,
     mutateMemoryEntry,
+    proposeBotMemoryForThread,
     rememberNoteSelection,
     listConsolidationRuns,
     publishMemoryChanged,

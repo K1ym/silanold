@@ -4,6 +4,7 @@ import {
   SilanWorkResult,
   type SilanReadWorkDiffInput,
   type SilanRequestWorkReworkInput,
+  type SilanRestoreWorkFilesInput,
   type SilanRunWorkEvalInput,
   type SilanRunWorkGateProfileInput,
   type SilanStartWorkBlindReviewInput,
@@ -399,6 +400,27 @@ export function makeForegroundWorkMethods(
     );
   });
 
+  const listFileSnapshots = Effect.fn("SilanService.listRunWorkFileSnapshots")(function* (
+    job: SilanJob,
+    run: NoteRun,
+    input: { readonly workId: SilanWorkId },
+  ) {
+    const { delegation, authorize } = yield* load(job, run, input.workId);
+    return yield* delegation.listWorkFileSnapshots(authorize, input);
+  });
+
+  const restoreFiles = Effect.fn("SilanService.restoreRunWorkFiles")(function* (
+    job: SilanJob,
+    run: NoteRun,
+    commandId: CommandId,
+    input: SilanRestoreWorkFilesInput,
+  ) {
+    const { delegation, authorize } = yield* load(job, run, input.workId);
+    const { result, sequence } = yield* delegation.restoreWorkFiles(authorize, input);
+    yield* publishWork(result.work, sequence);
+    return result;
+  });
+
   const rebase = Effect.fn("SilanService.rebaseRunWork")(function* (
     job: SilanJob,
     run: NoteRun,
@@ -421,5 +443,17 @@ export function makeForegroundWorkMethods(
     return result;
   }, Effect.uninterruptible);
 
-  return { details, readDiff, steer, rework, gate, runEval, review, rebase, proposeMerge };
+  return {
+    details,
+    readDiff,
+    steer,
+    rework,
+    gate,
+    runEval,
+    review,
+    listFileSnapshots,
+    restoreFiles,
+    rebase,
+    proposeMerge,
+  };
 }

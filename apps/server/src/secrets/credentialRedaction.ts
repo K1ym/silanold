@@ -3,25 +3,32 @@ export interface RedactableSecret {
   readonly value: string;
 }
 
+/**
+ * Every persisted spelling of a secret we know how to find: raw, URL-encoded,
+ * Base64 / Base64URL, and the JSON string escape (PEM keys carry newlines).
+ */
+export function secretValueVariants(value: string): ReadonlyArray<string> {
+  if (!value) return [];
+  const candidates = new Set<string>([value]);
+  if (value.length >= 4) candidates.add(encodeURIComponent(value));
+  if (value.length >= 6) {
+    const base64 = Buffer.from(value, "utf8").toString("base64");
+    candidates.add(base64);
+    candidates.add(base64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, ""));
+  }
+  candidates.add(JSON.stringify(value).slice(1, -1));
+  candidates.delete("");
+  return [...candidates];
+}
+
 export function redactCredentialValues<T>(input: T, secrets: ReadonlyArray<RedactableSecret>): T {
   const replacements: Array<{ readonly needle: string; readonly label: string }> = [];
   const seen = new Set<string>();
   for (const secret of secrets) {
     if (!secret.value) continue;
     const label = `[REDACTED:${secret.name}]`;
-    const candidates = [secret.value];
-    if (secret.value.length >= 4) {
-      const urlEncoded = encodeURIComponent(secret.value);
-      if (urlEncoded !== secret.value) candidates.push(urlEncoded);
-    }
-    if (secret.value.length >= 6) {
-      const base64 = Buffer.from(secret.value, "utf8").toString("base64");
-      candidates.push(base64);
-      const base64Url = base64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
-      if (base64Url !== base64) candidates.push(base64Url);
-    }
-    for (const needle of candidates) {
-      if (!needle || seen.has(needle)) continue;
+    for (const needle of secretValueVariants(secret.value)) {
+      if (seen.has(needle)) continue;
       seen.add(needle);
       replacements.push({ needle, label });
     }

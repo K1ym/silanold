@@ -279,7 +279,7 @@ export function makeWorkPolicyClaims({
       return yield* fail("parametersChanged");
     const canonical = yield* canonicalDirectory(directory, work.resource.directory);
     if (
-      work.resource.kind === "projectWorktree"
+      work.resource.kind === "projectWorktree" || work.resource.kind === "mountedFolder"
         ? canonical.directory !== work.resource.directory
         : path?.dirname(canonical.directory) !== work.resource.directory
     ) {

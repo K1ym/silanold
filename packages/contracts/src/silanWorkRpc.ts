@@ -7,6 +7,8 @@ import {
   SilanDecideWorkBlindReviewInput,
   SilanDecideWorkInput,
   SilanDecideWorkResult,
+  SilanListWorkFileSnapshotsInput,
+  SilanListWorkFileSnapshotsResult,
   SilanListWorkInput,
   SilanListWorkResult,
   SilanMergeWorkFastForwardInput,
@@ -18,6 +20,8 @@ import {
   SilanReleaseWorktreeInput,
   SilanReleaseWorktreeResult,
   SilanRequestWorkReworkInput,
+  SilanRestoreWorkFilesInput,
+  SilanRestoreWorkFilesResult,
   SilanRunWorkEvalInput,
   SilanRunWorkGateRequest,
   SilanRunWorkGateResponse,
@@ -71,6 +75,18 @@ const WsSilanAcceptWorkRpc = Rpc.make(SILAN_WS_METHODS.silanAcceptWork, {
 const WsSilanRejectWorkRpc = Rpc.make(SILAN_WS_METHODS.silanRejectWork, {
   payload: SilanWorkAttemptInput,
   success: SilanDecideWorkResult,
+  error: SilanWorkRpcError,
+});
+
+const WsSilanListWorkFileSnapshotsRpc = Rpc.make(SILAN_WS_METHODS.silanListWorkFileSnapshots, {
+  payload: SilanListWorkFileSnapshotsInput,
+  success: SilanListWorkFileSnapshotsResult,
+  error: SilanWorkRpcError,
+});
+
+const WsSilanRestoreWorkFilesRpc = Rpc.make(SILAN_WS_METHODS.silanRestoreWorkFiles, {
+  payload: SilanRestoreWorkFilesInput,
+  success: SilanRestoreWorkFilesResult,
   error: SilanWorkRpcError,
 });
 
@@ -154,6 +170,8 @@ export const WsSilanWorkRpcGroup = RpcGroup.make(
   WsSilanCancelWorkRpc,
   WsSilanAcceptWorkRpc,
   WsSilanRejectWorkRpc,
+  WsSilanListWorkFileSnapshotsRpc,
+  WsSilanRestoreWorkFilesRpc,
   WsSilanReadWorkDiffRpc,
   WsSilanRebaseWorkRpc,
   WsSilanMergeWorkFastForwardRpc,

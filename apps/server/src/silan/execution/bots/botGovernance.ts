@@ -935,7 +935,7 @@ export function makeBotGovernance(
         readonly botId: SilanBotId;
         readonly spaceId?: SilanSpaceId | null | undefined;
         readonly mountId?: SilanSpaceMountId | null | undefined;
-        readonly projectId: ProjectId;
+        readonly projectId: ProjectId | null;
         readonly workId: SilanWorkId;
         readonly conversationId: SilanWork["conversationId"];
         readonly roleInTask: SilanBotThreadRole;

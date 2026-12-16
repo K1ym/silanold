@@ -14,6 +14,8 @@ import {
   AuthEnvironmentMaintainScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  AuthSettingsWriteScope,
+  DEFAULT_NETWORK_NO_PROXY,
   type AuthClientSession,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
@@ -36,8 +38,10 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   applyWslEnableSelection,
   connectDeviceName,
+  hasNetworkProxyChanges,
   isWslSettingsRowVisible,
   missingTailscaleEndpointDescription,
+  prepareNetworkProxyPatch,
   resolveLocalVersionStatusLabel,
   resolveTailscaleServeBaseUrl,
 } from "./ConnectionsSettings.logic";
@@ -167,6 +171,164 @@ function LocalVersionStatusLabel() {
     <span className="text-xs text-muted-foreground">
       {resolveLocalVersionStatusLabel(updateState, m)}
     </span>
+  );
+}
+
+function NetworkProxySettingsSection({
+  savedProxyUrl,
+  savedNoProxy,
+  canWrite,
+  onSavePatch,
+}: {
+  readonly savedProxyUrl: string | null;
+  readonly savedNoProxy: string | null;
+  readonly canWrite: boolean;
+  readonly onSavePatch: (
+    patch: {
+      readonly networkProxyUrl: string | null;
+      readonly networkNoProxy: string | null;
+    },
+    callbacks: { readonly onSaved: () => void; readonly onFailed: () => void },
+  ) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const searchableSetting = useSearchableSetting();
+  const [proxyUrlInput, setProxyUrlInput] = useState(savedProxyUrl ?? "");
+  const [noProxyInput, setNoProxyInput] = useState(savedNoProxy ?? DEFAULT_NETWORK_NO_PROXY);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const isDirty = hasNetworkProxyChanges({
+    draftProxyUrl: proxyUrlInput,
+    draftNoProxy: noProxyInput,
+    savedProxyUrl,
+    savedNoProxy,
+  });
+  const canClear =
+    Boolean(savedProxyUrl) ||
+    proxyUrlInput.trim().length > 0 ||
+    (noProxyInput.trim().length > 0 && noProxyInput.trim() !== DEFAULT_NETWORK_NO_PROXY);
+
+  const handleSave = () => {
+    const prepared = prepareNetworkProxyPatch(
+      { proxyUrl: proxyUrlInput, noProxy: noProxyInput },
+      m,
+    );
+    if (!prepared.ok) {
+      setValidationError(prepared.error);
+      return;
+    }
+    setValidationError(null);
+    setIsSaving(true);
+    onSavePatch(prepared.patch, {
+      onSaved: () => {
+        setIsSaving(false);
+        toastManager.add({
+          type: "success",
+          title: gt("Network proxy saved"),
+        });
+      },
+      onFailed: () => {
+        setIsSaving(false);
+      },
+    });
+  };
+
+  const handleClear = () => {
+    setValidationError(null);
+    setProxyUrlInput("");
+    setNoProxyInput(DEFAULT_NETWORK_NO_PROXY);
+    if (!savedProxyUrl && (savedNoProxy ?? DEFAULT_NETWORK_NO_PROXY) === DEFAULT_NETWORK_NO_PROXY) {
+      return;
+    }
+    setIsSaving(true);
+    onSavePatch(
+      { networkProxyUrl: null, networkNoProxy: DEFAULT_NETWORK_NO_PROXY },
+      {
+        onSaved: () => {
+          setIsSaving(false);
+          toastManager.add({
+            type: "success",
+            title: gt("Network proxy cleared"),
+          });
+        },
+        onFailed: () => {
+          setIsSaving(false);
+        },
+      },
+    );
+  };
+
+  return (
+    <SettingsSection {...searchableSetting("network-proxy")} title={gt("Network proxy")}>
+      <SettingsRow
+        title={gt("HTTP / HTTPS Proxy URL")}
+        description={gt(
+          "Route outbound model requests through an HTTP, HTTPS, or SOCKS5 proxy. Leave empty to use system defaults.",
+        )}
+        serverScoped
+        settingKeys={["networkProxyUrl"]}
+        status={
+          validationError ? <span className="block text-destructive">{validationError}</span> : null
+        }
+        control={
+          <div className="w-full sm:w-72">
+            <Input
+              type="url"
+              value={proxyUrlInput}
+              onChange={(event) => {
+                setProxyUrlInput(event.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              placeholder="http://127.0.0.1:7890"
+              aria-label={gt("HTTP / HTTPS Proxy URL")}
+              disabled={!canWrite || isSaving}
+            />
+          </div>
+        }
+      />
+      <SettingsRow
+        title={gt("Bypass proxy for")}
+        description={gt(
+          "Comma-separated hosts that connect directly. Loopback addresses always bypass the proxy.",
+        )}
+        serverScoped
+        settingKeys={["networkNoProxy"]}
+        control={
+          <div className="w-full sm:w-72">
+            <Input
+              value={noProxyInput}
+              onChange={(event) => setNoProxyInput(event.target.value)}
+              placeholder={DEFAULT_NETWORK_NO_PROXY}
+              aria-label={gt("Bypass proxy for")}
+              disabled={!canWrite || isSaving}
+            />
+          </div>
+        }
+      />
+      <div className="flex items-center justify-end gap-2 px-3 py-2.5 sm:px-4">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!canWrite || isSaving || !canClear}
+          onClick={handleClear}
+        >
+          <T>Clear</T>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="default"
+          disabled={!canWrite || isSaving || !isDirty}
+          onClick={handleSave}
+        >
+          {isSaving ? <Spinner size="sm" /> : null}
+          <T>Save</T>
+        </Button>
+      </div>
+    </SettingsSection>
   );
 }
 
@@ -401,6 +563,7 @@ function ConnectionsSettingsContent({
   );
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
+  const canWriteSettings = useEnvironmentScope(accessEnvironmentId, AuthSettingsWriteScope);
   const canReadRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayReadScope);
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
   const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
@@ -1395,6 +1558,16 @@ function ConnectionsSettingsContent({
               </details>
             ) : null}
           </SettingsSection>
+
+          {accessServerConfig ? (
+            <NetworkProxySettingsSection
+              key={`${accessEnvironmentId}:${accessServerConfig.settings.networkProxyUrl ?? ""}:${accessServerConfig.settings.networkNoProxy ?? ""}`}
+              savedProxyUrl={accessServerConfig.settings.networkProxyUrl ?? null}
+              savedNoProxy={accessServerConfig.settings.networkNoProxy ?? DEFAULT_NETWORK_NO_PROXY}
+              canWrite={canWriteSettings && accessEnvironment?.connection.phase === "connected"}
+              onSavePatch={(patch, callbacks) => updateAccessSettings(patch, callbacks)}
+            />
+          ) : null}
 
           {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection

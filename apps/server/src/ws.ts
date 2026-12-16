@@ -2073,6 +2073,8 @@ export const layerWsRpc = (
           silan.answerCredentialRequest(currentSession, input),
         [WS_METHODS.silanReissueCredentialRequest]: (input) =>
           silan.reissueCredentialRequest(currentSession, input.requestId),
+        [WS_METHODS.silanAbsorbAndScrubMessage]: (input) =>
+          silan.absorbAndScrubMessage(currentSession, input),
         [WS_METHODS.silanCreateConversation]: (input) =>
           silan.createConversation(currentSession, input),
         [WS_METHODS.silanAppendUserMessage]: (input) =>

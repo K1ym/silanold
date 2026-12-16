@@ -299,7 +299,7 @@ export function useSilanComposerSubmit({
                 }
               : {}),
           }));
-    const pending =
+    const pendingWithMentions =
       rawPending === null
         ? null
         : current.pending === null && mentionedBotIds.length > 0
@@ -324,6 +324,28 @@ export function useSilanComposerSubmit({
                 }
               : rawPending
           : rawPending;
+    const pending =
+      pendingWithMentions === null
+        ? null
+        : current.pending === null && options?.bypassSecretCheck
+          ? pendingWithMentions._tag === "Create"
+            ? {
+                ...pendingWithMentions,
+                input: {
+                  ...pendingWithMentions.input,
+                  allowPlaintextSecretSend: true,
+                },
+              }
+            : pendingWithMentions._tag === "Append" && "content" in pendingWithMentions.input
+              ? {
+                  ...pendingWithMentions,
+                  input: {
+                    ...pendingWithMentions.input,
+                    allowPlaintextSecretSend: true,
+                  },
+                }
+              : pendingWithMentions
+          : pendingWithMentions;
     if (pending === null) return;
     const sendingFreshMessage = current.pending === null;
     const location = router.state.location;

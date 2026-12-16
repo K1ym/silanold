@@ -24,7 +24,7 @@ import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { useRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useContext, useState, type CSSProperties } from "react";
+import { useContext, useState, type CSSProperties, type UIEvent } from "react";
 import { isElectron } from "../../../env";
 import { useNowSecond } from "../../../hooks/useNowSecond";
 import { useStableCallback } from "../../../hooks/useStableCallback";
@@ -77,6 +77,11 @@ import {
   SilanTimelineLoadMore,
   SilanTimelineMessageRow,
 } from "./SilanTimelineMessageRow";
+import { startsNewDay } from "./citations.logic";
+import {
+  buildTimelineVirtualItems,
+  useSilanTimelineVirtualizer,
+} from "./silanTimelineVirtual.logic";
 import { SilanCredentialRequestCard } from "../credentials/SilanCredentialRequestCard";
 import { partitionConversationCredentialRequests } from "../credentials/silanChatCredentials.logic";
 
@@ -424,6 +429,134 @@ export function SilanTimeline({
   const lastLandedContent = useSilanQueueStore((s) =>
     timelineQueueScopeKey ? (s.lastLandedContentByScope[timelineQueueScopeKey] ?? null) : null,
   );
+  const virtualItems = buildTimelineVirtualItems({
+    messages: visibleMessages,
+    getRowEstimate: (message, index) => {
+      const run = runs.get(message.id);
+      return {
+        contentLength: message.content.length,
+        attachmentCount: message.attachments?.length ?? 0,
+        anchoredWorkCount: wavePlacement.anchoredByMessageId.get(message.id)?.length ?? 0,
+        anchoredCredentialRequestCount:
+          partitionedCredentialRequests.byMessageId.get(message.id)?.length ?? 0,
+        hasReplyRun: run !== undefined,
+        replyOutputTokens: run?.usage?.outputTokens,
+        activityCount: run?.activity?.length ?? 0,
+        startsNewDay: startsNewDay(visibleMessages[index - 1]?.createdAt, message.createdAt),
+        isContinuationTurn: isCoordinatorContinuationTurn(message, run),
+      };
+    },
+  });
+  const findMessageIndex = (targetId: SilanMessageId | null | undefined) => {
+    if (virtualItems.length === 0 || !targetId) return null;
+    const idx = visibleMessages.findIndex((m) => m.id === targetId);
+    return idx >= 0 ? idx : null;
+  };
+  const {
+    virtualWindow,
+    registerRow: registerVirtualRow,
+    onViewportScroll,
+  } = useSilanTimelineVirtualizer({
+    scopeKey: conversationId,
+    viewport,
+    items: virtualItems,
+    scrolledUp,
+    focusIndex: findMessageIndex(focusMessageId),
+    editingIndex: findMessageIndex(editingMessageId),
+  });
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    handleViewportScroll(event);
+    onViewportScroll(event.currentTarget);
+  };
+
+  const renderMessageRow = (message: SilanConversationMessage, index: number) => {
+    const isLatest = index === visibleMessages.length - 1;
+    const availableFileAttachments = collectPriorFileAttachments(visibleMessages, index);
+    const isFocusMessage = focusMessageId !== undefined && message.id === focusMessageId;
+    const messageRun = runs.get(message.id);
+    const messageRunId = messageRun?.id;
+    const isArrived = isFocusMessage && focusKey !== null && arrivedFocusKey === focusKey;
+    return (
+      <SilanTimelineMessageRow
+        key={message.id}
+        environmentId={environmentId}
+        explicitEnvironmentId={explicitEnvironmentId}
+        conversationId={conversationId}
+        hostRef={hostRef}
+        conversations={conversations}
+        message={message}
+        runActorBot={messageRun?.actorBot}
+        runModel={messageRun?.model}
+        workspaceRoot={workspaceRoot}
+        isContinuationTurn={isCoordinatorContinuationTurn(message, messageRun)}
+        continuationReturnedCount={wavePlacement.continuationReturnedCountByMessageId.get(
+          message.id,
+        )}
+        continuationReviewWorks={wavePlacement.continuationReviewWorksByMessageId.get(message.id)}
+        suppressVerificationBlocks={wavePlacement.suppressVerificationByMessageId.has(message.id)}
+        previousMessageCreatedAt={visibleMessages[index - 1]?.createdAt}
+        nextMessageCreatedAt={visibleMessages[index + 1]?.createdAt}
+        isLatest={isLatest}
+        availableFileAttachments={availableFileAttachments}
+        notes={notes}
+        memories={memories}
+        bots={bots}
+        botNameById={botNameById}
+        anchoredWorks={wavePlacement.anchoredByMessageId.get(message.id)}
+        anchoredCredentialRequests={partitionedCredentialRequests.byMessageId.get(message.id)}
+        credentials={credentials}
+        conversationTitles={conversationTitles}
+        spacesById={spacesById}
+        activeNoteReference={noteReference}
+        timestampFormat={timestampFormat}
+        lastLandedContent={lastLandedContent}
+        isDismissedPostSendSecret={dismissedPostSendIds.has(message.id)}
+        onDismissPostSendSecret={(messageId) =>
+          setDismissedPostSendIds((prev) => new Set(prev).add(messageId))
+        }
+        isFocusMessage={isFocusMessage}
+        focusRunId={focusRunId}
+        messageRunId={messageRunId}
+        isArrived={isArrived}
+        canFork={canFork}
+        canMutateMemory={canMutateMemory}
+        retainedPausedEntityKeys={retainedPausedEntityKeys}
+        getEntityPauseState={getEntityPauseState}
+        onOpenNotes={onOpenNotes}
+        onOpenWorkInPanel={onOpenWorkInPanel}
+        onWriteReplyToNote={onWriteReplyToNote}
+        onSendInlineReply={sendInlineReply}
+        onOpenEntity={handleOpenEntity}
+        onClearNoteReference={handleClearNoteReference}
+        onPauseEntity={(entity, action) => void handlePauseEntity(entity, action)}
+        busy={runBusy || recoveringRunId !== null}
+        modelConfigured={modelConfigured}
+        canSubmit={canSave && canAppend}
+        recoveryError={
+          recoveryError && messageRunId === recoveryError.runId ? recoveryError.message : null
+        }
+        onRecover={(runId, action, sourceMessage) => void recoverRun(runId, action, sourceMessage)}
+        onContinueAfterProviderReady={(runId, card, readyProviders) =>
+          void continueAfterCodingProviderReady(runId, card, readyProviders)
+        }
+        onOpenModelPicker={onOpenModelPicker}
+        conversationRevision={conversation?.revision}
+        canEditLastMessage={Boolean(
+          canSave && canEditLastMessagePerm && conversation?.lifecycle === "active",
+        )}
+        isEditing={editingMessageId === message.id && isLatest && !runBusy}
+        onStartEdit={() => onEditingMessageIdChange?.(message.id)}
+        onCancelEdit={() => onEditingMessageIdChange?.(null)}
+        onConflict={onConflict}
+        onDenied={onDenied}
+        followEnd={followEnd}
+        refreshWorks={refreshWorks}
+        isWorkExpanded={isExpanded}
+        onToggleWorkExpanded={toggleExpanded}
+        onRetryFailedWork={handleRetryFailedWork}
+      />
+    );
+  };
 
   return (
     <div
@@ -439,7 +572,7 @@ export function SilanTimeline({
         ref={viewport}
         onWheel={clearPendingRestore}
         onTouchMove={clearPendingRestore}
-        onScroll={handleViewportScroll}
+        onScroll={handleScroll}
       >
         <div
           ref={contentRef}
@@ -479,104 +612,28 @@ export function SilanTimeline({
                 <T>Loading conversation…</T>
               </p>
             ) : null}
-            {visibleMessages.map((message, index) => {
-              const isLatest = index === visibleMessages.length - 1;
-              const availableFileAttachments = collectPriorFileAttachments(visibleMessages, index);
-              const isFocusMessage = focusMessageId !== undefined && message.id === focusMessageId;
-              const messageRun = runs.get(message.id);
-              const messageRunId = messageRun?.id;
-              const isArrived = isFocusMessage && focusKey !== null && arrivedFocusKey === focusKey;
-              return (
-                <SilanTimelineMessageRow
-                  key={message.id}
-                  environmentId={environmentId}
-                  explicitEnvironmentId={explicitEnvironmentId}
-                  conversationId={conversationId}
-                  hostRef={hostRef}
-                  conversations={conversations}
-                  message={message}
-                  runActorBot={messageRun?.actorBot}
-                  runModel={messageRun?.model}
-                  workspaceRoot={workspaceRoot}
-                  isContinuationTurn={isCoordinatorContinuationTurn(message, messageRun)}
-                  continuationReturnedCount={wavePlacement.continuationReturnedCountByMessageId.get(
-                    message.id,
-                  )}
-                  continuationReviewWorks={wavePlacement.continuationReviewWorksByMessageId.get(
-                    message.id,
-                  )}
-                  suppressVerificationBlocks={wavePlacement.suppressVerificationByMessageId.has(
-                    message.id,
-                  )}
-                  previousMessageCreatedAt={visibleMessages[index - 1]?.createdAt}
-                  nextMessageCreatedAt={visibleMessages[index + 1]?.createdAt}
-                  isLatest={isLatest}
-                  availableFileAttachments={availableFileAttachments}
-                  notes={notes}
-                  memories={memories}
-                  bots={bots}
-                  botNameById={botNameById}
-                  anchoredWorks={wavePlacement.anchoredByMessageId.get(message.id)}
-                  anchoredCredentialRequests={partitionedCredentialRequests.byMessageId.get(
-                    message.id,
-                  )}
-                  credentials={credentials}
-                  conversationTitles={conversationTitles}
-                  spacesById={spacesById}
-                  activeNoteReference={noteReference}
-                  timestampFormat={timestampFormat}
-                  lastLandedContent={lastLandedContent}
-                  isDismissedPostSendSecret={dismissedPostSendIds.has(message.id)}
-                  onDismissPostSendSecret={(messageId) =>
-                    setDismissedPostSendIds((prev) => new Set(prev).add(messageId))
-                  }
-                  isFocusMessage={isFocusMessage}
-                  focusRunId={focusRunId}
-                  messageRunId={messageRunId}
-                  isArrived={isArrived}
-                  canFork={canFork}
-                  canMutateMemory={canMutateMemory}
-                  retainedPausedEntityKeys={retainedPausedEntityKeys}
-                  getEntityPauseState={getEntityPauseState}
-                  onOpenNotes={onOpenNotes}
-                  onOpenWorkInPanel={onOpenWorkInPanel}
-                  onWriteReplyToNote={onWriteReplyToNote}
-                  onSendInlineReply={sendInlineReply}
-                  onOpenEntity={handleOpenEntity}
-                  onClearNoteReference={handleClearNoteReference}
-                  onPauseEntity={(entity, action) => void handlePauseEntity(entity, action)}
-                  busy={runBusy || recoveringRunId !== null}
-                  modelConfigured={modelConfigured}
-                  canSubmit={canSave && canAppend}
-                  recoveryError={
-                    recoveryError && messageRunId === recoveryError.runId
-                      ? recoveryError.message
-                      : null
-                  }
-                  onRecover={(runId, action, sourceMessage) =>
-                    void recoverRun(runId, action, sourceMessage)
-                  }
-                  onContinueAfterProviderReady={(runId, card, readyProviders) =>
-                    void continueAfterCodingProviderReady(runId, card, readyProviders)
-                  }
-                  onOpenModelPicker={onOpenModelPicker}
-                  conversationRevision={conversation?.revision}
-                  canEditLastMessage={Boolean(
-                    canSave && canEditLastMessagePerm && conversation?.lifecycle === "active",
-                  )}
-                  isEditing={editingMessageId === message.id && isLatest && !runBusy}
-                  onStartEdit={() => onEditingMessageIdChange?.(message.id)}
-                  onCancelEdit={() => onEditingMessageIdChange?.(null)}
-                  onConflict={onConflict}
-                  onDenied={onDenied}
-                  followEnd={followEnd}
-                  refreshWorks={refreshWorks}
-                  isWorkExpanded={isExpanded}
-                  onToggleWorkExpanded={toggleExpanded}
-                  onRetryFailedWork={handleRetryFailedWork}
-                />
-              );
-            })}
+            {virtualWindow?.isVirtualized
+              ? virtualWindow.segments.map((segment) =>
+                  segment.kind === "spacer" ? (
+                    <div
+                      key={segment.key}
+                      aria-hidden="true"
+                      data-silan-virtual-spacer=""
+                      style={{ height: segment.heightPx }}
+                      className="shrink-0"
+                    />
+                  ) : (
+                    visibleMessages.slice(segment.start, segment.end + 1).map((message, offset) => {
+                      const index = segment.start + offset;
+                      return (
+                        <div key={message.id} ref={(node) => registerVirtualRow(message.id, node)}>
+                          {renderMessageRow(message, index)}
+                        </div>
+                      );
+                    })
+                  ),
+                )
+              : visibleMessages.map((message, index) => renderMessageRow(message, index))}
             {visibleOptimisticMessage ? (
               <SilanOptimisticMessageRow
                 key={`optimistic:${visibleOptimisticMessage.commandId}`}

@@ -24,7 +24,9 @@ import {
   ClientSettingsPatch,
   ClientServerSettingsPatch,
   ClaudeSettings,
+  DEFAULT_NETWORK_NO_PROXY,
   DEFAULT_SERVER_SETTINGS,
+  validateNetworkProxyUrl,
   globalIdleCompaction,
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
@@ -676,5 +678,45 @@ describe("Silan first-output timeout contract", () => {
         },
       }),
     ).toThrow();
+  });
+
+  it("validates and defaults manual network proxy settings", () => {
+    const defaults = decodeServerSettings({});
+    expect(defaults.networkProxyUrl).toBeNull();
+    expect(defaults.networkNoProxy).toBe(DEFAULT_NETWORK_NO_PROXY);
+
+    expect(
+      decodeServerSettingsPatch({
+        networkProxyUrl: "  http://127.0.0.1:7890  ",
+        networkNoProxy: "127.0.0.1,localhost,.corp.local",
+      }),
+    ).toEqual({
+      networkProxyUrl: "http://127.0.0.1:7890",
+      networkNoProxy: "127.0.0.1,localhost,.corp.local",
+    });
+    expect(decodeServerSettingsPatch({ networkProxyUrl: "socks5://127.0.0.1:1080" })).toEqual({
+      networkProxyUrl: "socks5://127.0.0.1:1080",
+    });
+    expect(decodeServerSettingsPatch({ networkProxyUrl: "   " })).toEqual({
+      networkProxyUrl: null,
+    });
+    expect(decodeServerSettingsPatch({ networkProxyUrl: null })).toEqual({
+      networkProxyUrl: null,
+    });
+
+    expect(validateNetworkProxyUrl("https://proxy.example.com:8443")).toEqual({
+      ok: true,
+      normalized: "https://proxy.example.com:8443",
+    });
+    expect(validateNetworkProxyUrl("ftp://proxy.example.com")).toEqual({
+      ok: false,
+      reason: "unsupported-protocol",
+    });
+    expect(validateNetworkProxyUrl("not a url")).toEqual({
+      ok: false,
+      reason: "invalid-url",
+    });
+    expect(() => decodeServerSettingsPatch({ networkProxyUrl: "ftp://bad.example" })).toThrow();
+    expect(() => decodeServerSettingsPatch({ networkProxyUrl: "not-a-url" })).toThrow();
   });
 });

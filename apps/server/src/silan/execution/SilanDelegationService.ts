@@ -1,4 +1,5 @@
-import type { Notify } from "./delegation/workAttemptModel.ts";
+import type { Authorize, Notify } from "./delegation/workAttemptModel.ts";
+import { fail } from "./delegation/workAttemptModel.ts";
 import { SilanOutbox } from "../foundation/SilanOutbox.ts";
 import { SilanModelDriver } from "../model/SilanModelDriver.ts";
 import { makeWorkAutoStart } from "./delegation/workAutoStart.ts";
@@ -8,6 +9,7 @@ import { sweepOrphanEvalTempDirs } from "./workHostEvalRunner.ts";
 import type { SilanOwner } from "../foundation/SilanStore.ts";
 import { makeWorkSteer } from "./delegation/workSteer.ts";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as DateTime from "effect/DateTime";
 import { worktreeSetupInstaller } from "./workWorkspaceSetup.ts";
 import { type SilanWorkId } from "@t3tools/contracts/silan/work";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -40,6 +42,8 @@ import { makeWorkObservation } from "./delegation/workObservation.ts";
 import { makeWorkRecovery } from "./delegation/workRecovery.ts";
 import { makeWorkResults } from "./delegation/workResults.ts";
 import { makeWorkStart } from "./delegation/workStart.ts";
+import { makeSilanFileSnapshots } from "./SilanFileSnapshots.ts";
+import { makeSilanLightWorkRunner } from "./SilanLightWorkRunner.ts";
 
 const make = Effect.gen(function* () {
   const store = yield* SilanStore;
@@ -111,6 +115,20 @@ const make = Effect.gen(function* () {
     ...stop,
     ...observer,
   });
+  const fileSnapshots = makeSilanFileSnapshots({ sql, random });
+  const lightRunner = makeSilanLightWorkRunner({
+    sql,
+    policy,
+    bots,
+    experiences,
+    snapshots: fileSnapshots,
+    scope,
+    latest: attempts.latest,
+    save: attempts.save,
+    update: attempts.update,
+    publishSnapshot: attempts.publishSnapshot,
+    schedFork: scheduler.withBackground,
+  });
   const results = makeWorkResults({
     store,
     policy,
@@ -118,9 +136,12 @@ const make = Effect.gen(function* () {
     sql,
     scheduler,
     lock,
+    bots,
     ...attempts,
   });
   const startup = makeWorkStart({
+    lightRunner: lightRunner.run,
+    modelDriver: model,
     installWorktree,
     store,
     policy,
@@ -233,6 +254,46 @@ const make = Effect.gen(function* () {
       withLifecycle(results.decideResult(...args)).pipe(Effect.tap(() => notifyCoordinatorEvents)),
     list: attempts.list,
     check: attempts.check,
+    listWorkFileSnapshots: Effect.fn("SilanDelegationService.listWorkFileSnapshots")(
+      function* (authorize: Authorize, input: { readonly workId: SilanWorkId }) {
+        const owner = yield* authorize;
+        const { work } = yield* policy.readOwned(owner, input.workId);
+        return { work, snapshots: yield* fileSnapshots.listWorkSnapshots(owner, work.id) };
+      },
+      Effect.catchTags({ SqlError: Effect.die }),
+    ),
+    restoreWorkFiles: Effect.fn("SilanDelegationService.restoreWorkFiles")(
+      function* (
+        authorize: Authorize,
+        input: {
+          readonly workId: SilanWorkId;
+          readonly snapshotId?: string | undefined;
+        },
+      ) {
+        const owner = yield* authorize;
+        const { work } = yield* policy.readOwned(owner, input.workId);
+        const row = yield* attempts.latest(work.id);
+        if (!row) return yield* fail("notFound");
+        const outcomes = yield* fileSnapshots.undoWorkFiles(owner, {
+          workId: work.id,
+          rootDirectory: row.directory,
+          ...(input.snapshotId === undefined ? {} : { snapshotId: input.snapshotId }),
+        });
+        const at = DateTime.formatIso(yield* DateTime.now);
+        const sequence = yield* store.nextScopeEventSequence(owner, at);
+        return {
+          result: {
+            work,
+            outcomes,
+            restoredCount: outcomes.filter((outcome) => outcome.status === "restored").length,
+            draftCount: outcomes.filter((outcome) => outcome.status === "conflictSavedToDraft")
+              .length,
+          },
+          sequence,
+        };
+      },
+      Effect.catchTags({ SqlError: Effect.die }),
+    ),
     cancel: (...args: Parameters<typeof stop.cancel>) =>
       withLifecycle(stop.cancel(...args)).pipe(Effect.tap(() => notifyCoordinatorEvents)),
     reconcileUncertainWork: (...args: Parameters<typeof recovery.reconcileUncertainWork>) =>

@@ -28,6 +28,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.silanListCredentialRequests]: AuthOrchestrationReadScope,
   [WS_METHODS.silanAnswerCredentialRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanReissueCredentialRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanAbsorbAndScrubMessage]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanForkConversation]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanCreateConversation]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanAppendUserMessage]: AuthOrchestrationOperateScope,
@@ -49,6 +50,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.silanCancelWork]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanAcceptWork]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanRejectWork]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanListWorkFileSnapshots]: AuthOrchestrationReadScope,
+  [WS_METHODS.silanRestoreWorkFiles]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanReadWorkDiff]: AuthOrchestrationReadScope,
   [WS_METHODS.silanRebaseWork]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanMergeWorkFastForward]: AuthOrchestrationOperateScope,
@@ -194,6 +197,7 @@ export function clientRpcRequiredScopes(
     method === WS_METHODS.silanListCredentialRequests ||
     method === WS_METHODS.silanAnswerCredentialRequest ||
     method === WS_METHODS.silanReissueCredentialRequest ||
+    method === WS_METHODS.silanAbsorbAndScrubMessage ||
     method === WS_METHODS.silanAppendUserMessage ||
     method === WS_METHODS.silanEditAndResendLastMessage ||
     method === WS_METHODS.silanListQueue ||
@@ -213,6 +217,8 @@ export function clientRpcRequiredScopes(
     method === WS_METHODS.silanCancelWork ||
     method === WS_METHODS.silanAcceptWork ||
     method === WS_METHODS.silanRejectWork ||
+    method === WS_METHODS.silanListWorkFileSnapshots ||
+    method === WS_METHODS.silanRestoreWorkFiles ||
     method === WS_METHODS.silanReadWorkDiff ||
     method === WS_METHODS.silanRebaseWork ||
     method === WS_METHODS.silanMergeWorkFastForward ||

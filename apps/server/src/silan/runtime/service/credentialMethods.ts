@@ -3,6 +3,7 @@ import type { SilanSecretRequestAnswerInput } from "@t3tools/contracts/silan/exe
 import {
   SilanCredentialError,
   SilanCredentialRequestId,
+  type SilanAbsorbAndScrubMessageInput,
   type SilanAnswerCredentialRequestInput,
   type SilanAnswerCredentialRequestOutcome,
   type SilanCreateCredentialInput,
@@ -391,6 +392,58 @@ export function makeCredentialMethods(
     },
     (effect) => gate.withPermit(Effect.uninterruptible(effect)),
   );
+  // Raw secret values stay inside SilanCredentials; only counts and the saved summary return here.
+  const absorbAndScrubMessage = Effect.fn("SilanService.absorbAndScrubMessage")(
+    function* (caller: SilanStore.SilanCaller, input: SilanAbsorbAndScrubMessageInput) {
+      const owner = yield* actions.authorizeClient(caller);
+      const result = yield* credentials.absorbAndScrubMessage(owner, input);
+      if (result.credential !== undefined) {
+        yield* publishCredentialsChanged(owner, {
+          credentialId: result.credential.id,
+          action: "created",
+        });
+      }
+      if (result.scrubbedRowCount === 0) return result;
+      const page = yield* store
+        .getConversation(caller, {
+          conversationId: input.conversationId,
+          aroundMessageId: input.messageId,
+          limit: 1,
+        })
+        .pipe(Effect.option);
+      const message =
+        page._tag === "Some"
+          ? page.value.messages.find((entry) => entry.id === input.messageId)
+          : undefined;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      if (page._tag === "Some" && message !== undefined) {
+        const sequence = yield* store
+          .nextScopeEventSequence(owner, now)
+          .pipe(Effect.catchTags({ SqlError: Effect.die }));
+        yield* publishLiveEvent({
+          type: "messageReplaced",
+          environmentId: owner.environmentId,
+          ownerScope: owner.ownerScope,
+          sequence,
+          conversation: page.value.conversation,
+          replacedMessageId: message.id,
+          message,
+        });
+      }
+      const memorySequence = yield* store
+        .nextScopeEventSequence(owner, now)
+        .pipe(Effect.catchTags({ SqlError: Effect.die }));
+      yield* publishLiveEvent({
+        type: "memoryChanged",
+        environmentId: owner.environmentId,
+        ownerScope: owner.ownerScope,
+        sequence: memorySequence,
+      });
+      yield* runs.publish(input.conversationId);
+      return result;
+    },
+    (effect) => gate.withPermit(Effect.uninterruptible(effect)),
+  );
   const listRunCredentials = Effect.fn("SilanService.listRunCredentials")(function* (
     job: SilanJob,
     run: NoteRun,
@@ -491,6 +544,7 @@ export function makeCredentialMethods(
     listCredentialRequests,
     answerCredentialRequest,
     reissueCredentialRequest,
+    absorbAndScrubMessage,
     expirePendingCredentialRequests,
     listRunCredentials,
     requestRunCredential,

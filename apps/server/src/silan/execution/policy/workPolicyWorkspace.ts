@@ -4,6 +4,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { SilanWorkDelegation } from "@t3tools/contracts/silan/work";
 import * as Schema from "effect/Schema";
 import { type SilanRunId } from "@t3tools/contracts/silan/domain";
+import { type SilanMaterial } from "../../foundation/SilanRunStore.ts";
 import { SilanWork, SilanWorkId } from "@t3tools/contracts/silan/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -93,6 +94,61 @@ export function makeWorkPolicyWorkspace({
     const stat = yield* fs.lstat(canonical).pipe(Effect.mapError(scopeError));
     if (stat.type !== "Directory") return yield* scopeError();
     return { directory: canonical, identity: Option.getOrUndefined(identity(stat)) };
+  });
+
+  const loadPinnedSpecs = Effect.fn("SilanWorkPolicy.loadPinnedSpecs")(function* (work: SilanWork) {
+    if (
+      !work.inputs.some(
+        ({ source }) => source.kind === "material" && isWorkMountSpec(source.materialId),
+      )
+    )
+      return [] as Effect.Success<ReturnType<typeof decodePinnedWorkSpecs>>;
+    const [pinnedRow] = yield* sql<{ json: string | null }>`
+      SELECT json_extract(work_json, '$.pinnedMountSpecs') AS json FROM silan_work WHERE id = ${work.id}
+    `.pipe(Effect.catchTags({ SqlError: sqlError }));
+    return pinnedRow?.json
+      ? yield* decodePinnedWorkSpecs(pinnedRow.json).pipe(
+          Effect.mapError(() => fail("invalidInputs")),
+        )
+      : [];
+  });
+
+  const resolveInputSnapshot = Effect.fn("SilanWorkPolicy.resolveInputSnapshot")(function* (
+    owner: SilanOwner,
+    work: SilanWork,
+    input: SilanWork["inputs"][number],
+    materials: ReadonlyArray<SilanMaterial>,
+    pinnedSpecs: Effect.Success<ReturnType<typeof decodePinnedWorkSpecs>>,
+  ) {
+    const { source } = input;
+    const snapshot =
+      source.kind === "note"
+        ? yield* exportPinnedNote(owner, source)
+        : isWorkMountSpec(source.materialId)
+          ? pinnedSpecs.find(({ id }) => id === source.materialId)
+          : lookupInput(materials, source.materialId);
+    if (
+      !snapshot ||
+      input.digest !== snapshot.digest ||
+      ("revision" in snapshot && source.revision !== snapshot.revision)
+    )
+      return yield* fail("invalidInputs");
+    if ("source" in snapshot) {
+      if (
+        !spaces ||
+        work.spaceId === undefined ||
+        source.kind !== "material" ||
+        source.revision !== snapshot.source.revision
+      )
+        return yield* fail("invalidInputs");
+      const mounted = yield* spaces.resolveSpaceMount(owner, {
+        spaceId: work.spaceId,
+        mountId: snapshot.source.mountId,
+      });
+      if (!mounted.ok || mounted.mount.revision !== snapshot.source.revision)
+        return yield* fail("invalidInputs");
+    }
+    return snapshot;
   });
 
   const provisionWork = Effect.fn("SilanWorkPolicy.provisionWork")(function* (
@@ -212,19 +268,7 @@ export function makeWorkPolicyWorkspace({
         if (!baseCommit) return yield* sandboxError();
 
         if (work.inputs.length > 0) {
-          const hasMountSpecs = work.inputs.some(
-            ({ source }) => source.kind === "material" && isWorkMountSpec(source.materialId),
-          );
-          const [pinnedRow] = hasMountSpecs
-            ? yield* sql<{ json: string | null }>`
-            SELECT json_extract(work_json, '$.pinnedMountSpecs') AS json FROM silan_work WHERE id = ${work.id}
-          `.pipe(Effect.catchTags({ SqlError: sqlError }))
-            : [];
-          const pinnedSpecs = pinnedRow?.json
-            ? yield* decodePinnedWorkSpecs(pinnedRow.json).pipe(
-                Effect.mapError(() => fail("invalidInputs")),
-              )
-            : [];
+          const pinnedSpecs = yield* loadPinnedSpecs(work);
           const inputRoot = root.path.join(directory, ".t3-silan-inputs");
           yield* root.fs.makeDirectory(inputRoot, { mode: 0o700 });
           const excludePath = yield* execution
@@ -246,34 +290,13 @@ export function makeWorkPolicyWorkspace({
             }
           }
           for (const input of work.inputs) {
-            const { source } = input;
-            const snapshot =
-              source.kind === "note"
-                ? yield* exportPinnedNote(owner, source)
-                : isWorkMountSpec(source.materialId)
-                  ? pinnedSpecs.find(({ id }) => id === source.materialId)
-                  : lookupInput(materials, source.materialId);
-            if (
-              !snapshot ||
-              input.digest !== snapshot.digest ||
-              ("revision" in snapshot && source.revision !== snapshot.revision)
-            )
-              return yield* fail("invalidInputs");
-            if ("source" in snapshot) {
-              if (
-                !spaces ||
-                work.spaceId === undefined ||
-                source.kind !== "material" ||
-                source.revision !== snapshot.source.revision
-              )
-                return yield* fail("invalidInputs");
-              const mounted = yield* spaces.resolveSpaceMount(owner, {
-                spaceId: work.spaceId,
-                mountId: snapshot.source.mountId,
-              });
-              if (!mounted.ok || mounted.mount.revision !== snapshot.source.revision)
-                return yield* fail("invalidInputs");
-            }
+            const snapshot = yield* resolveInputSnapshot(
+              owner,
+              work,
+              input,
+              materials,
+              pinnedSpecs,
+            );
             const destFile = root.path.join(directory, input.file);
             yield* root.fs.makeDirectory(root.path.dirname(destFile), {
               recursive: true,
@@ -308,6 +331,110 @@ export function makeWorkPolicyWorkspace({
       }).pipe(
         Effect.catchTags({ PlatformError: () => Effect.fail(sandboxError()) }),
         Effect.onError(() => cleanupWorktree),
+      );
+    }
+
+    if (work.resource.kind === "mountedFolder") {
+      const targetProjectId = work.resource.projectId;
+      let targetWorkspaceRoot: string | undefined;
+      if (work.spaceId !== undefined && spaces) {
+        const resolved = yield* spaces.resolveSpaceMount(owner, {
+          spaceId: work.spaceId,
+          mountId: work.mountId,
+          projectId: targetProjectId,
+        });
+        if (!resolved.ok)
+          return yield* fail(
+            resolved.reason === "mountMissing"
+              ? "mountMissing"
+              : resolved.reason === "crossSpaceForbidden"
+                ? "crossSpaceForbidden"
+                : "invalidScope",
+          );
+        if (resolved.mount.workspaceRoot === null) return yield* fail("mountMissing");
+        targetWorkspaceRoot = resolved.mount.workspaceRoot;
+      } else {
+        const mount = spaces
+          ? yield* spaces.findMountByProjectId(owner, targetProjectId)
+          : undefined;
+        if (mount) {
+          if (mount.missing || mount.workspaceRoot === null) return yield* fail("mountMissing");
+          targetWorkspaceRoot = mount.workspaceRoot;
+        } else {
+          if (!execution?.available.projects) return yield* fail("invalidScope");
+          const projects = yield* execution.listProjects().pipe(Effect.mapError(sandboxError));
+          const project = projects.find(
+            (entry) => entry.id === targetProjectId && entry.deletedAt === null,
+          );
+          if (!project) return yield* fail("invalidScope");
+          targetWorkspaceRoot = project.workspaceRoot;
+        }
+      }
+      const directory = yield* root.fs
+        .realPath(targetWorkspaceRoot)
+        .pipe(Effect.mapError(() => fail("mountMissing")));
+      const rootIdentity = Option.getOrUndefined(
+        identity(yield* root.fs.lstat(directory).pipe(Effect.mapError(() => fail("mountMissing")))),
+      );
+      if (!rootIdentity) return yield* fail("mountMissing");
+      const inputRoot = root.path.join(directory, ".t3-silan-inputs");
+      const created: string[] = [];
+      const cleanupInputs = Effect.forEach(created, (file) =>
+        root.fs.remove(file, { force: true }),
+      ).pipe(
+        Effect.andThen(
+          Effect.forEach([root.path.join(inputRoot, "inputs"), inputRoot], (dir) =>
+            root.fs.remove(dir, { force: true }),
+          ),
+        ),
+        Effect.ignore,
+      );
+      return yield* Effect.gen(function* () {
+        if (work.inputs.length > 0) {
+          const pinnedSpecs = yield* loadPinnedSpecs(work);
+          yield* root.fs.makeDirectory(inputRoot, { recursive: true, mode: 0o700 });
+          for (const input of work.inputs) {
+            const snapshot = yield* resolveInputSnapshot(
+              owner,
+              work,
+              input,
+              materials,
+              pinnedSpecs,
+            );
+            const destFile = root.path.join(directory, input.file);
+            if (!destFile.startsWith(`${inputRoot}/`)) return yield* fail("invalidInputs");
+            yield* root.fs.makeDirectory(root.path.dirname(destFile), {
+              recursive: true,
+              mode: 0o700,
+            });
+            yield* root.fs.writeFileString(destFile, snapshot.text, {
+              flag: "wx",
+              mode: 0o400,
+            });
+            created.push(destFile);
+          }
+        }
+        const approvedHash = yield* hashParameters(workParameters(work));
+        if (Date.parse(work.expiresAt) <= DateTime.toEpochMillis(yield* DateTime.now)) {
+          return yield* fail("expired");
+        }
+        return {
+          directory,
+          rootIdentity,
+          approvedHash,
+          credentialDisclosures,
+          cleanup: cleanupInputs,
+          resource: {
+            kind: "mountedFolder" as const,
+            projectId: targetProjectId,
+            ...(work.spaceId === undefined ? {} : { spaceId: work.spaceId }),
+            ...(work.mountId === undefined ? {} : { mountId: work.mountId }),
+            directory,
+          },
+        };
+      }).pipe(
+        Effect.catchTags({ PlatformError: () => Effect.fail(sandboxError()) }),
+        Effect.onError(() => cleanupInputs),
       );
     }
 
@@ -374,6 +501,18 @@ export function makeWorkPolicyWorkspace({
     },
   ) {
     const row = yield* readApproval(owner, workId, options);
+    if (row.work.resource.kind === "mountedFolder") {
+      if (!fs || !path) return yield* scopeError();
+      // A mounted folder is a live user directory, so gate on the recorded
+      // directory identity rather than a sandbox base we own.
+      const mountRoot = yield* canonicalDirectory(
+        row.work.resource.directory,
+        path.dirname(row.work.resource.directory),
+      );
+      if (row.sandboxIdentity !== null && mountRoot.identity !== row.sandboxIdentity)
+        return yield* scopeError();
+      return row;
+    }
     const base = yield* sandboxBase(false);
     const root = yield* canonicalDirectory(row.work.resource.directory, base.directory);
     if (

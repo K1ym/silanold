@@ -73,6 +73,74 @@ import {
   SpeechPostProcessingPromptSettings,
 } from "./speech.ts";
 
+export const DEFAULT_NETWORK_NO_PROXY = "127.0.0.1,localhost";
+export const NETWORK_PROXY_URL_MAX_LENGTH = 2048;
+
+const SUPPORTED_NETWORK_PROXY_PROTOCOLS: ReadonlySet<string> = new Set([
+  "http:",
+  "https:",
+  "socks5:",
+]);
+
+export type NetworkProxyValidationResult =
+  | { readonly ok: true; readonly normalized: string | null }
+  | {
+      readonly ok: false;
+      readonly reason: "invalid-url" | "unsupported-protocol" | "missing-host";
+    };
+
+export function validateNetworkProxyUrl(raw: string): NetworkProxyValidationResult {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return { ok: true, normalized: null };
+  }
+  if (trimmed.length > NETWORK_PROXY_URL_MAX_LENGTH || /[\s\p{Cc}]/u.test(trimmed)) {
+    return { ok: false, reason: "invalid-url" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "invalid-url" };
+  }
+  if (!SUPPORTED_NETWORK_PROXY_PROTOCOLS.has(parsed.protocol)) {
+    return { ok: false, reason: "unsupported-protocol" };
+  }
+  if (parsed.hostname.length === 0) {
+    return { ok: false, reason: "missing-host" };
+  }
+  return { ok: true, normalized: trimmed };
+}
+
+const NetworkProxyUrlString = TrimmedString.check(
+  Schema.isMaxLength(NETWORK_PROXY_URL_MAX_LENGTH),
+  Schema.makeFilter((value) => {
+    if (value === "") return true;
+    const result = validateNetworkProxyUrl(value);
+    return result.ok
+      ? true
+      : result.reason === "unsupported-protocol"
+        ? "Proxy URL must use http://, https://, or socks5://."
+        : "Proxy URL must be a valid URL with a host.";
+  }),
+);
+
+export const NetworkProxyUrl = Schema.NullOr(NetworkProxyUrlString).pipe(
+  Schema.decodeTo(
+    Schema.NullOr(Schema.String),
+    SchemaTransformation.transform({
+      decode: (value): string | null => (value === null || value === "" ? null : value),
+      encode: (value) => value,
+    }),
+  ),
+);
+export type NetworkProxyUrl = typeof NetworkProxyUrl.Type;
+
+export const NetworkNoProxy = Schema.NullOr(
+  TrimmedString.check(Schema.isMaxLength(NETWORK_PROXY_URL_MAX_LENGTH)),
+);
+export type NetworkNoProxy = typeof NetworkNoProxy.Type;
+
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
@@ -1842,6 +1910,11 @@ export const ServerSettings = Schema.Struct({
   ),
   telemetryEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
+  networkProxyUrl: NetworkProxyUrl.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  networkNoProxy: NetworkNoProxy.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_NETWORK_NO_PROXY)),
+  ),
+
   usageHistoryRetentionDays: UsageHistoryRetentionDays.pipe(
     Schema.withDecodingDefault(Effect.succeed(92)),
   ),
@@ -2130,6 +2203,8 @@ export const ServerSettingsPatch = Schema.Struct({
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   telemetryEnabled: Schema.optionalKey(Schema.Boolean),
+  networkProxyUrl: Schema.optionalKey(NetworkProxyUrl),
+  networkNoProxy: Schema.optionalKey(NetworkNoProxy),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),

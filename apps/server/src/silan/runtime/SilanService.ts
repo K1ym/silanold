@@ -39,6 +39,8 @@ import type {
   SilanStopBotResult,
 } from "@t3tools/contracts/silan/bots";
 import type {
+  SilanAbsorbAndScrubMessageInput,
+  SilanAbsorbAndScrubMessageResult,
   SilanAnswerCredentialRequestInput,
   SilanAnswerCredentialRequestResult,
   SilanCreateCredentialInput,
@@ -228,6 +230,7 @@ import type {
   SilanRunActorBotProfile,
 } from "../execution/SilanBotService.ts";
 import type { SilanMcp } from "../execution/SilanMcp.ts";
+import * as InboundSecretGuard from "../foundation/credentials/inboundSecretGuard.ts";
 import type { SilanJob } from "../foundation/SilanOutbox.ts";
 import type { SilanRunScope } from "../foundation/SilanRunStore.ts";
 import type * as SilanStore from "../foundation/SilanStore.ts";
@@ -269,6 +272,8 @@ type SilanWorkMethods = Pick<
   | "cancelWork"
   | "acceptWork"
   | "rejectWork"
+  | "listWorkFileSnapshots"
+  | "restoreWorkFiles"
   | "readWorkDiff"
   | "rebaseWork"
   | "mergeWorkFastForward"
@@ -377,6 +382,10 @@ export class SilanService extends Context.Service<
     readonly listAvailableWorkExecutors: ReturnType<
       typeof makeWorkAndBotsMethods
     >["listAvailableWorkExecutors"];
+    readonly listRunWorkFileSnapshots: ReturnType<
+      typeof makeWorkAndBotsMethods
+    >["listRunWorkFileSnapshots"];
+    readonly restoreRunWorkFiles: ReturnType<typeof makeWorkAndBotsMethods>["restoreRunWorkFiles"];
     readonly cancelRunWork: (
       job: SilanJob,
       run: NoteRun,
@@ -412,6 +421,12 @@ export class SilanService extends Context.Service<
         readonly noteSectionId?: string | undefined;
       },
     ) => Effect.Effect<SilanBotMemoryOpenResult, SilanAccessDeniedError>;
+    readonly proposeBotMemoryForThread: ReturnType<
+      typeof makeMemoryAndConsolidationMethods
+    >["proposeBotMemoryForThread"];
+    readonly evacuateConversationMemoriesOnArchive: ReturnType<
+      typeof makeConversationMethods
+    >["evacuateConversationMemoriesOnArchive"];
     readonly loadRunActorBot: (
       job: SilanJob,
       run: NoteRun,
@@ -618,6 +633,10 @@ export class SilanService extends Context.Service<
       caller: SilanStore.SilanCaller,
       input: SilanAnswerCredentialRequestInput,
     ) => Effect.Effect<SilanAnswerCredentialRequestResult, SilanCredentialRpcError>;
+    readonly absorbAndScrubMessage: (
+      caller: SilanStore.SilanCaller,
+      input: SilanAbsorbAndScrubMessageInput,
+    ) => Effect.Effect<SilanAbsorbAndScrubMessageResult, SilanCredentialRpcError>;
     readonly reissueCredentialRequest: (
       caller: SilanStore.SilanCaller,
       requestId: SilanCredentialRequestId,
@@ -921,7 +940,7 @@ const make = Effect.gen(function* () {
     publishLiveEvent: ctx.publishLiveEvent,
   });
 
-  return SilanService.of({
+  const methods = {
     ...conversationMethods,
     ...spokenControls,
     ...memoryMethods,
@@ -929,6 +948,38 @@ const make = Effect.gen(function* () {
     ...workAndBotsMethods,
     ...credentialMethods,
     ...subscriptions,
+  };
+  return SilanService.of({
+    ...methods,
+    createConversation: Effect.fn("SilanService.createConversation")(function* (
+      ...[caller, input]: Parameters<SilanService["Service"]["createConversation"]>
+    ) {
+      return yield* methods.createConversation(
+        caller,
+        InboundSecretGuard.guardCreateConversationInput(input),
+      );
+    }),
+    appendUserMessage: Effect.fn("SilanService.appendUserMessage")(function* (
+      ...[caller, input]: Parameters<SilanService["Service"]["appendUserMessage"]>
+    ) {
+      return yield* methods.appendUserMessage(
+        caller,
+        InboundSecretGuard.guardAppendUserMessageInput(input),
+      );
+    }),
+    editAndResendLastMessage: Effect.fn("SilanService.editAndResendLastMessage")(function* (
+      ...[caller, input]: Parameters<SilanService["Service"]["editAndResendLastMessage"]>
+    ) {
+      return yield* methods.editAndResendLastMessage(
+        caller,
+        InboundSecretGuard.guardEditAndResendInput(input),
+      );
+    }),
+    mutateQueue: Effect.fn("SilanService.mutateQueue")(function* (
+      ...[caller, input]: Parameters<SilanService["Service"]["mutateQueue"]>
+    ) {
+      return yield* methods.mutateQueue(caller, InboundSecretGuard.guardMutateQueueInput(input));
+    }),
     ...(ctx.mcp ? { mcpAvailable: true as const } : {}),
     modelConfigured: Effect.isSuccess(ctx.model.binding),
   });

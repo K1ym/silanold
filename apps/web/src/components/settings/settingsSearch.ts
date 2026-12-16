@@ -1407,6 +1407,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     localBackendManagementOnly: true,
   },
   {
+    id: "network-proxy",
+    title: msg("Network proxy"),
+    to: "/settings/connections",
+    environmentOnly: true,
+    searchTerms: [
+      msg("proxy http https socks5 network proxy bypass no_proxy outbound model requests"),
+    ],
+  },
+  {
     id: "tailscale-https",
     title: msg("Tailscale HTTPS"),
     to: "/settings/connections",

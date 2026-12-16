@@ -11,6 +11,31 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import {
+  MASTER_KEY_BYTES,
+  encodeMasterKeyHex,
+  isSecretEnvelope,
+  keyringAccountFor,
+  openSecret,
+  parseMasterKeyHex,
+  readOrCreateKeyringMasterKey,
+  sealSecret,
+} from "../secrets/secretStoreEnvelope.ts";
+import { sweepStaleTempFileLeases } from "../secrets/tempFileCredentialLease.ts";
+
+const MASTER_KEY_FILE = ".master.key";
+/** Host-injected key (desktop derives it with Electron safeStorage); never logged. */
+const SAFE_STORAGE_KEY_ENV = "SILAN_SAFE_STORAGE_KEY_HEX";
+// Test runs must never write entries into a developer's real login keychain.
+const keyringEnabled = () =>
+  process.env.SILAN_SECRET_STORE_KEYRING !== "0" && process.env.VITEST === undefined;
+const hostInjectedMasterKey = () => parseMasterKeyHex(process.env[SAFE_STORAGE_KEY_ENV]);
+
+interface MasterKeys {
+  readonly primary: Uint8Array;
+  /** Every key that may have sealed an existing file, primary first. */
+  readonly all: ReadonlyArray<Uint8Array>;
+}
 
 const secretStoreErrorContext = {
   resource: Schema.String,
@@ -169,30 +194,131 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  yield* sweepStaleTempFileLeases(serverConfig.secretsDir).pipe(Effect.ignore);
+
   const resolveSecretPath = (name: string) => path.join(serverConfig.secretsDir, `${name}.bin`);
+  const masterKeyPath = path.join(serverConfig.secretsDir, MASTER_KEY_FILE);
+  const masterKeyError = (cause: unknown) =>
+    new SecretStoreSecureError({ resource: "secret store master key", cause });
+
+  const readKeyFile = fileSystem.readFileString(masterKeyPath).pipe(
+    Effect.map((text) => Option.fromNullishOr(parseMasterKeyHex(text))),
+    Effect.catch((cause) =>
+      cause.reason._tag === "NotFound" ? Effect.succeedNone : Effect.fail(masterKeyError(cause)),
+    ),
+  );
+
+  const createKeyFile = (key: Uint8Array) =>
+    crypto.uuidV4().pipe(
+      Effect.flatMap((uuid) => {
+        const tempPath = `${masterKeyPath}.${uuid}.tmp`;
+        return Effect.gen(function* () {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const file = yield* fileSystem.open(tempPath, { flag: "wx", mode: 0o600 });
+              yield* file.writeAll(new TextEncoder().encode(encodeMasterKeyHex(key)));
+              yield* file.sync;
+            }),
+          );
+          yield* fileSystem.chmod(tempPath, 0o600);
+          yield* fileSystem.link(tempPath, masterKeyPath);
+        }).pipe(Effect.ensuring(fileSystem.remove(tempPath).pipe(Effect.ignore)));
+      }),
+      Effect.catch((cause) =>
+        isPlatformError(cause) && cause.reason._tag === "AlreadyExists"
+          ? Effect.void
+          : Effect.fail(masterKeyError(cause)),
+      ),
+    );
+
+  // Order: host-injected key, then the OS keychain, then a 0600 key file for headless hosts.
+  const resolveMasterKeys = Effect.gen(function* () {
+    const generated = yield* crypto
+      .randomBytes(MASTER_KEY_BYTES)
+      .pipe(Effect.mapError(masterKeyError));
+    const envKey = hostInjectedMasterKey();
+    const keyringKey =
+      envKey === undefined && keyringEnabled()
+        ? yield* readOrCreateKeyringMasterKey(
+            keyringAccountFor(serverConfig.secretsDir),
+            () => generated,
+          )
+        : Option.none<Uint8Array>();
+    let fileKey = yield* readKeyFile;
+    if (envKey === undefined && Option.isNone(keyringKey) && Option.isNone(fileKey)) {
+      yield* createKeyFile(generated);
+      fileKey = yield* readKeyFile;
+      if (Option.isNone(fileKey)) return yield* masterKeyError("unreadable master key file");
+    }
+    const candidates = [envKey, Option.getOrUndefined(keyringKey), Option.getOrUndefined(fileKey)];
+    const all = candidates.filter((key): key is Uint8Array => key !== undefined);
+    return { primary: all[0]!, all } satisfies MasterKeys;
+  });
+  const masterKeyGate = yield* Semaphore.make(1);
+  let cachedMasterKeys: MasterKeys | undefined;
+  const masterKeys = masterKeyGate.withPermits(1)(
+    Effect.suspend(() =>
+      cachedMasterKeys
+        ? Effect.succeed(cachedMasterKeys)
+        : resolveMasterKeys.pipe(
+            Effect.tap((keys) =>
+              Effect.sync(() => {
+                cachedMasterKeys = keys;
+              }),
+            ),
+          ),
+    ),
+  );
+  const seal = (name: string, value: Uint8Array) =>
+    masterKeys.pipe(Effect.map((keys) => sealSecret(keys.primary, name, value)));
+  const unseal = (name: string, bytes: Uint8Array) =>
+    isSecretEnvelope(bytes)
+      ? masterKeys.pipe(
+          Effect.flatMap((keys) => {
+            const opened = openSecret(keys.all, name, bytes);
+            return opened === undefined
+              ? Effect.fail(
+                  new SecretStoreDecodeError({
+                    resource: `secret ${name}`,
+                    cause: "No available master key authenticates this secret.",
+                  }),
+                )
+              : Effect.succeed(opened);
+          }),
+        )
+      : // Pre-envelope files stay readable as raw bytes; the next write seals them.
+        Effect.succeed(bytes);
   const emptySecretRepair = yield* Semaphore.make(1);
   const isMissingOrNonEmpty = (secret: Option.Option<Uint8Array>) =>
     Option.isNone(secret) || secret.value.byteLength > 0;
 
   const get: ServerSecretStore["Service"]["get"] = (name) =>
     fileSystem.readFile(resolveSecretPath(name)).pipe(
-      Effect.map((bytes) => Option.some(Uint8Array.from(bytes))),
-      Effect.catch((cause) =>
-        cause.reason._tag === "NotFound"
-          ? Effect.succeedNone
-          : Effect.fail(
-              new SecretStoreReadError({
-                resource: `secret ${name}`,
-                cause,
-              }),
-            ),
-      ),
+      Effect.flatMap((bytes) => Effect.asSome(unseal(name, Uint8Array.from(bytes)))),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          cause.reason._tag === "NotFound"
+            ? Effect.succeedNone
+            : Effect.fail(
+                new SecretStoreReadError({
+                  resource: `secret ${name}`,
+                  cause,
+                }),
+              ),
+      }),
       Effect.withSpan("ServerSecretStore.get"),
     );
 
-  const set: ServerSecretStore["Service"]["set"] = (name, value) => {
+  const set: ServerSecretStore["Service"]["set"] = (name, plaintext) => {
     const secretPath = resolveSecretPath(name);
-    return crypto.uuidV4().pipe(
+    return seal(name, plaintext).pipe(
+      Effect.flatMap((value) => writeSealed(name, secretPath, value)),
+      Effect.withSpan("ServerSecretStore.set"),
+    );
+  };
+
+  const writeSealed = (name: string, secretPath: string, value: Uint8Array) =>
+    crypto.uuidV4().pipe(
       Effect.mapError(
         (cause) =>
           new SecretStoreTemporaryPathError({
@@ -223,15 +349,19 @@ export const make = Effect.gen(function* () {
           ),
         );
       }),
-      Effect.withSpan("ServerSecretStore.set"),
     );
-  };
 
   // `link` publishes the fully written temp file under the final name, or fails with
   // AlreadyExists, so a concurrent reader never observes a partially written secret.
-  const create: ServerSecretStore["Service"]["create"] = (name, value) => {
+  const create: ServerSecretStore["Service"]["create"] = (name, plaintext) => {
     const secretPath = resolveSecretPath(name);
-    return crypto.uuidV4().pipe(
+    return seal(name, plaintext).pipe(
+      Effect.flatMap((value) => createSealed(name, secretPath, value)),
+    );
+  };
+
+  const createSealed = (name: string, secretPath: string, value: Uint8Array) =>
+    crypto.uuidV4().pipe(
       Effect.mapError(
         (cause) =>
           new SecretStoreTemporaryPathError({
@@ -263,7 +393,6 @@ export const make = Effect.gen(function* () {
         );
       }),
     );
-  };
 
   const getOrCreateRandom: ServerSecretStore["Service"]["getOrCreateRandom"] = (name, bytes) =>
     get(name).pipe(

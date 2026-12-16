@@ -30,11 +30,13 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isNetworkPath, isWindowsDrivePath } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import type { ServerConfig } from "../../ports/HostPort.ts";
+import { ServerConfig } from "../../ports/HostPort.ts";
 import { utf8Prefix, type CurrentSpaceContext } from "../../context/SilanContext.ts";
+import { isProtectedFsPath, inspectMountedPath, withinRoot } from "./mountedFileInspect.ts";
 import type { SilanMaterial } from "../../foundation/SilanRunStore.ts";
 import type {
   SilanConversationSearchCursor,
@@ -169,6 +171,31 @@ export const trailingMaterialAndCredentialToolEntries = [
     },
   },
   {
+    name: "inspectMountedFile",
+    access: "readOnly",
+    description:
+      "Peek inside the active Space's mounted local folder: omit path to list its top-level entries, or pass a relative path to read a text file (defaults to the first 4096 bytes; use offset and limit to page further). Read-only; no SilanWork needed.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          maxLength: 1024,
+          description:
+            "Relative path inside the mount. Omit to list the mount root; a directory path lists its entries.",
+        },
+        mountId: {
+          type: "string",
+          maxLength: 128,
+          description: "Required only when the Space has several mounts.",
+        },
+        offset: { type: "integer", minimum: 0 },
+        limit: { type: "integer", minimum: 4, maximum: MAX_PAGE_BYTES },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "listCredentials",
     access: "readOnly",
     description:
@@ -281,22 +308,24 @@ const FindConversationsArguments = Schema.Struct({
   before: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
 });
 const decodeFindConversations = Schema.decodeUnknownResult(FindConversationsArguments, noteArgs);
+const MountedFileArguments = Schema.Struct({
+  path: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
+  mountId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  offset: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })),
+  ),
+  limit: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 4, maximum: MAX_PAGE_BYTES })),
+  ),
+});
+const decodeMountedFile = Schema.decodeUnknownResult(MountedFileArguments, noteArgs);
 const searchCursor = Schema.fromJsonString(Schema.Struct({ a: Schema.String, c: Schema.String }));
 const decodeSearchCursor = Schema.decodeUnknownResult(searchCursor);
 const encodeSearchCursor = Schema.encodeSync(searchCursor);
 
-const protectedSegment =
-  /^(?:\.env(?:\.|$)|\.t3code$|\.git$|\.ssh$|\.gnupg$|\.aws$|\.azure$|\.kube$|\.codex$|\.claude$|\.config$|\.docker$|\.npmrc$|\.netrc$|_netrc$|\.git-credentials$)|\.(?:pem|key|p12|pfx)$/i;
 const reservedSegment =
   /[<>:"|?*\u0000-\u001f]|[. ]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 const isMaterialInput = Schema.is(SilanMaterialInput);
-
-function withinRoot(path: string, root: string) {
-  const relative = NodePath.relative(root, path);
-  return (
-    relative !== ".." && !relative.startsWith(`..${NodePath.sep}`) && !NodePath.isAbsolute(relative)
-  );
-}
 
 export const snapshotWorkspaceFile = Effect.fn("SilanTools.snapshotWorkspaceFile")(function* (
   grant: SilanWorkspaceFileGrant,
@@ -328,23 +357,7 @@ export const snapshotWorkspaceFile = Effect.fn("SilanTools.snapshotWorkspaceFile
 
   const selected = NodePath.resolve(directory);
   const candidate = NodePath.join(selected, ...segments);
-  const deniedRoots = [
-    config.stateDir,
-    config.secretsDir,
-    config.providerStatusCacheDir,
-    "/dev",
-    "/proc",
-    "/sys",
-    "/etc",
-    "/run",
-    "/var/run",
-    "/private/etc",
-    "/private/var/run",
-  ];
-  const isProtected = (path: string) =>
-    path.split(/[/\\]/u).some((segment) => protectedSegment.test(segment)) ||
-    /(?:^|[/\\])\.t3[/\\](?!(?:projects|worktrees)[/\\])/i.test(path) ||
-    deniedRoots.some((root) => withinRoot(path, root));
+  const isProtected = (path: string) => isProtectedFsPath(path, config);
 
   if (isProtected(candidate)) return yield* invalid();
 
@@ -656,6 +669,78 @@ export const executeMaterialAndCredentialTool = Effect.fnUntraced(function* (
         kind: "tool",
         tool: call.toolName,
         ...(queryTarget === undefined ? {} : { target: queryTarget }),
+      },
+    );
+  }
+  if (call.toolName === "inspectMountedFile") {
+    const decoded = decodeMountedFile(call.arguments);
+    if (Result.isFailure(decoded)) return respond({ error: "invalidArguments" });
+    const space = actions.currentSpace;
+    if (space === undefined) {
+      return respond({
+        error: "noActiveSpace",
+        message:
+          "No active Space in this conversation; mounted folders are only readable inside a Space.",
+      });
+    }
+    const mounts = space.mounts.filter(
+      (mount) =>
+        mount.status === "ready" &&
+        typeof mount.workspaceRoot === "string" &&
+        mount.workspaceRoot.length > 0,
+    );
+    const mount =
+      decoded.success.mountId === undefined
+        ? mounts.length === 1
+          ? mounts[0]
+          : undefined
+        : mounts.find((candidate) => candidate.mountId === decoded.success.mountId);
+    if (mount === undefined) {
+      return respond(
+        mounts.length === 0
+          ? { error: "noMountedFolder", message: "This Space has no ready mounted folder." }
+          : {
+              error: "ambiguousMount",
+              mountIds: mounts.map((candidate) => candidate.mountId),
+              message: "Pass mountId to choose a mounted folder.",
+            },
+      );
+    }
+    const { path: relPath, offset = 0, limit = MAX_PAGE_BYTES } = decoded.success;
+    const mountRoot = mount.workspaceRoot ?? null;
+    if (mountRoot === null) {
+      return respond({ error: "noMountedFolder", mountId: mount.mountId });
+    }
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
+    const inspected = yield* Effect.promise(() =>
+      inspectMountedPath(mountRoot, relPath, offset, limit, config),
+    );
+    const target = relPath === undefined || relPath.trim() === "" ? "/" : relPath;
+    if (inspected.status !== "file" && inspected.status !== "directory") {
+      return respond(
+        { error: inspected.status, mountId: mount.mountId, path: target },
+        { kind: "inspection", name: target },
+      );
+    }
+    return respond(
+      {
+        mountId: mount.mountId,
+        path: target,
+        ...(inspected.status === "directory"
+          ? { entries: inspected.entries, truncated: inspected.truncated }
+          : {
+              sizeBytes: inspected.sizeBytes,
+              offset,
+              text: inspected.text,
+              ...(inspected.nextOffset === undefined ? {} : { nextOffset: inspected.nextOffset }),
+            }),
+      },
+      {
+        kind: "inspection",
+        name: target,
+        ...(inspected.status === "file"
+          ? { range: { start: offset, end: offset + inspected.text.length } }
+          : {}),
       },
     );
   }

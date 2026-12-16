@@ -14,7 +14,7 @@ import type { PublishBotEvent } from "../SilanBotService.ts";
 import type { SilanWorkPolicy } from "../SilanWorkPolicy.ts";
 import type { SilanOwner, SilanStore } from "../../foundation/SilanStore.ts";
 import { publishWorkLifecycle } from "../policy/workLifecycle.ts";
-import type { Authorize, Notify } from "./workAttemptModel.ts";
+import { SILAN_LIGHT_WORK_INSTANCE_ID, type Authorize, type Notify } from "./workAttemptModel.ts";
 import type { makeWorkStart } from "./workStart.ts";
 
 const decodeWork = Schema.decodeSync(Schema.fromJsonString(SilanWork));
@@ -51,13 +51,20 @@ export function makeWorkAutoStart(
             }),
           );
     const defaultRunner = bot ? decodeBot(bot.json).defaultRunner : undefined;
-    const runner = defaultRunner?.kind === "codingCli" ? defaultRunner : undefined;
-    const selectedInstanceId = approval.selectedInstanceId ?? runner?.instanceId;
+    const cliRunner = defaultRunner?.kind === "codingCli" ? defaultRunner : undefined;
+    const modelRunner = defaultRunner?.kind === "silanModel" ? defaultRunner : undefined;
+    const selectedInstanceId =
+      approval.selectedInstanceId ??
+      cliRunner?.instanceId ??
+      (modelRunner ? SILAN_LIGHT_WORK_INSTANCE_ID : undefined);
     const executors = yield* policy.listAvailableExecutors();
     const executor =
       selectedInstanceId === undefined
         ? executors[0]
         : executors.find(({ instanceId }) => instanceId === selectedInstanceId);
+    // A silanModel bot runner starts through the light runner: it is not a
+    // registered coding-CLI executor, workStart whitelists the instance itself.
+    const wantsLight = selectedInstanceId === SILAN_LIGHT_WORK_INSTANCE_ID;
     const commandId = CommandId.make(`${approval.autoStart.commandId}:start`);
     const selection = approval.selectedOptions ?? work.options;
     const failed = (reason: string) =>
@@ -109,7 +116,15 @@ export function makeWorkAutoStart(
               : Effect.void,
           ),
         );
-    if (!executor) return yield* failed("providerUnavailable");
+    const startModel =
+      approval.selectedModel ??
+      (cliRunner !== undefined && cliRunner.instanceId === executor?.instanceId
+        ? cliRunner.model
+        : wantsLight
+          ? (modelRunner?.model ?? "silan-model")
+          : executor?.model);
+    if (startModel === undefined || (!executor && !wantsLight))
+      return yield* failed("providerUnavailable");
     return yield* start(
       authorize,
       {
@@ -117,10 +132,8 @@ export function makeWorkAutoStart(
         workId: work.id,
         conversationId: work.conversationId,
         expectedRevision: work.revision,
-        instanceId: executor.instanceId,
-        model:
-          approval.selectedModel ??
-          (runner?.instanceId === executor.instanceId ? runner.model : executor.model),
+        instanceId: executor?.instanceId ?? SILAN_LIGHT_WORK_INSTANCE_ID,
+        model: startModel,
         ...(selection === undefined ? {} : { options: selection }),
       },
       notify,

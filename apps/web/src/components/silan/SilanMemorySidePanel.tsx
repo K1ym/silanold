@@ -9,6 +9,7 @@ import {
   SILAN_MEMORY_PINNED_LIMIT,
   type SilanMemoryEntry,
   type SilanMemoryEntryChange,
+  type SilanMemorySuppression,
 } from "@t3tools/contracts/silan/memory";
 import { useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
@@ -19,6 +20,8 @@ import { useState } from "react";
 import { cn, randomUUID } from "../../lib/utils";
 import type { SilanMemorySurface } from "../../rightPanelStore";
 import { buildRecordMemoryEntryChange } from "../../silan/her/silanHer.logic";
+import { createSilanHerLabelFormatters } from "../../silan/her/silanHerLabels";
+import { silanMemoryEntriesQueryAtom } from "../../silan/her/silanHerQueries";
 import { SilanQuarterGlyph } from "../../silan/onboarding/SilanBrandMarks";
 import { silanEnvironmentSearch } from "../../silan/shell/silanSearch";
 import { useSilanSpaces } from "../../silan/spaces/silanSpacesQuery";
@@ -61,9 +64,21 @@ export function SilanMemorySidePanel({
   const canMutate = useAtomValue(
     memorySupported ? silan.mutateMemoryEntry.permissionAtom(environmentId) : noCapabilityAtom,
   );
+  const listParams = {
+    statuses: ["active", "candidate"],
+    includeSuppressed: true,
+    limit: 120,
+  } as const;
   const entriesQuery = useEnvironmentQuery(
     memorySupported
-      ? silan.memoryEntriesAtom(environmentId, { statuses: ["active", "candidate"], limit: 120 })
+      ? silanMemoryEntriesQueryAtom({
+          environmentId,
+          input: {
+            environmentId,
+            filterKey: JSON.stringify(listParams),
+            params: listParams,
+          },
+        })
       : null,
   );
   const mutateEntry = useAtomCommand(silan.mutateMemoryEntry, { reportFailure: false });
@@ -86,6 +101,18 @@ export function SilanMemorySidePanel({
     allEntries.filter((entry) => entry.status === "active" && entry.pinned).length;
   const resolvedSpaceTitle =
     spaceTitle ?? (spaceId !== null ? (spacesById.get(spaceId)?.title ?? null) : null);
+  const suppressions = (entriesQuery.data?.suppressions ?? []).filter(
+    (item) =>
+      item.scopeKind === "global" ||
+      (item.scopeKind === "space" && item.scopeId === spaceId) ||
+      (item.scopeKind === "conversation" && item.scopeId === conversationId),
+  );
+  const labels = createSilanHerLabelFormatters({
+    gt,
+    globalLabel: gt("All spaces", { $context: "silan memory side panel global scope" }),
+    botNameById: new Map(),
+    spacesById,
+  });
   const scopeLabelText = resolvedSpaceTitle
     ? gt("Current space: {space}", { space: resolvedSpaceTitle })
     : gt("Global & current topic");
@@ -161,6 +188,37 @@ export function SilanMemorySidePanel({
         await runMutation(
           { action: "resume", memoryId: paused.id, expectedRevision: paused.revision },
           paused.id,
+        );
+      },
+    });
+  };
+
+  const handleUnblock = async (item: SilanMemorySuppression) => {
+    const key = `unblock:${item.scopeKind}:${item.scopeId}:${item.ruleKey}`;
+    if (
+      (await runMutation(
+        {
+          action: "unblock",
+          scopeKind: item.scopeKind,
+          scopeId: item.scopeId,
+          ruleKey: item.ruleKey,
+        },
+        key,
+      )) === null
+    )
+      return;
+    showSilanUndoToast({
+      message: gt("Inference allowed again", { $context: "silan memory unblock toast" }),
+      durationMs: 5_000,
+      onUndo: async () => {
+        await runMutation(
+          {
+            action: "blockSuppression",
+            scopeKind: item.scopeKind,
+            scopeId: item.scopeId,
+            ruleKey: item.ruleKey,
+          },
+          key,
         );
       },
     });
@@ -338,6 +396,38 @@ export function SilanMemorySidePanel({
                           </Button>
                         ))}
                       </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {suppressions.length > 0 ? (
+          <section aria-label={gt("Blocked inferences")} className="space-y-1">
+            <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-1.5 text-2xs font-medium text-muted-foreground">
+              <span>{gt("Blocked inferences")}</span>
+              <span className="tabular-nums">{suppressions.length}</span>
+            </div>
+            <div className="divide-y divide-border/60">
+              {suppressions.map((item) => {
+                const key = `unblock:${item.scopeKind}:${item.scopeId}:${item.ruleKey}`;
+                const isBusy = busyId === key;
+                return (
+                  <div key={key} className="group/mem flex items-center justify-between gap-2 py-2">
+                    <p className="min-w-0 flex-1 truncate text-xs leading-5 text-foreground">
+                      {labels.formatSuppressionLabel(item)}
+                    </p>
+                    {canMutate ? (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleUnblock(item)}
+                        className="shrink-0 cursor-pointer text-2xs text-muted-foreground opacity-0 transition-opacity group-focus-within/mem:opacity-100 group-hover/mem:opacity-100 pointer-coarse:opacity-100 hover:text-foreground disabled:opacity-40"
+                      >
+                        {gt("Allow again")}
+                      </button>
                     ) : null}
                   </div>
                 );

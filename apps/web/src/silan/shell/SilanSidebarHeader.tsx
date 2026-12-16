@@ -40,6 +40,9 @@ import { isSilanComputerGated } from "./silanUnconnectedSidebar.logic";
 
 const noCapability = Atom.make(false);
 
+const HEADER_NO_DRAG_DESCENDANTS =
+  "[&_[role=button]]:[-webkit-app-region:no-drag] [&_[role=combobox]]:[-webkit-app-region:no-drag] [&_[role=tab]]:[-webkit-app-region:no-drag] [&_[role=menuitem]]:[-webkit-app-region:no-drag] [&_[data-slot=button]]:[-webkit-app-region:no-drag] [&_[data-slot=popover-trigger]]:[-webkit-app-region:no-drag] [&_[data-slot=menu-trigger]]:[-webkit-app-region:no-drag] [&_a]:[-webkit-app-region:no-drag] [&_input]:[-webkit-app-region:no-drag]";
+
 function HeaderIconTooltip({ label, children }: { label: string; children: ReactElement }) {
   return (
     <Tooltip>
@@ -285,13 +288,16 @@ export function SilanSidebarHeader({
       data-unconnected={isNoComputer ? "true" : undefined}
       className={cn(
         "relative shrink-0",
-        isElectron && !isMobile && isMac && "pt-7",
-        isElectron && "drag-region",
+        isElectron && !isMobile && isMac && "pt-(--workspace-macos-traffic-lights-inset,1.75rem)",
+        isElectron && !isMobile && "drag-region",
+        isElectron && !isMobile && HEADER_NO_DRAG_DESCENDANTS,
       )}
     >
-      <div className="flex h-11 min-w-0 items-center gap-1.5 px-3">
+      <div className="flex h-(--workspace-topbar-height,2.75rem) min-w-0 items-center gap-1.5 px-3">
         {brandLockup}
-        {machineMenuNode}
+        {machineMenuNode ? (
+          <div className="[-webkit-app-region:no-drag] min-w-0">{machineMenuNode}</div>
+        ) : null}
         <div className="[-webkit-app-region:no-drag] ms-auto flex shrink-0 items-center gap-0.5">
           {!isNoComputer ? (
             <HeaderIconTooltip label={newTopicLabel}>

@@ -1,5 +1,5 @@
 import { publishWorkLifecycle } from "../policy/workLifecycle.ts";
-import { CommandId, ProjectId } from "@t3tools/contracts";
+import { CommandId } from "@t3tools/contracts";
 import { silanExecutionProviderSupportsRuntimeCredentialsEnv } from "@t3tools/contracts/silan/execution";
 import {
   SILAN_WORK_MAX_REPAIR_NOTE_LENGTH,
@@ -45,6 +45,8 @@ import { isLiveWorkRun } from "../SilanRecovery.ts";
 import { prepareWorkWorkspace } from "../workWorkspaceSetup.ts";
 import { workPrompt, workRuntimeMode } from "../workPrompt.ts";
 import type * as WorkLock from "@t3tools/shared/KeyedLock";
+import type { SilanModelDriver } from "../../model/SilanModelDriver.ts";
+import type { makeSilanLightWorkRunner } from "../SilanLightWorkRunner.ts";
 import {
   type Authorize,
   type Notify,
@@ -56,10 +58,12 @@ import {
   active,
   noopBotNotify,
   workAttemptMessageId,
+  SILAN_LIGHT_WORK_INSTANCE_ID,
 } from "./workAttemptModel.ts";
 import { type makeWorkAttemptStore } from "./workAttemptStore.ts";
 import { type makeWorkStop } from "./workStop.ts";
 import { type makeWorkObservation } from "./workObservation.ts";
+import { resolveWorkTargetProject } from "./workLaunchTarget.ts";
 
 type Rework = SilanRequestWorkReworkInput;
 
@@ -85,6 +89,8 @@ export function makeWorkStart({
   expire,
   follow,
   publishSnapshot,
+  lightRunner,
+  modelDriver,
   installWorktree,
 }: {
   store: SilanStore["Service"];
@@ -108,6 +114,8 @@ export function makeWorkStart({
   expire: ReturnType<typeof makeWorkStop>["expire"];
   follow: ReturnType<typeof makeWorkObservation>["follow"];
   publishSnapshot: ReturnType<typeof makeWorkAttemptStore>["publishSnapshot"];
+  lightRunner?: ReturnType<typeof makeSilanLightWorkRunner>["run"] | undefined;
+  modelDriver?: SilanModelDriver["Service"] | undefined;
   installWorktree: Parameters<typeof prepareWorkWorkspace>[0]["install"];
 }) {
   const start = Effect.fn("SilanDelegationService.start")(
@@ -121,11 +129,14 @@ export function makeWorkStart({
     ) {
       const owner = yield* authorize;
       let provisioned: string | undefined;
+      let isLightRunner = false;
+      let requiredCategory: "read" | "write" = "read";
       let launchRuntimeMode: RuntimeMode = "auto-accept-edits";
       let launchInteractionMode: ProviderInteractionMode = "default";
       let botGuidanceHeader: string | undefined;
       let botRoleInTask: SilanBotThreadRole = "lead";
       let botEffectiveAccess: SilanBotAccessLevel = "workspaceWrite";
+      let lightRunnerCanWrite = false;
       let botDisclosure:
         | Effect.Success<
             ReturnType<SilanBotService["Service"]["prepareDelegatedWorkBot"]>
@@ -169,7 +180,10 @@ export function makeWorkStart({
             let work = currentWork;
             if (work.revision !== input.expectedRevision) return yield* fail("revisionConflict");
             if (work.executor.kind !== "t3Provider") return yield* fail("invalidScope");
-            const requiredCategory = work.categories.includes("write") ? "write" : "read";
+            // The Silan model instanceId dispatches to the light runner: no
+            // coding CLI, provider driver, or launch-thread checks apply.
+            isLightRunner = input.instanceId === SILAN_LIGHT_WORK_INSTANCE_ID;
+            requiredCategory = work.categories.includes("write") ? "write" : "read";
             if (work.inputs.length > 0 && !work.categories.includes("read"))
               return yield* fail("invalidScope");
             if (work.expiresAt <= now) return yield* fail("expired");
@@ -253,10 +267,13 @@ export function makeWorkStart({
                 !workModelOptionsEqual(selected.selectedOptions, requestedOptions))
             )
               return yield* fail("executorMismatch");
-            const driver = yield* execution
-              .getProviderDriver(input.instanceId)
-              .pipe(Effect.mapError(() => fail("providerUnavailable")));
+            const driver = isLightRunner
+              ? "silanModel"
+              : yield* execution
+                  .getProviderDriver(input.instanceId)
+                  .pipe(Effect.mapError(() => fail("providerUnavailable")));
             if (work.credentialBindings !== undefined && work.credentialBindings.length > 0) {
+              if (isLightRunner) return yield* fail("credentialUnsupported");
               if (work.approval?.by !== "user") {
                 return yield* fail("notApproved");
               }
@@ -296,17 +313,17 @@ export function makeWorkStart({
                 return yield* fail("concurrencyLimit");
             }
             const enabled = yield* execution.listProviderAdapterIds();
-            if (enabled === undefined) {
+            if (enabled === undefined && !isLightRunner) {
               return yield* fail("providerUnavailable");
             }
-            if (!executorAllowed(settings, input.instanceId, [...enabled])) {
+            const enabledIds = enabled === undefined ? [] : [...enabled];
+            if (isLightRunner) enabledIds.push(SILAN_LIGHT_WORK_INSTANCE_ID);
+            if (!executorAllowed(settings, input.instanceId, enabledIds)) {
               return yield* fail("outOfScope");
             }
             launchRuntimeMode = workRuntimeMode(driver);
             launchInteractionMode = requiredCategory === "read" ? "plan" : "default";
-            if (requiredCategory === "read") {
-              launchRuntimeMode = "approval-required";
-            }
+            if (requiredCategory === "read") launchRuntimeMode = "approval-required";
             let botOptions: SilanStartWorkInput["options"];
             if (work.botId !== undefined) {
               if (!bots) return yield* fail("invalidScope");
@@ -351,17 +368,22 @@ export function makeWorkStart({
               botEffectiveAccess =
                 requiredCategory === "read" ? "readOnly" : preparedBot.plan.effectiveAccess;
             }
-            const validatedOptions = yield* validateWorkModelOptions(execution, {
-              instanceId: input.instanceId,
-              model: input.model,
-              options: requestedOptions ?? botOptions,
-            });
+            lightRunnerCanWrite = requiredCategory === "write" && botEffectiveAccess !== "readOnly";
+            const validatedOptions = isLightRunner
+              ? undefined
+              : yield* validateWorkModelOptions(execution, {
+                  instanceId: input.instanceId,
+                  model: input.model,
+                  options: requestedOptions ?? botOptions,
+                });
             yield* verifyInputs(work);
             const id = yield* random.uuidV4();
             const isProjectWorktree = work.resource.kind === "projectWorktree";
-            const directory = isProjectWorktree
-              ? work.resource.directory
-              : path.join(work.resource.directory, "workspace-" + id);
+            // mountedFolder resolves to the live mount root directly.
+            const directory =
+              isProjectWorktree || work.resource.kind === "mountedFolder"
+                ? work.resource.directory
+                : path.join(work.resource.directory, `workspace-${id}`);
             // Executor/path rules are decidable only here, once the instance
             // and directory are known. A user approval already satisfies them;
             // an Silan self-approval bounces back to proposed for the user.
@@ -399,7 +421,7 @@ export function makeWorkStart({
               yield* sql`DELETE FROM silan_work_claims WHERE work_id = ${work.id}`;
               return { work: next };
             }
-            if (!isProjectWorktree) {
+            if (!isProjectWorktree && work.resource.kind !== "mountedFolder") {
               yield* fs
                 .makeDirectory(directory, { mode: 0o700 })
                 .pipe(Effect.mapError(() => fail("sandboxUnavailable")));
@@ -451,14 +473,14 @@ export function makeWorkStart({
               ${delegation.status}, ${encode(delegation)}, ${input.commandId})
           `;
             if (work.botId !== undefined && bots) {
-              const assignedProjectId =
-                work.projectId ?? ProjectId.make(`silan-work:${work.environmentId}`);
+              // No synthetic `silan-work:` project id: sandbox and mountedFolder
+              // works register their bot thread with a null project (D-11).
               yield* bots.registerWorkThreadAssignment(owner, {
                 threadId: delegation.threadId,
                 botId: work.botId,
                 spaceId: work.spaceId ?? null,
                 mountId: work.mountId ?? null,
-                projectId: assignedProjectId,
+                projectId: work.projectId ?? null,
                 workId: work.id,
                 conversationId: work.conversationId,
                 roleInTask: botRoleInTask,
@@ -504,71 +526,35 @@ export function makeWorkStart({
         yield* bots.publishActivityForBot(owner, work.botId, notifyBot).pipe(Effect.ignore);
       }
       const { delegation, directory } = row;
+      if (isLightRunner && lightRunner) {
+        const binding = modelDriver
+          ? yield* modelDriver.binding.pipe(Effect.mapError(() => fail("providerUnavailable")))
+          : yield* fail("providerUnavailable");
+        yield* lightRunner({
+          owner,
+          work,
+          row,
+          binding,
+          canWrite: lightRunnerCanWrite,
+          ...(botGuidanceHeader === undefined ? {} : { guidanceHeader: botGuidanceHeader }),
+          notify,
+          notifyBot,
+        });
+        return {
+          ...committed,
+          result: { ...committed.result, work: yield* check(Effect.succeed(owner), input) },
+        };
+      }
       const launched = yield* Effect.result(
         Effect.gen(function* () {
-          let targetProjectId: ProjectId;
-          if (work.resource.kind === "projectWorktree") {
-            if (work.spaceId !== undefined && spaces) {
-              const resolvedMount = yield* spaces.resolveSpaceMount(owner, {
-                spaceId: work.spaceId,
-                mountId: work.mountId,
-                projectId: work.resource.projectId,
-              });
-              if (!resolvedMount.ok) {
-                return yield* fail("invalidScope");
-              }
-              const mount = resolvedMount.mount;
-              const mountWorkspaceRoot = mount.workspaceRoot;
-              if (mountWorkspaceRoot === null) {
-                return yield* fail("invalidScope");
-              }
-              targetProjectId =
-                execution.available.projects &&
-                Object.hasOwn(execution, "ensureExecutionProject") &&
-                execution.ensureExecutionProject
-                  ? yield* execution.ensureExecutionProject({
-                      commandId: CommandId.make(`silan-work:mount-project:${delegation.threadId}`),
-                      projectId: mount.projectId,
-                      workspaceRoot: mountWorkspaceRoot,
-                      title: mount.label ?? mount.repoTitle ?? path.basename(mountWorkspaceRoot),
-                    })
-                  : mount.projectId;
-            } else {
-              const workProjectId = work.resource.projectId;
-              const mount = spaces
-                ? yield* spaces.findMountByProjectId(owner, workProjectId)
-                : undefined;
-              if (mount && !mount.missing && mount.workspaceRoot !== null) {
-                targetProjectId =
-                  execution.available.projects &&
-                  Object.hasOwn(execution, "ensureExecutionProject") &&
-                  execution.ensureExecutionProject
-                    ? yield* execution.ensureExecutionProject({
-                        commandId: CommandId.make(
-                          `silan-work:mount-project:${delegation.threadId}`,
-                        ),
-                        projectId: mount.projectId,
-                        workspaceRoot: mount.workspaceRoot,
-                        title: mount.label ?? mount.repoTitle ?? path.basename(mount.workspaceRoot),
-                      })
-                    : mount.projectId;
-              } else {
-                const projects = yield* execution.listProjects();
-                const existingProject = projects.find(
-                  (project) => project.id === workProjectId && project.deletedAt === null,
-                );
-                if (!existingProject) {
-                  return yield* fail("invalidScope");
-                }
-                targetProjectId = existingProject.id;
-              }
-            }
-          } else {
-            yield* execution.initRepository(directory);
-            // Retire auto-bootstrapping legacy "Silan Work" fake projects; use the deterministic
-            // internal sandbox projectId directly (read-only compatible with legacy rows).
-            targetProjectId = ProjectId.make(`silan-work:${work.environmentId}`);
-          }
+          const targetProjectId = yield* resolveWorkTargetProject({
+            owner,
+            work,
+            threadId: delegation.threadId,
+            execution,
+            spaces,
+            path,
+          });
           yield* policy.withClaim(authorize, work.id, row.claimId, () => Effect.void);
           if (work.resource.kind === "projectWorktree") {
             const ready = yield* prepareWorkWorkspace({

@@ -104,7 +104,7 @@ export function resolveAssignmentSpaceAndMount(
     (matchedMount?.workspaceRoot
       ? matchedMount.workspaceRoot.replace(/\/+$/u, "").split("/").at(-1)
       : undefined) ||
-    projectNamesById.get(assignment.projectId) ||
+    (assignment.projectId !== null ? projectNamesById.get(assignment.projectId) : undefined) ||
     null;
 
   return {

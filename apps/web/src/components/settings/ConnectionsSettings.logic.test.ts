@@ -2,8 +2,10 @@ import { type DesktopWslState, EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   applyWslEnableSelection,
+  hasNetworkProxyChanges,
   isServerNetworkAccessible,
   parseManualDesktopSshTarget,
+  prepareNetworkProxyPatch,
   resolveAccessEnvironmentId,
   resolveCurrentOriginPairingUrl,
   resolveTailscaleServeBaseUrl,
@@ -235,5 +237,72 @@ describe("isServerNetworkAccessible", () => {
     { authPolicy: null, directEndpoints: served, expected: false },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
+  });
+});
+
+describe("network proxy helpers", () => {
+  it("validates http, https, socks5, and empty proxy URLs while keeping loopback defaults", () => {
+    expect(
+      prepareNetworkProxyPatch({
+        proxyUrl: "  http://127.0.0.1:7890  ",
+        noProxy: "",
+      }),
+    ).toEqual({
+      ok: true,
+      patch: {
+        networkProxyUrl: "http://127.0.0.1:7890",
+        networkNoProxy: "127.0.0.1,localhost",
+      },
+    });
+
+    expect(
+      prepareNetworkProxyPatch({
+        proxyUrl: "socks5://127.0.0.1:1080",
+        noProxy: "127.0.0.1,localhost,.corp.local",
+      }),
+    ).toEqual({
+      ok: true,
+      patch: {
+        networkProxyUrl: "socks5://127.0.0.1:1080",
+        networkNoProxy: "127.0.0.1,localhost,.corp.local",
+      },
+    });
+
+    expect(prepareNetworkProxyPatch({ proxyUrl: "   ", noProxy: "" })).toEqual({
+      ok: true,
+      patch: {
+        networkProxyUrl: null,
+        networkNoProxy: "127.0.0.1,localhost",
+      },
+    });
+
+    expect(prepareNetworkProxyPatch({ proxyUrl: "ftp://bad.local", noProxy: "" })).toEqual({
+      ok: false,
+      error: "Proxy URL must start with http://, https://, or socks5://.",
+    });
+
+    expect(prepareNetworkProxyPatch({ proxyUrl: "not-a-url", noProxy: "" })).toEqual({
+      ok: false,
+      error: "Enter a valid proxy URL, such as http://127.0.0.1:7890.",
+    });
+  });
+
+  it("detects dirty proxy drafts cleanly", () => {
+    expect(
+      hasNetworkProxyChanges({
+        draftProxyUrl: "",
+        draftNoProxy: "127.0.0.1,localhost",
+        savedProxyUrl: null,
+        savedNoProxy: "127.0.0.1,localhost",
+      }),
+    ).toBe(false);
+    expect(
+      hasNetworkProxyChanges({
+        draftProxyUrl: "http://127.0.0.1:7890",
+        draftNoProxy: "127.0.0.1,localhost",
+        savedProxyUrl: null,
+        savedNoProxy: "127.0.0.1,localhost",
+      }),
+    ).toBe(true);
   });
 });

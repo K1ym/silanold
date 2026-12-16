@@ -15,6 +15,8 @@ import {
   MEMORY_ACCESS_LOG_RETENTION_DAYS,
   makeMemoryStoreAudit,
 } from "./store/audit.ts";
+import { makeMemoryStoreArchiveEvacuation } from "./store/archiveEvacuation.ts";
+import { makeMemoryStoreBotPropose } from "./store/botPropose.ts";
 import { makeMemoryStoreBotRead } from "./store/botMemoryRead.ts";
 import { makeMemoryStoreDisclosure } from "./store/disclosure.ts";
 import { makeMemoryStoreGrants } from "./store/grants.ts";
@@ -47,10 +49,20 @@ export type {
 } from "./store/access.ts";
 export type { SilanListMemoryAccessLogInput, SilanMemoryAccessLogInput } from "./store/audit.ts";
 export type {
+  SilanEvacuateConversationMemoriesInput,
+  SilanEvacuateConversationMemoriesResult,
+} from "./store/archiveEvacuation.ts";
+export type {
   SilanBotDisclosureBundle,
   SilanBotMemoryOpenResult,
   SilanBotMemorySearchResult,
 } from "./store/botMemoryRead.ts";
+export type {
+  SilanMemoryProposeBotInput,
+  SilanProposeBotMemoryInput,
+  SilanProposeBotMemoryResult,
+} from "./store/botPropose.ts";
+export { SILAN_BOT_MEMORY_PROPOSALS_PER_THREAD_LIMIT } from "./store/botPropose.ts";
 export type {
   SilanBotMemoryAccess,
   SilanGrantMemoriesToBotInput,
@@ -132,6 +144,12 @@ const make = Effect.gen(function* () {
     recordAccesses: audit.recordAccesses,
   });
   const workingRules = makeMemoryStoreWorkingRules(deps, shared);
+  const archiveEvacuation = makeMemoryStoreArchiveEvacuation(deps, shared);
+  const botPropose = makeMemoryStoreBotPropose(deps, shared, {
+    resolveBotMemoryAccess: grants.resolveBotMemoryAccess,
+    record: mutations.record,
+    recordAccesses: audit.recordAccesses,
+  });
 
   const scheduler = Option.getOrUndefined(yield* Effect.serviceOption(Scheduler.Scheduler));
   if (scheduler !== undefined) {
@@ -164,6 +182,8 @@ const make = Effect.gen(function* () {
     ...grants,
     ...botRead,
     ...workingRules,
+    ...archiveEvacuation,
+    ...botPropose,
     observePreRemovals,
   };
 });

@@ -260,6 +260,8 @@ export function makeMemoryStoreAudit(
         readonly sourceSpaceTitle: string | null;
         readonly targetSpaceTitle: string | null;
         readonly botName: string | null;
+        readonly memorySummary: string | null;
+        readonly memoryScopeKind: string | null;
       }
     >`
       SELECT
@@ -286,7 +288,9 @@ export function makeMemoryStoreAudit(
         c.title AS conversationTitle,
         sp_src.title AS sourceSpaceTitle,
         sp_tgt.title AS targetSpaceTitle,
-        json_extract(b.bot_json, '$.name') AS botName
+        json_extract(b.bot_json, '$.name') AS botName,
+        e.summary AS memorySummary,
+        e.scope_kind AS memoryScopeKind
       FROM silan_memory_access_log l
       LEFT JOIN silan_conversations c
         ON c.environment_id = l.environment_id
@@ -304,6 +308,10 @@ export function makeMemoryStoreAudit(
         ON b.environment_id = l.environment_id
        AND b.owner_scope = l.owner_scope
        AND b.bot_id = l.bot_id
+      LEFT JOIN silan_memory_entries e
+        ON e.environment_id = l.environment_id
+       AND e.owner_scope = l.owner_scope
+       AND e.memory_id = l.memory_id
       WHERE l.environment_id = ${owner.environmentId} AND l.owner_scope = ${owner.ownerScope}
         ${filter.runId === undefined ? sql`` : sql`AND l.run_id = ${filter.runId}`}
         ${filter.conversationId === undefined ? sql`` : sql`AND l.conversation_id = ${filter.conversationId}`}
@@ -325,6 +333,8 @@ export function makeMemoryStoreAudit(
           sourceSpaceTitle: row.sourceSpaceTitle,
           targetSpaceTitle: row.targetSpaceTitle,
           botName: row.botName,
+          memorySummary: row.memorySummary,
+          memoryScopeKind: row.memoryScopeKind,
         }),
       ),
       nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null,

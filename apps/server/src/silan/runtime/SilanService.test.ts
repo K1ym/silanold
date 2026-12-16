@@ -18,6 +18,7 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  type Project,
   ProviderDriverKind,
   ProviderThreadId,
   ProviderTurnId,
@@ -139,7 +140,9 @@ import {
   type ProjectBootstrapInput,
   type ProjectUpdateInput,
 } from "../../project/ProjectService.ts";
-import { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
+import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import * as ProcessRunner from "../../processRunner.ts";
 import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as SilanPrompts from "../context/SilanPrompts.ts";
 import * as SilanWorkerScheduler from "../execution/SilanWorkerScheduler.ts";
@@ -1038,7 +1041,7 @@ it.effect(
       const db = path.join(directory, "silan.sqlite");
       const fromDisk = () => silanLayer.pipe(Layer.provide(SqlitePersistence.layerFromPath(db)));
 
-      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 141);
+      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 142);
       const at99 = silanLayer.pipe(
         Layer.provideMerge(
           Layer.effectDiscard(runMigrations({ silanToMigrationInclusive: 99 })).pipe(
@@ -1170,8 +1173,8 @@ it.effect(
         assert.equal(recalled[0]?.id, remembered.entry!.id);
       }).pipe(Effect.provide(fromDisk()));
       assert.deepStrictEqual(recordedSilanMigrations(db)?.at(-1), {
-        id: 141,
-        name: "SilanMemoryProvenanceTiers",
+        id: 142,
+        name: "SilanFileSnapshots",
       });
     }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -5910,6 +5913,7 @@ const prepareWork = Effect.fn("SilanTest.prepareWork")(function* (
   pinnedNote = false,
   categories: ReadonlyArray<SilanWorkCategory> = ["read"],
   acceptance?: SilanWorkProposal["acceptance"],
+  project?: { readonly projectId: ProjectId; readonly workspaceRoot: string },
 ) {
   yield* registerOwner();
   const service = yield* SilanService.SilanService;
@@ -5952,6 +5956,9 @@ const prepareWork = Effect.fn("SilanTest.prepareWork")(function* (
     materialIds: [material.materialId],
     ...(acceptance ? { acceptance } : {}),
     ...(pinnedNote ? { includePinnedNote: true } : {}),
+    ...(project === undefined
+      ? {}
+      : { target: "mountedRepo" as const, projectId: project.projectId }),
   };
   const propose = (key: string, params = proposal) =>
     policy.propose(authorize, source, CommandId.make(key), params);
@@ -6222,6 +6229,39 @@ it.effect("revokes queued Work and fences late results", () =>
   }).pipe(Effect.provide(workLayer)),
 );
 
+// Real Git keeps the coding-CLI launch path honest: sandbox and mountedFolder
+// Work no longer create a synthetic `silan-work:` project, so delegated runs
+// need a genuine worktree target.
+const initWorkRepo = (dir: string, files: Record<string, string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const processRunner = yield* ProcessRunner.ProcessRunner;
+    const runGit = (args: ReadonlyArray<string>) =>
+      processRunner.run({
+        command: "git",
+        args: [
+          "-C",
+          dir,
+          "-c",
+          "user.name=Silan Test",
+          "-c",
+          "user.email=test@silan.local",
+          ...args,
+        ],
+      });
+    yield* fs.makeDirectory(dir, { recursive: true });
+    yield* runGit(["init", "-b", "main"]);
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(dir, rel);
+      yield* fs.makeDirectory(path.dirname(full), { recursive: true });
+      yield* fs.writeFileString(full, content);
+    }
+    yield* runGit(["add", "-A"]);
+    yield* runGit(["commit", "-m", "initial commit"]);
+    return (yield* runGit(["rev-parse", "HEAD"])).stdout.trim();
+  }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))));
+
 const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
   stream?: SilanModelBinding["stream"],
   beforeRealPath?: (path: string) => Effect.Effect<void>,
@@ -6234,6 +6274,12 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
   const { fs, path } = yield* Effect.all({ fs: FileSystem.FileSystem, path: Path.Path }).pipe(
     Effect.provide(NodeServices.layer),
   );
+  const repoBase = yield* fs.makeTempDirectoryScoped({ prefix: "silan-work-repo-" });
+  const repoDir = path.join(repoBase, "repo");
+  yield* initWorkRepo(repoDir, {
+    "README.md": "# Work repo\n",
+    "src/index.ts": "export const marker = 1;\n",
+  });
   const launches: ThreadLaunchInput[] = [];
   const interrupts: CommandId[] = [];
   const projectBootstraps: ProjectBootstrapInput[] = [];
@@ -6252,6 +6298,28 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
   });
   const projectId = ProjectId.make("silan-work-project");
   const now = yield* DateTime.now;
+  const workProject: Project = {
+    id: projectId,
+    title: "Work repo",
+    workspaceRoot: repoDir,
+    repositoryIdentity: null,
+    faviconPath: null,
+    defaultModelSelection: null,
+    defaultThreadEnvMode: "local",
+    autoPull: false,
+    projectIcon: null,
+    scripts: [],
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: DateTime.formatIso(now),
+    updatedAt: DateTime.formatIso(now),
+    deletedAt: null,
+  };
+  const projectTarget = { projectId, workspaceRoot: repoDir };
+  const configLayer = ServerConfig.layerTest(
+    process.cwd(),
+    home ?? { prefix: "silan-delegation-" },
+  );
   const runId = RunId.make("work-run");
   const nodeId = NodeId.make("work-node");
   const messageId = MessageId.make("work-message");
@@ -6264,9 +6332,21 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
       provider("acpRegistry"),
       provider("fx"),
     ]),
-    Layer.mock(GitVcsDriver)({ initRepo: () => Effect.void }),
+    // `provide` keeps NodeServices/NodeCrypto internal to the driver: exporting
+    // them from `deps` would shadow the wrapped FileSystem the layer installs.
+    GitVcsDriver.layer.pipe(
+      Layer.provide(VcsProcess.layer),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+      Layer.provide(configLayer),
+    ),
     Layer.mock(CheckpointStore)({ hasCheckpointRef: () => Effect.succeed(true) }),
     Layer.mock(ProjectService)({
+      snapshot: Effect.succeed({
+        projects: [workProject],
+        updatedAt: DateTime.formatIso(now),
+      }),
+      getById: (id) => Effect.succeed(id === projectId ? Option.some(workProject) : Option.none()),
       bootstrap: (input) =>
         Effect.sync(() => {
           projectBootstraps.push(input);
@@ -6407,7 +6487,7 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
         ? SqlitePersistence.layerFromPath(path.join(home, "silan.sqlite"))
         : SqlitePersistence.layerMemory,
     ),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), home ?? { prefix: "silan-delegation-" })),
+    Layer.provide(configLayer),
     Layer.provide(
       Layer.succeed(
         FileSystem.FileSystem,
@@ -6424,8 +6504,14 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
   const prepare = Effect.fn("SilanTest.prepareDelegation")(function* (
     _withMatter = false,
     acceptance?: SilanWorkProposal["acceptance"],
+    sandbox = false,
   ) {
-    const fixture = yield* prepareWork(false, ["read", "write"], acceptance);
+    const fixture = yield* prepareWork(
+      false,
+      ["read", "write"],
+      acceptance,
+      sandbox ? undefined : projectTarget,
+    );
     const { work } = yield* fixture.approved();
     const service = yield* SilanDelegationService;
     const request = {
@@ -6437,7 +6523,12 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
     };
     const start = (input: typeof request & { readonly repairNote?: string } = request) =>
       service.start(fixture.authorize, input, (work) =>
-        Queue.offer(changes, work).pipe(Effect.asVoid),
+        // projectWorktree launches publish setupStatus snapshots while the
+        // delegation is still starting; those aren't Work lifecycle changes.
+        work.delegation?.status === "starting" &&
+        work.delegation.progress?.setupStatus !== undefined
+          ? Effect.void
+          : Queue.offer(changes, work).pipe(Effect.asVoid),
       );
     const check = () => service.check(fixture.authorize, request);
     return { ...fixture, service, request, start, check, work };
@@ -6550,6 +6641,7 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
     subscribed,
     stopped,
     prepare,
+    projectTarget,
     event,
     project,
     turnItems: (items: ReadonlyArray<Record<string, unknown>>) => {
@@ -6567,7 +6659,7 @@ const delegationFixture = Effect.fn("SilanTest.delegationFixture")(function* (
   };
 });
 
-it.effect.each(["finished", "finished provider-turn", "running", "missing", "cancelled"] as const)(
+it.live.each(["finished", "finished provider-turn", "running", "missing", "cancelled"] as const)(
   "reconciles a %s delegated attempt without relaunching it",
   (status) =>
     Effect.gen(function* () {
@@ -6715,7 +6807,7 @@ it.effect.each(["finished", "finished provider-turn", "running", "missing", "can
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("starts approved Work once and continues its coordinator after completion", () =>
+it.live("starts approved Work once and continues its coordinator after completion", () =>
   Effect.gen(function* () {
     const continued = yield* Deferred.make<void>();
     const harness = yield* delegationFixture((request) =>
@@ -6726,7 +6818,12 @@ it.effect("starts approved Work once and continues its coordinator after complet
         : reply("Ready."),
     );
     yield* Effect.gen(function* () {
-      const { service, approval, source } = yield* prepareWork(false, ["read", "write"]);
+      const { service, approval, source } = yield* prepareWork(
+        false,
+        ["read", "write"],
+        undefined,
+        harness.projectTarget,
+      );
       const runtime = yield* SilanRuntime;
       const sql = yield* SqlClient.SqlClient;
       yield* runtime.drain("foreground");
@@ -6756,7 +6853,7 @@ it.effect("starts approved Work once and continues its coordinator after complet
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("launches an approved Work when a running Work releases the configured slot", () =>
+it.live("launches an approved Work when a running Work releases the configured slot", () =>
   Effect.gen(function* () {
     const harness = yield* delegationFixture();
     yield* Effect.gen(function* () {
@@ -6821,7 +6918,7 @@ it.effect("launches an approved Work when a running Work releases the configured
   }),
 );
 
-it.effect("reserves foreground capacity while the background Work verification slot is busy", () =>
+it.live("reserves foreground capacity while the background Work verification slot is busy", () =>
   Effect.gen(function* () {
     const checking = yield* Deferred.make<boolean>();
     const release = yield* Deferred.make<void>();
@@ -6979,7 +7076,7 @@ it.effect("reserves foreground capacity while the background Work verification s
   }),
 );
 
-it.effect(
+it.live(
   "delegates one approved Work attempt and attributes its files, clarification and completion",
   () =>
     Effect.gen(function* () {
@@ -6997,23 +7094,21 @@ it.effect(
         assert.equal(launch.workspaceStrategy.type, "existing_worktree");
         if (launch.workspaceStrategy.type !== "existing_worktree") return;
         const cwd = launch.workspaceStrategy.worktreePath;
-        assert.equal(harness.path.dirname(cwd), work.resource.directory);
+        // A projectWorktree run launches directly into the provisioned worktree.
+        assert.equal(cwd, work.resource.directory);
         assert.include(launch.initialMessage?.text ?? "", "inputs/1.txt");
         assert.notInclude(launch.initialMessage?.text ?? "", "../inputs");
         assert.include(launch.initialMessage?.text ?? "", material.materialId);
         assert.notInclude(launch.initialMessage?.text ?? "", material.text);
-        // Each attempt gets a read-only copy of the pinned inputs inside its
-        // own directory; the digest-verified original stays at the Work root.
+        // The digest-verified pinned input lives read-only inside the worktree.
         assert.equal(
-          yield* harness.fs.readFileString(harness.path.join(cwd, "inputs/1.txt")),
+          yield* harness.fs.readFileString(harness.path.join(cwd, ".t3-silan-inputs/inputs/1.txt")),
           material.text,
         );
-        const copy = yield* harness.fs.stat(harness.path.join(cwd, "inputs/1.txt"));
+        const copy = yield* harness.fs.stat(
+          harness.path.join(cwd, ".t3-silan-inputs/inputs/1.txt"),
+        );
         assert.equal(copy.mode & 0o777, 0o400);
-        assert.equal(
-          yield* harness.fs.readFileString(harness.path.join(cwd, "../inputs/1.txt")),
-          material.text,
-        );
         yield* harness.fs.writeFileString(harness.path.join(cwd, "totals.csv"), "data");
         yield* Queue.take(harness.changes);
         yield* harness.event(1, "running");
@@ -7047,59 +7142,55 @@ it.effect(
     }),
 );
 
-it.effect.each([
-  { driver: "codex", runtimeMode: "auto-accept-edits" },
-  { driver: "cursor", runtimeMode: "auto-accept-edits" },
-  { driver: "claudeAgent", runtimeMode: "full-access" },
-  { driver: "acpRegistry", runtimeMode: "full-access" },
-  { driver: "fx", runtimeMode: "auto" },
+it.live.each([
+  { driver: "codex" },
+  { driver: "cursor" },
+  { driver: "claudeAgent" },
+  { driver: "acpRegistry" },
+  { driver: "fx" },
 ] as const)(
-  "launches approved Work on $driver with the directory as cwd and its runtime mode",
-  ({ driver, runtimeMode }) =>
+  "does not launch sandbox Work on $driver: no synthetic silan-work project is created",
+  ({ driver }) =>
     Effect.gen(function* () {
       const harness = yield* delegationFixture();
       yield* Effect.gen(function* () {
-        const { start, request, work } = yield* harness.prepare();
+        const { start, request, check } = yield* harness.prepare(false, undefined, true);
         yield* start({ ...request, instanceId: ProviderInstanceId.make(driver) });
-        const launch = harness.launches.at(-1);
-        assert.ok(launch);
-        assert.equal(launch.runtimeMode, runtimeMode);
-        assert.equal(launch.modelSelection.instanceId, ProviderInstanceId.make(driver));
-        if (launch.workspaceStrategy.type !== "existing_worktree")
-          throw new Error("Missing Work workspace");
-        assert.equal(
-          harness.path.dirname(launch.workspaceStrategy.worktreePath),
-          work.resource.directory,
-        );
-        assert.include(launch.initialMessage?.text ?? "", "Stay inside the current directory");
-        assert.equal(launch.projectId, ProjectId.make(`silan-work:${work.environmentId}`));
+        assert.lengthOf(harness.launches, 0);
+        assert.equal((yield* check()).delegation?.status, "failed");
         assert.lengthOf(harness.projectBootstraps, 0);
         assert.lengthOf(harness.projectUpdates, 0);
       }).pipe(Effect.provide(harness.layer));
     }),
 );
 
-it.effect(
-  "runs sandbox Work without bootstrapping or mutating a legacy 'Silan Work' fake project",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* delegationFixture(undefined, undefined, undefined, {
-        existingTitle: "Silan Work",
-        failUpdate: false,
+it.live("runs sandbox Work through the light silan-model runner without a coding CLI", () =>
+  Effect.gen(function* () {
+    const harness = yield* delegationFixture(() => reply("Sandbox report finished."));
+    yield* Effect.gen(function* () {
+      const { start, request } = yield* harness.prepare(false, undefined, true);
+      yield* start({
+        ...request,
+        instanceId: ProviderInstanceId.make("silan-model"),
+        model: binding.selection.model,
       });
-      yield* Effect.gen(function* () {
-        const { start, request, work } = yield* harness.prepare();
-        yield* start({ ...request });
-        const launch = harness.launches.at(-1);
-        assert.ok(launch);
-        assert.equal(launch.projectId, ProjectId.make(`silan-work:${work.environmentId}`));
-        assert.lengthOf(harness.projectBootstraps, 0);
-        assert.lengthOf(harness.projectUpdates, 0);
-      }).pipe(Effect.provide(harness.layer));
-    }),
+      assert.lengthOf(harness.launches, 0);
+      // The light run is forked: start, running and result events all land on
+      // the change queue — await the executed one.
+      const done = yield* Stream.fromQueue(harness.changes).pipe(
+        Stream.filter((changed) => changed.delegation?.status === "executed"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      assert.equal(done.delegation?.status, "executed");
+      assert.equal(done.delegation?.result?.finalMessage, "Sandbox report finished.");
+      assert.lengthOf(harness.projectBootstraps, 0);
+      assert.lengthOf(harness.projectUpdates, 0);
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );
 
-it.effect("journals delegated Work progress on the run stream and skips unchanged items", () =>
+it.live("journals delegated Work progress on the run stream and skips unchanged items", () =>
   Effect.gen(function* () {
     const harness = yield* delegationFixture();
     yield* Effect.gen(function* () {
@@ -7153,7 +7244,7 @@ it.effect("journals delegated Work progress on the run stream and skips unchange
       });
       const delegation = works.find(({ id }) => id === work.id)?.delegation;
       expect(delegation?.progress).toMatchObject({
-        revision: 4,
+        revision: 6,
         steps: [{ text: "Draft the report", status: "running" }],
         tests: { passed: 3, failed: 0, total: 3 },
         files: ["src/a.ts"],
@@ -7174,7 +7265,7 @@ it.effect("journals delegated Work progress on the run stream and skips unchange
       );
       assert.deepEqual(
         progressEvents.map((event) => event.revision),
-        [1, 2, 3, 4],
+        [3, 4, 5, 6],
       );
       // Dropped out-of-directory paths never leak into the journal.
       const journaled = JSON.stringify(progressEvents);
@@ -7184,7 +7275,7 @@ it.effect("journals delegated Work progress on the run stream and skips unchange
   }),
 );
 
-it.effect("rejects an executor outside the configured delegation scope", () =>
+it.live("rejects an executor outside the configured delegation scope", () =>
   Effect.gen(function* () {
     const harness = yield* delegationFixture();
     yield* Effect.gen(function* () {
@@ -7209,14 +7300,14 @@ it.effect("rejects an executor outside the configured delegation scope", () =>
   }),
 );
 
-it.effect.each([
+it.live.each([
   {
     rule: { kind: "executor", instanceId: "claudeAgent" } as const,
     instanceId: "claudeAgent",
     runtimeMode: "full-access",
   },
   {
-    rule: { kind: "path", glob: "**/workspace-*" } as const,
+    rule: { kind: "path", glob: "**/wt-*" } as const,
     instanceId: "codex",
     runtimeMode: "auto-accept-edits",
   },
@@ -7333,137 +7424,135 @@ it.effect("binds acceptance criteria and workspace paths to Work approval", () =
   }).pipe(Effect.provide(workLayer)),
 );
 
-it.effect(
-  "verifies pinned Work evidence, repairs within the grant, and fences revoked results",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* delegationFixture();
-      yield* Effect.gen(function* () {
-        const { authorize, work, service, request, start, check } = yield* harness.prepare(false, [
-          {
-            description: "Both categories are present",
-            check: { kind: "csvRowCount", path: "totals.csv", min: 2, max: 2 },
-          },
-          { description: "Labels are understandable" },
-        ]);
-        const execute = Effect.fn("SilanTest.completeAttempt")(function* (input: typeof request) {
-          yield* start(input);
-          yield* Queue.take(harness.changes);
-          const strategy = harness.launches.at(-1)?.workspaceStrategy;
-          assert.isTrue(strategy?.type === "existing_worktree");
-          if (strategy?.type !== "existing_worktree") throw new Error("Missing Work workspace");
-          const file = harness.path.join(strategy.worktreePath, "totals.csv");
-          yield* harness.fs.writeFileString(file, "category,total\nBooks,2\n");
-          yield* harness.event(1, "completed");
-          const executed = yield* Queue.take(harness.changes);
-          expect(executed.delegation?.result?.status).toBe("executed");
-          return { executed, file };
-        });
-        const { executed } = yield* execute(request);
-        const mutation = {
+it.live("verifies pinned Work evidence, repairs within the grant, and fences revoked results", () =>
+  Effect.gen(function* () {
+    const harness = yield* delegationFixture();
+    yield* Effect.gen(function* () {
+      const { authorize, work, service, request, start, check } = yield* harness.prepare(false, [
+        {
+          description: "Both categories are present",
+          check: { kind: "csvRowCount", path: "totals.csv", min: 2, max: 2 },
+        },
+        { description: "Labels are understandable" },
+      ]);
+      const execute = Effect.fn("SilanTest.completeAttempt")(function* (input: typeof request) {
+        yield* start(input);
+        yield* Queue.take(harness.changes);
+        const strategy = harness.launches.at(-1)?.workspaceStrategy;
+        assert.isTrue(strategy?.type === "existing_worktree");
+        if (strategy?.type !== "existing_worktree") throw new Error("Missing Work workspace");
+        const file = harness.path.join(strategy.worktreePath, "totals.csv");
+        yield* harness.fs.writeFileString(file, "category,total\nBooks,2\n");
+        yield* harness.event(1, "completed");
+        const executed = yield* Queue.take(harness.changes);
+        expect(executed.delegation?.result?.status).toBe("executed");
+        return { executed, file };
+      });
+      const { executed } = yield* execute(request);
+      const mutation = {
+        ...request,
+        expectedRevision: executed.revision,
+        attempt: 1,
+        commandId: CommandId.make("verify-first"),
+      };
+      expect(
+        yield* start({
           ...request,
           expectedRevision: executed.revision,
-          attempt: 1,
-          commandId: CommandId.make("verify-first"),
-        };
-        expect(
-          yield* start({
-            ...request,
-            expectedRevision: executed.revision,
-            commandId: CommandId.make("premature-repair"),
-          }).pipe(Effect.flip),
-        ).toMatchObject({ reason: "invalidResultState" });
-        const first = yield* service.verify(authorize, mutation);
-        expect(first.result.work.delegation?.result).toMatchObject({
-          status: "verificationFailed",
-          verification: {
-            criteria: [
-              {
-                status: "fail",
-                evidence: { path: "totals.csv", rowCount: 1, sha256: expect.any(String) },
-              },
-              { status: "needsJudgement" },
-            ],
-          },
-        });
-        const second = yield* execute({
-          ...request,
-          expectedRevision: first.result.work.revision,
-          commandId: CommandId.make("repair"),
-        });
-        expect(harness.launches.at(-1)?.initialMessage?.text).toContain('"rowCount":1');
-        expect(harness.launches.at(-1)?.initialMessage?.text).toContain(
-          "Both categories are present",
-        );
-        yield* harness.fs.writeFileString(second.file, "category,total\nBooks,2\nMusic,3\n");
-        const current = {
-          ...mutation,
-          attempt: 2,
-          expectedRevision: second.executed.revision,
-          commandId: CommandId.make("verify-second"),
-        };
-        expect(
-          (yield* service.verify(authorize, current)).result.work.delegation?.result,
-        ).toMatchObject({
-          status: "verificationFailed",
-          verification: {
-            criteria: [{ status: "fail", reason: "resultChanged" }, { status: "needsJudgement" }],
-          },
-        });
-        const failed = yield* check();
-        expect(
-          yield* start({
-            ...request,
-            expectedRevision: failed.revision,
-            commandId: CommandId.make("over-budget"),
-          }).pipe(Effect.flip),
-        ).toMatchObject({ reason: "budgetExhausted" });
-        const revoked = yield* service.revoke(authorize, {
+          commandId: CommandId.make("premature-repair"),
+        }).pipe(Effect.flip),
+      ).toMatchObject({ reason: "invalidResultState" });
+      const first = yield* service.verify(authorize, mutation);
+      expect(first.result.work.delegation?.result).toMatchObject({
+        status: "verificationFailed",
+        verification: {
+          criteria: [
+            {
+              status: "fail",
+              evidence: { path: "totals.csv", rowCount: 1, sha256: expect.any(String) },
+            },
+            { status: "needsJudgement" },
+          ],
+        },
+      });
+      const second = yield* execute({
+        ...request,
+        expectedRevision: first.result.work.revision,
+        commandId: CommandId.make("repair"),
+      });
+      expect(harness.launches.at(-1)?.initialMessage?.text).toContain('"rowCount":1');
+      expect(harness.launches.at(-1)?.initialMessage?.text).toContain(
+        "Both categories are present",
+      );
+      yield* harness.fs.writeFileString(second.file, "category,total\nBooks,2\nMusic,3\n");
+      const current = {
+        ...mutation,
+        attempt: 2,
+        expectedRevision: second.executed.revision,
+        commandId: CommandId.make("verify-second"),
+      };
+      expect(
+        (yield* service.verify(authorize, current)).result.work.delegation?.result,
+      ).toMatchObject({
+        status: "verificationFailed",
+        verification: {
+          criteria: [{ status: "fail", reason: "resultChanged" }, { status: "needsJudgement" }],
+        },
+      });
+      const failed = yield* check();
+      expect(
+        yield* start({
           ...request,
           expectedRevision: failed.revision,
-          commandId: CommandId.make("revoke-after-execution"),
-        });
-        expect(
-          yield* service
-            .verify(authorize, {
-              ...current,
-              expectedRevision: revoked.result.work.revision,
-              commandId: CommandId.make("verify-revoked"),
-            })
-            .pipe(Effect.flip),
-        ).toMatchObject({ reason: "notApproved" });
-        const revokedFile = {
-          ...current,
-          expectedRevision: revoked.result.work.revision,
-          path: "totals.csv",
-        };
-        expect(yield* service.readFile(authorize, revokedFile).pipe(Effect.flip)).toMatchObject({
-          reason: "notApproved",
-        });
-        expect(
-          yield* service
-            .recordJudgement(authorize, {
-              ...revokedFile,
-              commandId: CommandId.make("judge-revoked"),
-              criterion: 1,
-              sha256: "a".repeat(64),
-              quote: "Books",
-              outcome: "pass",
-            })
-            .pipe(Effect.flip),
-        ).toMatchObject({ reason: "notApproved" });
-        const sql = yield* SqlClient.SqlClient;
-        expect(
-          yield* sql`SELECT work_id, attempt, matter_id FROM silan_work_verification_experiences ORDER BY attempt`,
-        ).toEqual([
-          { work_id: work.id, attempt: 1, matter_id: null },
-          { work_id: work.id, attempt: 2, matter_id: null },
-        ]);
-      }).pipe(Effect.provide(harness.layer));
-    }),
+          commandId: CommandId.make("over-budget"),
+        }).pipe(Effect.flip),
+      ).toMatchObject({ reason: "budgetExhausted" });
+      const revoked = yield* service.revoke(authorize, {
+        ...request,
+        expectedRevision: failed.revision,
+        commandId: CommandId.make("revoke-after-execution"),
+      });
+      expect(
+        yield* service
+          .verify(authorize, {
+            ...current,
+            expectedRevision: revoked.result.work.revision,
+            commandId: CommandId.make("verify-revoked"),
+          })
+          .pipe(Effect.flip),
+      ).toMatchObject({ reason: "notApproved" });
+      const revokedFile = {
+        ...current,
+        expectedRevision: revoked.result.work.revision,
+        path: "totals.csv",
+      };
+      expect(yield* service.readFile(authorize, revokedFile).pipe(Effect.flip)).toMatchObject({
+        reason: "notApproved",
+      });
+      expect(
+        yield* service
+          .recordJudgement(authorize, {
+            ...revokedFile,
+            commandId: CommandId.make("judge-revoked"),
+            criterion: 1,
+            sha256: "a".repeat(64),
+            quote: "Books",
+            outcome: "pass",
+          })
+          .pipe(Effect.flip),
+      ).toMatchObject({ reason: "notApproved" });
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT work_id, attempt, matter_id FROM silan_work_verification_experiences ORDER BY attempt`,
+      ).toEqual([
+        { work_id: work.id, attempt: 1, matter_id: null },
+        { work_id: work.id, attempt: 2, matter_id: null },
+      ]);
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );
 
-it.effect.each(["accept", "reject", "accept after failure"] as const)(
+it.live.each(["accept", "reject", "accept after failure"] as const)(
   "records the user’s decision to %s after checking cited evidence",
   (decision) =>
     Effect.gen(function* () {
@@ -7571,7 +7660,12 @@ it.effect.each(["accept", "reject", "accept after failure"] as const)(
             Effect.flip,
           ),
         ).toMatchObject({ _tag: "SilanAccessDeniedError" });
-        yield* TestClock.adjust("6 minutes");
+        const sql = yield* SqlClient.SqlClient;
+        // Expire the work in place: verify re-checks expiry, but a decided
+        // result stays acceptable past the approval TTL.
+        yield* sql`UPDATE silan_work SET expires_at_ms = 0,
+          work_json = json_set(work_json, '$.expiresAt', '2000-01-01T00:00:00.000Z')
+          WHERE id = ${request.workId}`;
         expect(
           yield* service
             .verify(authorize, { ...decideInput, commandId: CommandId.make("verify-expired") })
@@ -7615,7 +7709,7 @@ it.effect.each(["accept", "reject", "accept after failure"] as const)(
     }),
 );
 
-it.effect.each(["accept", "reject", "repair"] as const)(
+it.live.each(["accept", "reject", "repair"] as const)(
   "lets the user %s a boundary-flagged result",
   (decision) =>
     Effect.gen(function* () {
@@ -7764,7 +7858,7 @@ it.effect.each(["accept", "reject", "repair"] as const)(
     }),
 );
 
-it.effect("carries a short repairNote into the repair attempt without changing the approval", () =>
+it.live("carries a short repairNote into the repair attempt without changing the approval", () =>
   Effect.gen(function* () {
     const harness = yield* delegationFixture();
     yield* Effect.gen(function* () {
@@ -7832,7 +7926,7 @@ it.effect("carries a short repairNote into the repair attempt without changing t
   }),
 );
 
-it.effect("reports the current Work revision and requires a file read before citing evidence", () =>
+it.live("reports the current Work revision and requires a file read before citing evidence", () =>
   Effect.gen(function* () {
     const calls: Array<Pick<SilanModelToolCall, "toolName" | "arguments">> = [];
     let step = 0;
@@ -7918,7 +8012,7 @@ it.effect("reports the current Work revision and requires a file read before cit
   }),
 );
 
-it.effect("fences a revoked Work before requesting interruption and drops a late completion", () =>
+it.live("fences a revoked Work before requesting interruption and drops a late completion", () =>
   Effect.gen(function* () {
     const harness = yield* delegationFixture();
     yield* Effect.gen(function* () {
@@ -7943,7 +8037,7 @@ it.effect("fences a revoked Work before requesting interruption and drops a late
   }),
 );
 
-it.effect(
+it.live(
   "maps provider failures and user cancellation once and rechecks approval budget and expiry",
   () =>
     Effect.gen(function* () {
@@ -7973,7 +8067,10 @@ it.effect(
             Effect.flip,
           ),
         ).toMatchObject({ reason: "budgetExhausted" });
-        yield* TestClock.adjust("5 minutes");
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE silan_work SET expires_at_ms = 0,
+          work_json = json_set(work_json, '$.expiresAt', '2000-01-01T00:00:00.000Z')
+          WHERE id = ${request.workId}`;
         const error = yield* start({ ...request, commandId: CommandId.make("expired") }).pipe(
           Effect.flip,
         );
@@ -11965,14 +12062,20 @@ it.effect(
       expect(proposed).toMatchObject({
         status: "approved",
         revision: 1,
-        availableExecutors: [expect.objectContaining({ instanceId: "codex", driver: "codex" })],
+        availableExecutors: [
+          expect.objectContaining({ instanceId: "codex", driver: "codex" }),
+          expect.objectContaining({ instanceId: "silan-model", driver: "silanModel" }),
+        ],
       });
 
       const checkResults = toolResults
         .filter((entry) => entry.tool === "checkWork")
         .map((entry) => entry.body);
       expect(checkResults[0]).toMatchObject({
-        availableExecutors: [expect.objectContaining({ instanceId: "codex", driver: "codex" })],
+        availableExecutors: [
+          expect.objectContaining({ instanceId: "codex", driver: "codex" }),
+          expect.objectContaining({ instanceId: "silan-model", driver: "silanModel" }),
+        ],
         works: [
           expect.objectContaining({
             goal: "Produce totals.csv",
@@ -13056,7 +13159,9 @@ it.effect(
         const runtime = yield* SilanRuntime;
         yield* registerOwner();
 
-        // Run 1: without any search credential, webSearch is omitted (and casual chat omits proposeWork).
+        // Run 1: without any search credential, webSearch is omitted. The
+        // configured Silan model counts as an executor, so proposeWork stays
+        // mounted for the light Work runner even with no coding CLI installed.
         runNumber = 1;
         const conv1 = SilanConversationId.make("conv-web-no-cred");
         yield* service.createConversation(owner, {
@@ -13066,7 +13171,7 @@ it.effect(
         });
         yield* runtime.drain("foreground");
         assert.notInclude(seenToolLists[0] ?? [], "webSearch");
-        assert.notInclude(seenToolLists[0] ?? [], "proposeWork");
+        assert.include(seenToolLists[0] ?? [], "proposeWork");
 
         // Create a global TAVILY_API_KEY credential.
         yield* service.createCredential(owner, {

@@ -524,6 +524,7 @@ export class SilanMemoryEntryError extends Schema.TaggedError<SilanMemoryEntryEr
       "invalidChange",
       "conflict",
       "pinnedLimitReached",
+      "botProposalLimitReached",
     ]),
   },
 ) {
@@ -539,6 +540,8 @@ export class SilanMemoryEntryError extends Schema.TaggedError<SilanMemoryEntryEr
         return "Memory entry already exists with different content.";
       case "pinnedLimitReached":
         return "Pinned memory limit reached for this scope.";
+      case "botProposalLimitReached":
+        return "Bot memory proposal limit reached for this thread.";
     }
   }
 }
@@ -685,6 +688,8 @@ export const SilanMemoryAccessLogItem = Schema.Struct({
   sourceSpaceTitle: Schema.optionalKey(Schema.NullOr(Schema.String)),
   targetSpaceTitle: Schema.optionalKey(Schema.NullOr(Schema.String)),
   botName: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  memorySummary: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  memoryScopeKind: Schema.optionalKey(Schema.NullOr(SilanMemoryScopeKind)),
 });
 export type SilanMemoryAccessLogItem = typeof SilanMemoryAccessLogItem.Type;
 

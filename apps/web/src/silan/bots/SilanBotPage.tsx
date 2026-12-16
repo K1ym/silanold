@@ -302,7 +302,9 @@ export function SilanBotPage({
       assignment.threadId,
       {
         title: assignment.headline,
-        branch: projectBranchesById.get(assignment.projectId) ?? null,
+        branch: assignment.projectId
+          ? (projectBranchesById.get(assignment.projectId) ?? null)
+          : null,
       },
     ]),
   );
@@ -608,6 +610,16 @@ export function SilanBotPage({
     }
 
     if (activeDirectAssignment) {
+      if (!activeDirectAssignment.projectId) {
+        const err = await lightChat.sendMessage(trimmed);
+        setSending(false);
+        if (err !== null) {
+          setComposerError(err);
+          return;
+        }
+        setComposerText("");
+        return;
+      }
       const followUpRes = await launchBotThread({
         environmentId,
         input: {
@@ -830,7 +842,11 @@ export function SilanBotPage({
                           branch={
                             shellsByThreadId.get(activeDirectAssignment.threadId)?.branch ?? null
                           }
-                          cwd={projectRootsById.get(activeDirectAssignment.projectId)}
+                          cwd={
+                            activeDirectAssignment.projectId
+                              ? projectRootsById.get(activeDirectAssignment.projectId)
+                              : undefined
+                          }
                         />
                       ) : null
                     }

@@ -7,6 +7,13 @@ import * as Schema from "effect/Schema";
 import * as PortScanner from "../preview/PortScanner.ts";
 import type { RedactableSecret } from "./credentialRedaction.ts";
 
+export {
+  materializeTempFileLease,
+  TempFileLeaseError,
+  type TempFileLease,
+  type TempFileLeaseEntry,
+} from "./tempFileCredentialLease.ts";
+
 const ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u;
 
 const RESERVED_RUNTIME_ENV_VARS = new Set([

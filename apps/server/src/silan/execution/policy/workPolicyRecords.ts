@@ -14,10 +14,13 @@ import { DEFAULT_SILAN_DELEGATION_SETTINGS } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { RuntimeCredentialLease, ServerSettings } from "../../ports/HostPort.ts";
 import * as SilanExecutionPort from "../port/SilanExecutionPort.ts";
 import { listAvailableWorkExecutors } from "../workModelOptions.ts";
+import { SILAN_LIGHT_WORK_INSTANCE_ID } from "../delegation/workAttemptModel.ts";
+import type { SilanModelDriver } from "../../model/SilanModelDriver.ts";
 import { SilanCredentials } from "../../foundation/SilanCredentials.ts";
 import { SilanStore, type SilanOwner } from "../../foundation/SilanStore.ts";
 import { SilanNotes } from "../../workspace/SilanNotes.ts";
@@ -42,6 +45,7 @@ export function makeWorkPolicyRecords({
   hash,
   settingsService,
   execution,
+  modelDriver,
 }: {
   store: SilanStore["Service"];
   sql: SqlClient.SqlClient;
@@ -50,6 +54,7 @@ export function makeWorkPolicyRecords({
   hash: Digest.Digest["Service"];
   settingsService: ServerSettings.ServerSettingsService["Service"] | undefined;
   execution: SilanExecutionPort.SilanExecutionPort["Service"] | undefined;
+  modelDriver?: SilanModelDriver["Service"] | undefined;
 }) {
   const validateWorkCredentialBindings = Effect.fn("SilanWorkPolicy.validateCredentialBindings")(
     function* (
@@ -150,16 +155,21 @@ export function makeWorkPolicyRecords({
       : Effect.succeed(DEFAULT_SILAN_DELEGATION_SETTINGS);
 
   /** Enabled provider instances; `undefined` when the registry cannot answer. */
-  const enabledExecutors = () =>
-    execution
-      ? execution
-          .listProviderAdapterIds()
-          .pipe(
-            Effect.map((ids) =>
-              ids === undefined ? undefined : ([...ids] as ReadonlyArray<string>),
-            ),
-          )
-      : Effect.undefined;
+  const enabledExecutors = Effect.fn("enabledExecutors")(function* () {
+    if (!execution) return undefined;
+    const ids = yield* execution.listProviderAdapterIds();
+    if (ids === undefined) return undefined;
+    // A configured Silan model counts as an enabled executor: Work runs on
+    // it through the light runner without any coding CLI installed.
+    const binding =
+      modelDriver === undefined
+        ? Option.none<Effect.Success<SilanModelDriver["Service"]["binding"]>>()
+        : yield* modelDriver.binding.pipe(Effect.option);
+    return [
+      ...ids,
+      ...(Option.isSome(binding) ? [SILAN_LIGHT_WORK_INSTANCE_ID] : []),
+    ] as ReadonlyArray<string>;
+  });
 
   const listAvailableExecutors = Effect.fn("SilanWorkPolicy.listAvailableExecutors")(function* () {
     const settings = yield* delegationSettings().pipe(

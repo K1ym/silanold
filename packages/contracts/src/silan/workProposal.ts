@@ -208,5 +208,14 @@ export const SilanWorkResource = Schema.Union([
     branch: Schema.NullOr(TrimmedNonEmptyString),
     baseCommit: TrimmedNonEmptyString,
   }),
+  // A mounted local folder that is not a Git repository: Work runs in place
+  // and reversibility comes from `silan_file_snapshots`, never a worktree.
+  Schema.Struct({
+    kind: Schema.Literal("mountedFolder"),
+    projectId: ProjectId,
+    spaceId: Schema.optionalKey(SilanSpaceId),
+    mountId: Schema.optionalKey(SilanSpaceMountId),
+    directory: Schema.NonEmptyString,
+  }),
 ]);
 export type SilanWorkResource = typeof SilanWorkResource.Type;

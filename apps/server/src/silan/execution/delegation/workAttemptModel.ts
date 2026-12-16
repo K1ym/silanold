@@ -1,4 +1,4 @@
-import { MessageId } from "@t3tools/contracts";
+import { MessageId, ProviderInstanceId } from "@t3tools/contracts";
 import type { SilanWorkId } from "@t3tools/contracts/silan/work";
 import { CommandId } from "@t3tools/contracts";
 import { type SilanAccessDeniedError } from "@t3tools/contracts/silan/protocol";
@@ -59,6 +59,13 @@ export function transition(
 }
 
 export const noopBotNotify: PublishBotEvent = () => Effect.void;
+
+/**
+ * Executor instanceId selecting the in-process Silan model runner
+ * (`SilanLightWorkRunner`): Work runs through `SilanModelDriver` with scoped
+ * file tools and snapshot-backed writes instead of a coding CLI thread.
+ */
+export const SILAN_LIGHT_WORK_INSTANCE_ID = ProviderInstanceId.make("silan-model");
 
 export const workAttemptMessageId = (workId: SilanWorkId, attempt: number) =>
   MessageId.make(`silan-work:attempt:${workId}:${attempt}`);

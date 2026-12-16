@@ -301,6 +301,17 @@ export function SilanTimelineMessageRow({
         {detectedPostSendSecrets.length > 0 ? (
           <SilanPostSendSecretNotice
             matches={detectedPostSendSecrets}
+            target={
+              conversationId
+                ? {
+                    environmentId,
+                    conversationId,
+                    messageId: message.id,
+                    spaceId:
+                      conversations.find((item) => item.id === conversationId)?.spaceId ?? null,
+                  }
+                : undefined
+            }
             onDismiss={() => onDismissPostSendSecret(message.id)}
           />
         ) : null}

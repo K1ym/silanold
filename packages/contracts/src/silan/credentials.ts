@@ -2,7 +2,13 @@ import * as Schema from "effect/Schema";
 
 import { IsoDateTime, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { SecretProviderId, SecretReferencePath } from "../secretReference.ts";
-import { SilanConversationId, SilanRunId, SilanSpaceId, isWellFormedUnicode } from "./domain.ts";
+import {
+  SilanConversationId,
+  SilanMessageId,
+  SilanRunId,
+  SilanSpaceId,
+  isWellFormedUnicode,
+} from "./domain.ts";
 import {
   SILAN_MAX_CREDENTIAL_BINDINGS,
   SilanCredentialActorKind,
@@ -236,6 +242,31 @@ export const SilanReissueCredentialRequestResult = Schema.Struct({
 });
 export type SilanReissueCredentialRequestResult = typeof SilanReissueCredentialRequestResult.Type;
 
+export const SilanAbsorbAndScrubMessageInput = Schema.Struct({
+  conversationId: SilanConversationId,
+  messageId: SilanMessageId,
+  /** Saves the first detected secret as a credential before scrubbing; omitted scrubs only. */
+  saveToVault: Schema.optionalKey(
+    Schema.Struct({
+      name: boundedTrimmed(120),
+      slug: Schema.optionalKey(SilanCredentialSlug),
+      serviceKind: Schema.optionalKey(SilanCredentialServiceKind),
+      envVarName: Schema.optionalKey(Schema.NullOr(SilanCredentialEnvVarName)),
+      spaceId: Schema.optionalKey(Schema.NullOr(SilanSpaceId)),
+    }),
+  ),
+});
+export type SilanAbsorbAndScrubMessageInput = typeof SilanAbsorbAndScrubMessageInput.Type;
+
+export const SilanAbsorbAndScrubMessageResult = Schema.Struct({
+  /** Secrets detected in the message; `0` means it was already clean. */
+  detectedCount: Schema.Int,
+  /** Rows rewritten across every persisted copy, FTS indexes included. */
+  scrubbedRowCount: Schema.Int,
+  credential: Schema.optionalKey(SilanCredentialSummary),
+});
+export type SilanAbsorbAndScrubMessageResult = typeof SilanAbsorbAndScrubMessageResult.Type;
+
 export class SilanCredentialError extends Schema.TaggedError<SilanCredentialError>()(
   "SilanCredentialError",
   {
@@ -252,6 +283,7 @@ export class SilanCredentialError extends Schema.TaggedError<SilanCredentialErro
       "requestAlreadyResolved",
       "requestExpired",
       "requestRateLimited",
+      "messageNotFound",
     ]),
   },
 ) {
@@ -281,6 +313,8 @@ export class SilanCredentialError extends Schema.TaggedError<SilanCredentialErro
         return "The credential request has expired.";
       case "requestRateLimited":
         return "This credential request was recently declined too many times. Please wait before requesting it again.";
+      case "messageNotFound":
+        return "The message to scrub was not found in this conversation.";
     }
   }
 }

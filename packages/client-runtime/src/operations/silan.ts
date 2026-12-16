@@ -731,6 +731,21 @@ export function createSilanOperations<R, E>(
     onSuccess: refreshWorkConversation,
   });
 
+  const listWorkFileSnapshots = createEnvironmentRpcCommand(runtime, {
+    label: "silan-list-work-file-snapshots",
+    tag: WS_METHODS.silanListWorkFileSnapshots,
+    execute: (input, _registry, id) =>
+      requestSilan(id, WS_METHODS.silanListWorkFileSnapshots, input),
+  });
+
+  const restoreWorkFiles = createEnvironmentRpcCommand(runtime, {
+    label: "silan-restore-work-files",
+    tag: WS_METHODS.silanRestoreWorkFiles,
+    execute: (input, _registry, id) => requestSilan(id, WS_METHODS.silanRestoreWorkFiles, input),
+    onSuccess: (target, registry, result) =>
+      refreshWorkScope(target.environmentId, result.work.conversationId, registry),
+  });
+
   const readWorkDiff = createEnvironmentRpcCommand(runtime, {
     label: "silan-read-work-diff",
     tag: WS_METHODS.silanReadWorkDiff,
@@ -920,6 +935,20 @@ export function createSilanOperations<R, E>(
         update(registry, target.environmentId, (state) =>
           upsertSilanCredentialRequest(state, result.request),
         );
+      }),
+  });
+
+  // Callers pass `reportFailure: false`: the input never holds a secret, but failures stay local.
+  const absorbAndScrubMessage = createEnvironmentRpcCommand(runtime, {
+    label: "silan-absorb-and-scrub-message",
+    tag: WS_METHODS.silanAbsorbAndScrubMessage,
+    execute: (input, _registry, id) =>
+      requestSilan(id, WS_METHODS.silanAbsorbAndScrubMessage, input),
+    onSuccess: (target, registry, result) =>
+      Effect.sync(() => {
+        if (result.credential !== undefined) {
+          registry.refresh(credentialsAtom(target.environmentId));
+        }
       }),
   });
 
@@ -1572,6 +1601,8 @@ export function createSilanOperations<R, E>(
     cancelWork,
     acceptWork,
     rejectWork,
+    listWorkFileSnapshots,
+    restoreWorkFiles,
     readWorkDiff,
     rebaseWork,
     mergeWorkFastForward,
@@ -1608,6 +1639,7 @@ export function createSilanOperations<R, E>(
       conversationCredentialRequestsFamily(conversationKey(id, conversationId)),
     answerCredentialRequest,
     reissueCredentialRequest,
+    absorbAndScrubMessage,
     storeDetectedSecret,
     createConversation,
     forkConversation,

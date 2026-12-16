@@ -155,6 +155,7 @@ export const SILAN_WS_METHODS = {
   silanListCredentialRequests: "silan.listCredentialRequests",
   silanAnswerCredentialRequest: "silan.answerCredentialRequest",
   silanReissueCredentialRequest: "silan.reissueCredentialRequest",
+  silanAbsorbAndScrubMessage: "silan.absorbAndScrubMessage",
   silanAppendUserMessage: "silan.appendUserMessage",
   silanEditAndResendLastMessage: "silan.editAndResendLastMessage",
   silanListQueue: "silan.listQueue",
@@ -202,6 +203,8 @@ export const SILAN_WS_METHODS = {
   silanCancelWork: "silan.cancelWork",
   silanAcceptWork: "silan.acceptWork",
   silanRejectWork: "silan.rejectWork",
+  silanListWorkFileSnapshots: "silan.listWorkFileSnapshots",
+  silanRestoreWorkFiles: "silan.restoreWorkFiles",
   silanReadWorkDiff: "silan.readWorkDiff",
   silanRebaseWork: "silan.rebaseWork",
   silanMergeWorkFastForward: "silan.mergeWorkFastForward",
@@ -255,6 +258,7 @@ export const SilanCreateConversationInput = Schema.Struct({
   mountId: Schema.optionalKey(Schema.NullOr(SilanSpaceMountId)),
   title: Schema.optionalKey(SilanConversationTitle),
   initialMessage: Schema.optionalKey(Schema.Struct(userMessageFields).check(hasUserMessageBody)),
+  allowPlaintextSecretSend: Schema.optionalKey(Schema.Boolean),
 });
 export type SilanCreateConversationInput = typeof SilanCreateConversationInput.Type;
 
@@ -271,8 +275,17 @@ const appendTargetFields = {
   conversationId: SilanConversationId,
   expectedRevision: SilanRevision,
 };
+/**
+ * The server scrubs high-confidence secrets from inbound user text before it is stored or sent
+ * to a model; `true` records that the user explicitly confirmed sending one in plaintext.
+ */
+const plaintextSecretOptIn = {
+  allowPlaintextSecretSend: Schema.optionalKey(Schema.Boolean),
+};
 export const SilanAppendUserMessageInput = Schema.Union([
-  Schema.Struct({ ...appendTargetFields, ...userMessageFields }).check(hasUserMessageBody),
+  Schema.Struct({ ...appendTargetFields, ...userMessageFields, ...plaintextSecretOptIn }).check(
+    hasUserMessageBody,
+  ),
   Schema.Struct({ ...appendTargetFields, continueFromRunId: SilanRunId }),
 ]);
 export type SilanAppendUserMessageInput = typeof SilanAppendUserMessageInput.Type;
@@ -281,6 +294,7 @@ export const SilanEditAndResendLastMessageInput = Schema.Struct({
   ...appendTargetFields,
   messageId: SilanMessageId,
   ...userMessageFields,
+  ...plaintextSecretOptIn,
 }).check(hasUserMessageBody);
 export type SilanEditAndResendLastMessageInput = typeof SilanEditAndResendLastMessageInput.Type;
 

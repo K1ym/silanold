@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as PlatformError from "effect/PlatformError";
 
@@ -162,6 +163,13 @@ const layerConcurrentEmptyRepairSecretStore = (firstReturned: Deferred.Deferred<
     Layer.provideMerge(layerConcurrentEmptyRepairFileSystem(firstReturned)),
   );
 
+function swapSafeStorageKey(next: string | undefined): string | undefined {
+  const previous = process.env.SILAN_SAFE_STORAGE_KEY_HEX;
+  if (next === undefined) delete process.env.SILAN_SAFE_STORAGE_KEY_HEX;
+  else process.env.SILAN_SAFE_STORAGE_KEY_HEX = next;
+  return previous;
+}
+
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStore.layer", (it) => {
   it.effect("reuses an existing secret instead of regenerating it", () =>
     Effect.gen(function* () {
@@ -253,5 +261,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
       assert.instanceOf(error.cause, PlatformError.PlatformError);
       assert.equal((error.cause as PlatformError.PlatformError).reason._tag, "PermissionDenied");
     }).pipe(Effect.provide(layerRenameFailureSecretStore())),
+  );
+
+  it.effect("seals secrets at rest, keeps legacy raw files readable, and rejects tampering", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { secretsDir } = yield* ServerConfig.ServerConfig;
+      const secretStore = yield* ServerSecretStore.ServerSecretStore;
+      const plaintext = new TextEncoder().encode("ghp_SealedAtRestValue7qW2eR9tY4uI6oP1aS3d");
+
+      yield* secretStore.set("silan-cred-sealed", plaintext);
+      const onDisk = yield* fileSystem.readFile(path.join(secretsDir, "silan-cred-sealed.bin"));
+      assert.equal(Buffer.from(onDisk.subarray(0, 9)).toString("latin1"), "SILANENC\u0001");
+      assert.notInclude(Buffer.from(onDisk).toString("latin1"), "SealedAtRestValue");
+      assert.deepEqual(
+        Array.from(Option.getOrThrow(yield* secretStore.get("silan-cred-sealed"))),
+        Array.from(plaintext),
+      );
+      const keyFile = yield* fileSystem.stat(path.join(secretsDir, ".master.key"));
+      assert.equal(Number(keyFile.mode) & 0o777, 0o600);
+
+      const legacy = Uint8Array.from([0, 159, 146, 150, 7]);
+      yield* fileSystem.writeFile(path.join(secretsDir, "legacy-key.bin"), legacy);
+      assert.deepEqual(
+        Array.from(Option.getOrThrow(yield* secretStore.get("legacy-key"))),
+        Array.from(legacy),
+      );
+
+      const tampered = Uint8Array.from(onDisk);
+      tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 0xff;
+      yield* fileSystem.writeFile(path.join(secretsDir, "silan-cred-tampered.bin"), tampered);
+      const error = yield* Effect.flip(secretStore.get("silan-cred-tampered"));
+      assert.instanceOf(error, ServerSecretStore.SecretStoreDecodeError);
+    }).pipe(Effect.provide(Layer.provideMerge(ServerSecretStore.layer, layerServerConfig()))),
+  );
+
+  it.effect("prefers the host-injected safeStorage key over the local key file", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { secretsDir } = yield* ServerConfig.ServerConfig;
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => swapSafeStorageKey("ab".repeat(32))),
+        () =>
+          ServerSecretStore.make.pipe(
+            Effect.flatMap((hostStore) => hostStore.set("host-sealed", Uint8Array.from([1, 2, 3]))),
+          ),
+        (previous) => Effect.sync(() => swapSafeStorageKey(previous)),
+      );
+      assert.isFalse(yield* fileSystem.exists(path.join(secretsDir, ".master.key")));
+
+      const fileStore = yield* ServerSecretStore.make;
+      const error = yield* Effect.flip(fileStore.get("host-sealed"));
+      assert.instanceOf(error, ServerSecretStore.SecretStoreDecodeError);
+    }).pipe(Effect.provide(layerServerConfig())),
   );
 });

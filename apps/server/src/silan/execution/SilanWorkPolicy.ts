@@ -16,6 +16,7 @@ import { SilanRunStore } from "../foundation/SilanRunStore.ts";
 import { SilanSpaces } from "../foundation/SilanSpaces.ts";
 import { SilanStore } from "../foundation/SilanStore.ts";
 import { SilanMemoryStore } from "../memory/SilanMemoryStore.ts";
+import { SilanModelDriver } from "../model/SilanModelDriver.ts";
 import { SilanNotes } from "../workspace/SilanNotes.ts";
 import { makeWorkPolicyRecords } from "./policy/workPolicyRecords.ts";
 import { makeWorkPolicyWorkspace } from "./policy/workPolicyWorkspace.ts";
@@ -43,6 +44,7 @@ const make = Effect.gen(function* () {
   const spaces = Option.getOrUndefined(yield* Effect.serviceOption(SilanSpaces));
   const credentials = Option.getOrUndefined(yield* Effect.serviceOption(SilanCredentials));
   const unifiedMemory = Option.getOrUndefined(yield* Effect.serviceOption(SilanMemoryStore));
+  const modelDriver = Option.getOrUndefined(yield* Effect.serviceOption(SilanModelDriver));
 
   const records = makeWorkPolicyRecords({
     store,
@@ -52,6 +54,7 @@ const make = Effect.gen(function* () {
     hash,
     settingsService,
     execution,
+    modelDriver,
   });
   const readMountSpec = makeReadWorkMountSpec({ fs, path, spaces, hash });
   const workspace = makeWorkPolicyWorkspace({
@@ -96,6 +99,7 @@ const make = Effect.gen(function* () {
     get: records.get,
     listAvailableExecutors: records.listAvailableExecutors,
     readApproval: records.readApproval,
+    readOwned: records.readOwned,
     releaseWorktree: workspace.releaseWorktree,
     ...approval,
     ...claims,

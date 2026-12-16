@@ -470,7 +470,7 @@ export const SilanBotThreadAssignment = Schema.Struct({
   botId: SilanBotId,
   spaceId: Schema.optionalKey(Schema.NullOr(SilanSpaceId)),
   mountId: Schema.optionalKey(Schema.NullOr(SilanSpaceMountId)),
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
   runner: Schema.optionalKey(SilanBotRunner),
   roleInTask: SilanBotThreadRole,
   parentThreadId: Schema.NullOr(ThreadId),

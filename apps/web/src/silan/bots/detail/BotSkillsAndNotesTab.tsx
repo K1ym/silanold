@@ -21,6 +21,7 @@ import { silan } from "../../../state/silan";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { openSilanNote } from "../../shell/silanNavigation";
 import { extractBotCommandErrorMessage, silanBots, useBotSkillNote } from "../botOperations";
+import { BotMemoriesReadSection } from "./BotMemoriesReadSection";
 import {
   buildBotInstructionsUpdateChange,
   buildSkillNoteBlockDeleteMutation,
@@ -554,6 +555,12 @@ export function BotSkillsAndNotesTab({
           {gt("Add note")}
         </Button>
       </div>
+
+      <BotMemoriesReadSection
+        environmentId={environmentId}
+        explicitEnvironmentId={explicitEnvironmentId}
+        botId={bot.id}
+      />
     </section>
   );
 }

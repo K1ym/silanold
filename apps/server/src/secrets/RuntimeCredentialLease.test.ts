@@ -1,9 +1,14 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { RunId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import * as PortScanner from "../preview/PortScanner.ts";
+import { redactCredentialValues } from "./credentialRedaction.ts";
 import * as RuntimeCredentialLease from "./RuntimeCredentialLease.ts";
+import { sweepStaleTempFileLeases } from "./tempFileCredentialLease.ts";
 
 describe("RuntimeCredentialLease", () => {
   it.effect(
@@ -110,4 +115,64 @@ describe("RuntimeCredentialLease", () => {
       assert.isFalse(yield* leases.hasLease(threadId));
     }).pipe(Effect.provide(RuntimeCredentialLease.layer)),
   );
+
+  it.effect("writes 0600 temp-file leases in a 0700 dir and deletes them when the scope ends", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const secretsDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "silan-lease-" });
+      const mode = (file: string) =>
+        fileSystem.stat(file).pipe(Effect.map((info) => Number(info.mode) & 0o777));
+
+      const lease = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lease = yield* RuntimeCredentialLease.materializeTempFileLease(secretsDir, [
+            { envVar: "GITHUB_TOKEN", value: "ghp_LeaseFileValue1" },
+            { envVar: "CLOUDFLARE_API_TOKEN", value: "cfut_LeaseFileValue2" },
+          ]);
+          assert.equal(yield* mode(lease.directory), 0o700);
+          assert.equal(yield* mode(lease.files.GITHUB_TOKEN!), 0o600);
+          assert.equal(
+            yield* fileSystem.readFileString(lease.files.GITHUB_TOKEN!),
+            "ghp_LeaseFileValue1",
+          );
+          assert.equal(
+            yield* fileSystem.readFileString(lease.envFile),
+            "GITHUB_TOKEN=ghp_LeaseFileValue1\nCLOUDFLARE_API_TOKEN=cfut_LeaseFileValue2\n",
+          );
+          return lease;
+        }),
+      );
+      assert.isFalse(yield* fileSystem.exists(lease.directory));
+
+      const invalid = yield* Effect.scoped(
+        RuntimeCredentialLease.materializeTempFileLease(secretsDir, [
+          { envVar: "TOKEN", value: "line\nbreak" },
+        ]),
+      ).pipe(Effect.flip);
+      assert.equal(invalid.reason, "invalidEntry");
+
+      const leasesRoot = path.join(secretsDir, "runtime-leases");
+      yield* fileSystem.makeDirectory(path.join(leasesRoot, "2147483646-stale"), {
+        recursive: true,
+      });
+      yield* fileSystem.makeDirectory(path.join(leasesRoot, `${process.pid}-live`));
+      assert.equal(yield* sweepStaleTempFileLeases(secretsDir), 1);
+      assert.deepEqual(yield* fileSystem.readDirectory(leasesRoot), [`${process.pid}-live`]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it("redacts raw, URL-encoded, and Base64 spellings of a leased value", () => {
+    const value = "ghp_Redact/Me+Value=42xyz";
+    const base64 = Buffer.from(value, "utf8").toString("base64");
+    const out = redactCredentialValues(
+      { raw: `token ${value}`, url: `q=${encodeURIComponent(value)}`, basic: [base64] },
+      [{ name: "github", value }],
+    );
+    assert.deepEqual(out, {
+      raw: "token [REDACTED:github]",
+      url: "q=[REDACTED:github]",
+      basic: ["[REDACTED:github]"],
+    });
+  });
 });

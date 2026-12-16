@@ -190,6 +190,9 @@ export function makeWorkPolicyApproval({
         let resolvedMountId: SilanSpaceMountId | undefined;
         let resolvedProjectId: ProjectId | undefined;
         let targetWorkspaceRoot: string | undefined;
+        // A Git target keeps the isolated-worktree path; a probed non-Git
+        // folder becomes mountedFolder and edits the live mount root.
+        let resolvedIsGit = true;
 
         if (!proposal.mcpOperation) {
           if (activeSpaceId !== null) {
@@ -235,6 +238,7 @@ export function makeWorkPolicyApproval({
               resolvedMountId = resolved.mount.id;
               resolvedProjectId = resolved.mount.projectId;
               targetWorkspaceRoot = resolved.mount.workspaceRoot;
+              resolvedIsGit = resolved.mount.repoRoot !== null;
             }
           } else {
             if (proposal.mountId !== undefined) {
@@ -254,6 +258,7 @@ export function makeWorkPolicyApproval({
                 resolvedMountId = mount.id;
                 resolvedProjectId = mount.projectId;
                 targetWorkspaceRoot = mount.workspaceRoot;
+                resolvedIsGit = mount.repoRoot !== null;
               } else {
                 if (!execution?.available.projects) return yield* sandboxError();
                 const projects = yield* execution
@@ -265,6 +270,24 @@ export function makeWorkPolicyApproval({
                 if (!project) return yield* fail("invalidScope");
                 resolvedProjectId = project.id;
                 targetWorkspaceRoot = project.workspaceRoot;
+                if (!execution.available.gitWorkflow && !execution.available.gitWorktrees) {
+                  resolvedIsGit = false;
+                } else {
+                  if (
+                    Object.hasOwn(execution, "inspectGitDirectory") &&
+                    execution.inspectGitDirectory
+                  ) {
+                    const git = yield* execution
+                      .inspectGitDirectory(project.workspaceRoot)
+                      .pipe(Effect.orElseSucceed(() => null));
+                    resolvedIsGit = git?.repoRoot != null;
+                  } else if (execution.available.gitWorkflow) {
+                    const repoRoot = yield* execution
+                      .getRepositoryRoot(project.workspaceRoot)
+                      .pipe(Effect.orElseSucceed(() => null));
+                    resolvedIsGit = repoRoot !== null;
+                  }
+                }
               }
             }
           }
@@ -453,15 +476,23 @@ export function makeWorkPolicyApproval({
           ...(proposal.mcpOperation ? { mcpOperation: proposal.mcpOperation } : {}),
           resource:
             resolvedProjectId !== undefined
-              ? {
-                  kind: "projectWorktree",
-                  projectId: resolvedProjectId,
-                  ...(resolvedSpaceId === undefined ? {} : { spaceId: resolvedSpaceId }),
-                  ...(resolvedMountId === undefined ? {} : { mountId: resolvedMountId }),
-                  directory: targetWorkspaceRoot ?? sandboxLocation,
-                  branch: null,
-                  baseCommit: "HEAD",
-                }
+              ? resolvedIsGit
+                ? {
+                    kind: "projectWorktree",
+                    projectId: resolvedProjectId,
+                    ...(resolvedSpaceId === undefined ? {} : { spaceId: resolvedSpaceId }),
+                    ...(resolvedMountId === undefined ? {} : { mountId: resolvedMountId }),
+                    directory: targetWorkspaceRoot ?? sandboxLocation,
+                    branch: null,
+                    baseCommit: "HEAD",
+                  }
+                : {
+                    kind: "mountedFolder",
+                    projectId: resolvedProjectId,
+                    ...(resolvedSpaceId === undefined ? {} : { spaceId: resolvedSpaceId }),
+                    ...(resolvedMountId === undefined ? {} : { mountId: resolvedMountId }),
+                    directory: targetWorkspaceRoot ?? sandboxLocation,
+                  }
               : { kind: "sandboxDirectory", directory: sandboxLocation },
           expiresAt: expiresAtIso,
           status: "proposed",

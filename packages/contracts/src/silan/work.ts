@@ -29,6 +29,7 @@ import {
   SilanRunId,
   SilanScopeId,
   SilanSpaceId,
+  SilanSpaceMountId,
   isWellFormedUnicode,
 } from "./domain.ts";
 import {
@@ -705,6 +706,72 @@ export type SilanRequestWorkReworkInput = typeof SilanRequestWorkReworkInput.Typ
 export const SilanReleaseWorktreeInput = Schema.Struct({ workId: SilanWorkId });
 export type SilanReleaseWorktreeInput = typeof SilanReleaseWorktreeInput.Type;
 export const SilanReleaseWorktreeResult = Schema.Struct({ released: Schema.Boolean });
+
+// Reversible snapshots for Work that runs on a non-Git local folder (or the
+// scratch sandbox): one row per file revision, keyed by logical mount+path,
+// never machine-only absolute paths.
+const sha256Hex = Schema.NonEmptyString.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
+
+export const SilanFileSnapshotSummary = Schema.Struct({
+  snapshotId: TrimmedNonEmptyString,
+  workId: Schema.NullOr(SilanWorkId),
+  spaceId: Schema.NullOr(SilanSpaceId),
+  mountId: Schema.NullOr(SilanSpaceMountId),
+  rootLabel: Schema.NullOr(Schema.NonEmptyString),
+  relPath: SilanWorkRelativePath,
+  revisionSeq: rowCount,
+  beforeExisted: Schema.Boolean,
+  beforeSha256: Schema.NullOr(sha256Hex),
+  afterSha256: Schema.NullOr(sha256Hex),
+  conflictDraftRelPath: Schema.NullOr(SilanWorkRelativePath),
+  createdAt: IsoDateTime,
+  restoredAt: Schema.NullOr(IsoDateTime),
+});
+export type SilanFileSnapshotSummary = typeof SilanFileSnapshotSummary.Type;
+
+export const SilanListWorkFileSnapshotsInput = Schema.Struct({ workId: SilanWorkId });
+export type SilanListWorkFileSnapshotsInput = typeof SilanListWorkFileSnapshotsInput.Type;
+
+export const SilanListWorkFileSnapshotsResult = Schema.Struct({
+  work: SilanWork,
+  snapshots: Schema.Array(SilanFileSnapshotSummary),
+});
+export type SilanListWorkFileSnapshotsResult = typeof SilanListWorkFileSnapshotsResult.Type;
+
+export const SilanRestoreWorkFilesInput = Schema.Struct({
+  workId: SilanWorkId,
+  snapshotId: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type SilanRestoreWorkFilesInput = typeof SilanRestoreWorkFilesInput.Type;
+
+export const SilanWorkFileRestoreOutcome = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("restored"),
+    snapshotId: TrimmedNonEmptyString,
+    relPath: SilanWorkRelativePath,
+    restoredSha256: Schema.NullOr(sha256Hex),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("conflictSavedToDraft"),
+    snapshotId: TrimmedNonEmptyString,
+    relPath: SilanWorkRelativePath,
+    draftRelPath: SilanWorkRelativePath,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("skipped"),
+    relPath: Schema.optionalKey(SilanWorkRelativePath),
+    reason: Schema.Literals(["notFound", "alreadyRestored", "snapshotTooLarge", "noSnapshots"]),
+  }),
+]);
+export type SilanWorkFileRestoreOutcome = typeof SilanWorkFileRestoreOutcome.Type;
+
+export const SilanRestoreWorkFilesResult = Schema.Struct({
+  work: SilanWork,
+  outcomes: Schema.Array(SilanWorkFileRestoreOutcome),
+  restoredCount: rowCount,
+  draftCount: rowCount,
+});
+export type SilanRestoreWorkFilesResult = typeof SilanRestoreWorkFilesResult.Type;
 const profileId = TrimmedNonEmptyString.check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/),
 );

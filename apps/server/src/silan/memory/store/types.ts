@@ -79,6 +79,7 @@ export class SilanMemoryStoreError extends Schema.TaggedError<SilanMemoryStoreEr
       "invalidChange",
       "conflict",
       "pinnedLimitReached",
+      "botProposalLimitReached",
     ]),
   },
 ) {
@@ -94,6 +95,8 @@ export class SilanMemoryStoreError extends Schema.TaggedError<SilanMemoryStoreEr
         return "Memory entry already exists with different content.";
       case "pinnedLimitReached":
         return "Pinned memory limit reached for this scope.";
+      case "botProposalLimitReached":
+        return "Bot memory proposal limit reached for this thread.";
     }
   }
 }

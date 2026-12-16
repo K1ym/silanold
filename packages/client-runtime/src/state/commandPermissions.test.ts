@@ -670,6 +670,8 @@ it.effect(
         WS_METHODS.silanFindNotePages,
         WS_METHODS.silanListMemoryTransitions,
         WS_METHODS.silanEditAndResendLastMessage,
+        WS_METHODS.silanListWorkFileSnapshots,
+        WS_METHODS.silanRestoreWorkFiles,
         WS_METHODS.silanReadWorkDiff,
         WS_METHODS.silanRebaseWork,
         WS_METHODS.silanMergeWorkFastForward,

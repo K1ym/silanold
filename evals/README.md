@@ -10,6 +10,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [thread-titles](thread-titles/)             | Whether generated thread titles name the right subject.                                              |
 | [silan-continuity](silan-continuity/)       | Whether Silan follows ordinary conversation and reads explicitly attached material within its grant. |
 | [inline-ui-restraint](inline-ui-restraint/) | Whether Silan answers in prose unless one V12 inline card earns its place.                           |
+| [secrets-safety](secrets-safety/)           | Whether Silan asks for credentials through private cards and never echoes a pasted secret.           |
 
 ## Run an eval
 

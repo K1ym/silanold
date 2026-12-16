@@ -31,12 +31,14 @@ import {
   type SilanCancelWorkInput,
   type SilanDecideWorkInput,
   type SilanDecideWorkResult,
+  type SilanListWorkFileSnapshotsInput,
   type SilanListWorkInput,
   type SilanMergeWorkFastForwardInput,
   type SilanReadWorkDiffInput,
   type SilanReadWorkFile,
   type SilanRebaseWorkInput,
   type SilanRecordWorkJudgement,
+  type SilanRestoreWorkFilesInput,
   type SilanRunWorkGateRequest,
   type SilanSteerWorkInput,
   type SilanRequestWorkReworkInput,
@@ -54,9 +56,11 @@ import {
 } from "@t3tools/contracts/silan/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { SILAN_LIGHT_WORK_INSTANCE_ID } from "../../execution/delegation/workAttemptModel.ts";
 import type { SilanJob } from "../../foundation/SilanOutbox.ts";
 import type * as SilanStore from "../../foundation/SilanStore.ts";
 import { toBotMemoryTemporal } from "../../memory/SilanMemoryTemporal.ts";
@@ -225,6 +229,22 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
       delegation
         ?.decideResult(actions.authorizeClient(caller), input, false)
         .pipe(Effect.flatMap(publishWork)) ?? unavailable,
+  );
+  const publishRestoredWork = Effect.fn("SilanService.publishRestoredWork")(function* <
+    R extends { readonly work: SilanWork },
+  >({ result, sequence }: { readonly result: R; readonly sequence: number }) {
+    yield* publishWorkChange(result.work, sequence);
+    return result;
+  });
+  const listWorkFileSnapshots = Effect.fn("SilanService.listWorkFileSnapshots")(
+    (caller: SilanStore.SilanCaller, input: SilanListWorkFileSnapshotsInput) =>
+      delegation?.listWorkFileSnapshots(actions.authorizeClient(caller), input) ?? unavailable,
+  );
+  const restoreWorkFiles = Effect.fn("SilanService.restoreWorkFiles")(
+    (caller: SilanStore.SilanCaller, input: SilanRestoreWorkFilesInput) =>
+      delegation
+        ?.restoreWorkFiles(actions.authorizeClient(caller), input)
+        .pipe(Effect.flatMap(publishRestoredWork)) ?? unavailable,
   );
   const publishWorkMutationEvent = Effect.fn("SilanService.publishWorkMutationEvent")(function* (
     owner: SilanStore.SilanOwner,
@@ -581,8 +601,21 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
       .pipe(Effect.orElseSucceed(() => new Map<SilanWork["id"], SilanWork>()));
     return works.map((item) => stamped.get(item.id) ?? item);
   });
-  const listAvailableWorkExecutors = Effect.fn("SilanService.listAvailableWorkExecutors")(() =>
-    work.listAvailableExecutors(),
+  const listAvailableWorkExecutors = Effect.fn("SilanService.listAvailableWorkExecutors")(
+    function* () {
+      const executors = [...(yield* work.listAvailableExecutors())];
+      // The configured Silan model is a valid Work executor: it runs the
+      // light runner (no coding CLI) through SilanLightWorkRunner.
+      const binding = yield* ctx.model.binding.pipe(Effect.option);
+      if (Option.isSome(binding)) {
+        executors.push({
+          instanceId: SILAN_LIGHT_WORK_INSTANCE_ID,
+          driver: "silanModel",
+          model: binding.value.selection.model,
+        });
+      }
+      return executors;
+    },
   );
   const cancelRunWork = Effect.fn("SilanService.cancelRunWork")(
     (
@@ -859,6 +892,8 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
   return {
     publishWorkChange,
     getRunWorkTools: () => Effect.succeed(foregroundWorkTools),
+    listRunWorkFileSnapshots: foregroundWorkTools.listFileSnapshots,
+    restoreRunWorkFiles: foregroundWorkTools.restoreFiles,
     loadRunActorBot,
     listWork,
     approveWork,
@@ -867,6 +902,8 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     cancelWork,
     acceptWork,
     rejectWork,
+    listWorkFileSnapshots,
+    restoreWorkFiles,
     readWorkDiff,
     rebaseWork,
     mergeWorkFastForward,

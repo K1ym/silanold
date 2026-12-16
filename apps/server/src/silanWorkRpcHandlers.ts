@@ -14,6 +14,8 @@ export function silanWorkRpcHandlers(
     | "cancelWork"
     | "acceptWork"
     | "rejectWork"
+    | "listWorkFileSnapshots"
+    | "restoreWorkFiles"
     | "readWorkDiff"
     | "rebaseWork"
     | "mergeWorkFastForward"
@@ -37,6 +39,8 @@ export function silanWorkRpcHandlers(
     [WS_METHODS.silanCancelWork]: (input) => silan.cancelWork(session, input),
     [WS_METHODS.silanAcceptWork]: (input) => silan.acceptWork(session, input),
     [WS_METHODS.silanRejectWork]: (input) => silan.rejectWork(session, input),
+    [WS_METHODS.silanListWorkFileSnapshots]: (input) => silan.listWorkFileSnapshots(session, input),
+    [WS_METHODS.silanRestoreWorkFiles]: (input) => silan.restoreWorkFiles(session, input),
     [WS_METHODS.silanReadWorkDiff]: (input) => silan.readWorkDiff(session, input),
     [WS_METHODS.silanRebaseWork]: (input) => silan.rebaseWork(session, input),
     [WS_METHODS.silanMergeWorkFastForward]: (input) => silan.mergeWorkFastForward(session, input),

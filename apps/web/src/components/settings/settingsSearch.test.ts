@@ -249,6 +249,8 @@ describe("searchSettings", () => {
       ["Feedback", "silan-feedback"],
       ["Anonymous usage telemetry", "silan-telemetry"],
       ["Open-source license & acknowledgements", "silan-acknowledgements"],
+      ["Network proxy", "network-proxy"],
+      ["proxy", "network-proxy"],
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }

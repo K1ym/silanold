@@ -127,6 +127,7 @@ describe("V2 preview upgrade", () => {
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -308,6 +309,7 @@ describe("V2 preview upgrade", () => {
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -440,6 +442,7 @@ it.effect(
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
       assert.deepEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name IN ('silan_matters', 'silan_matter_fts')`,
@@ -503,6 +506,7 @@ it.effect(
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
 
       assert.deepEqual(
@@ -578,6 +582,7 @@ it.effect(
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -685,6 +690,7 @@ it.effect(
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1150,6 +1156,7 @@ it.effect(
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1303,6 +1310,7 @@ it.effect(
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1465,6 +1473,7 @@ it.effect(
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
+        [142, "SilanFileSnapshots"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 

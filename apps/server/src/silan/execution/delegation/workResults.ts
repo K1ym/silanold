@@ -1,3 +1,4 @@
+import { CommandId } from "@t3tools/contracts";
 import { publishWorkLifecycle } from "../policy/workLifecycle.ts";
 import type { SilanWorkerScheduler } from "../SilanWorkerScheduler.ts";
 import {
@@ -16,6 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { redactCredentialValues } from "../../foundation/SilanCredentials.ts";
 import { SilanStore } from "../../foundation/SilanStore.ts";
 import { SilanExperiences } from "../../memory/SilanExperiences.ts";
+import { SilanBotService } from "../SilanBotService.ts";
 import { SilanWorkPolicy } from "../SilanWorkPolicy.ts";
 import * as SilanResultVerifier from "../SilanResultVerifier.ts";
 import type * as WorkLock from "@t3tools/shared/KeyedLock";
@@ -30,6 +32,7 @@ export function makeWorkResults({
   scheduler,
   loadRedactionSecrets,
   lock,
+  bots,
   latest,
   save,
 }: {
@@ -38,6 +41,7 @@ export function makeWorkResults({
   experiences: SilanExperiences["Service"];
   sql: SqlClient.SqlClient;
   scheduler: SilanWorkerScheduler["Service"];
+  bots: SilanBotService["Service"] | undefined;
   loadRedactionSecrets: ReturnType<typeof makeWorkAttemptStore>["loadRedactionSecrets"];
   lock: WorkLock.KeyedLock<SilanWorkId>;
   latest: ReturnType<typeof makeWorkAttemptStore>["latest"];
@@ -203,6 +207,31 @@ export function makeWorkResults({
           work: committed.result.work,
           sequence: committed.sequence,
         });
+      }
+      // Accepted work compounds into the bot's live skill note: one deduped,
+      // verified lesson line appended to its skillNoteId (best-effort, the
+      // service itself skips bots without a skill note).
+      if (!committed.replayed && accepting && bots !== undefined) {
+        const acceptedWork = committed.result.work;
+        const acceptedResult = acceptedWork.delegation?.result;
+        if (acceptedWork.botId !== undefined && acceptedResult?.status === "userAccepted") {
+          const files = acceptedResult.files.slice(0, 3).map((file) => file.path);
+          const extra =
+            acceptedResult.files.length > files.length
+              ? ` (+${acceptedResult.files.length - files.length} more)`
+              : "";
+          const lesson = `SilanWork "${acceptedWork.title}" accepted${
+            files.length > 0 ? `: ${files.join(", ")}${extra}` : ""
+          }`;
+          yield* bots
+            .recordBotSkillLesson(authorize, {
+              commandId: CommandId.make(`${input.commandId}:skill-lesson`),
+              botId: acceptedWork.botId,
+              lesson,
+              sourceThreadId: acceptedWork.delegation?.threadId,
+            })
+            .pipe(Effect.ignore);
+        }
       }
       return committed;
     },

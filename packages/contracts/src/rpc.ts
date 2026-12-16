@@ -2,6 +2,8 @@ import { WsSilanWorkRpcGroup } from "./silanWorkRpc.ts";
 export { WsSilanWorkRpcGroup } from "./silanWorkRpc.ts";
 import { SilanConfigureMcpInput, SilanConfigureMcpResult, SilanMcpError } from "./silan/mcp.ts";
 import {
+  SilanAbsorbAndScrubMessageInput,
+  SilanAbsorbAndScrubMessageResult,
   SilanAnswerCredentialRequestInput,
   SilanAnswerCredentialRequestResult,
   SilanCreateCredentialInput,
@@ -2560,6 +2562,12 @@ const WsSilanReissueCredentialRequestRpc = Rpc.make(WS_METHODS.silanReissueCrede
   error: SilanCredentialRpcError,
 });
 
+const WsSilanAbsorbAndScrubMessageRpc = Rpc.make(WS_METHODS.silanAbsorbAndScrubMessage, {
+  payload: SilanAbsorbAndScrubMessageInput,
+  success: SilanAbsorbAndScrubMessageResult,
+  error: SilanCredentialRpcError,
+});
+
 const WsSilanAppendUserMessageRpc = Rpc.make(WS_METHODS.silanAppendUserMessage, {
   payload: SilanAppendUserMessageInput,
   success: SilanAppendUserMessageResult,
@@ -2921,6 +2929,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSilanListCredentialRequestsRpc,
   WsSilanAnswerCredentialRequestRpc,
   WsSilanReissueCredentialRequestRpc,
+  WsSilanAbsorbAndScrubMessageRpc,
   WsSilanAppendUserMessageRpc,
   WsSilanEditAndResendLastMessageRpc,
   WsSilanListQueueRpc,

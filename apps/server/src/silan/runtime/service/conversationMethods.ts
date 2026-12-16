@@ -1,6 +1,9 @@
 import { CommandId } from "@t3tools/contracts";
+import type { SilanConversationId } from "@t3tools/contracts/silan/domain";
+import type { SilanEvacuateConversationMemoriesResult } from "../../memory/SilanMemoryStore.ts";
 import {
   SilanAccessDeniedError,
+  SilanConversationNotFoundError,
   type SilanAppendUserMessageInput,
   type SilanCreateConversationInput,
   type SilanEditAndResendLastMessageInput,
@@ -12,7 +15,9 @@ import {
   type SilanSetConversationSpaceInput,
   type SilanSetConversationTitleInput,
 } from "@t3tools/contracts/silan/protocol";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as SqlError from "effect/sql/SqlError";
 
 import type * as SilanActionGate from "../../execution/SilanActionGate.ts";
 import type { SilanJob } from "../../foundation/SilanOutbox.ts";
@@ -29,6 +34,7 @@ export function makeConversationMethods(ctx: SilanServiceContext) {
     actions,
     control,
     memoryIndex,
+    unifiedMemory,
     gate,
     prepareRun,
     publishLiveEvent,
@@ -392,6 +398,47 @@ export function makeConversationMethods(ctx: SilanServiceContext) {
       : page;
   });
 
+  // Archive evacuation (Wave 3C): called before a conversation's lifecycle
+  // flips to `archived`. Re-homes confirmed/unfinished conversation-scoped
+  // memories to the parent space (or the global candidate queue) so archiving
+  // never buries them. Deterministic SQL — no model calls.
+  const evacuateConversationMemoriesOnArchive = Effect.fn(
+    "SilanService.evacuateConversationMemoriesOnArchive",
+  )(
+    function* (
+      owner: SilanStore.SilanOwner,
+      conversationId: SilanConversationId,
+    ): Effect.fn.Return<
+      SilanEvacuateConversationMemoriesResult,
+      SilanConversationNotFoundError | SqlError.SqlError
+    > {
+      if (!unifiedMemory) return { entries: [], rehomedActive: 0, rehomedCandidates: 0 };
+      const current = yield* store.readConversation(owner, conversationId);
+      const result = yield* unifiedMemory.evacuateConversationMemories(owner, {
+        conversationId,
+        spaceId: current.spaceId ?? null,
+      });
+      if (result.entries.length > 0) {
+        const now = DateTime.formatIso(yield* DateTime.now);
+        yield* store.advanceEpoch(owner, now);
+        const sequence = yield* store.nextScopeEventSequence(owner, now);
+        if (sequence > 0) {
+          yield* publishLiveEvent({
+            type: "memoryChanged",
+            environmentId: owner.environmentId,
+            ownerScope: owner.ownerScope,
+            sequence,
+          });
+        }
+      }
+      return result;
+    },
+    (effect) =>
+      gate.withPermit(
+        Effect.uninterruptible(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
+      ),
+  );
+
   const stopRun = Effect.fn("SilanService.stopRun")(control.stopRun, gate.withPermit);
   const listConversations = Effect.fn("SilanService.listConversations")(store.listConversations);
 
@@ -410,6 +457,7 @@ export function makeConversationMethods(ctx: SilanServiceContext) {
     getConversation,
     listMessages,
     listConversations,
+    evacuateConversationMemoriesOnArchive,
     stopRun,
   };
 }
