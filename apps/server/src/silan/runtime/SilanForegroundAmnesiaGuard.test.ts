@@ -305,7 +305,7 @@ it.effect(
 
 it.effect("excludes superseded memories from hydrated run memoryUses citations", () => {
   let turn = 0;
-  let oldMemoryId: SilanMemoryId | undefined;
+  let oldMemoryId = "";
   const layer = makeTestLayer((request) => {
     const toolReplies = tools(request);
     if (toolReplies.length > 0) return reply("Noted.");
@@ -315,20 +315,21 @@ it.effect("excludes superseded memories from hydrated run memoryUses citations",
       "saveMemory",
       {
         action: "revise",
-        memoryId: oldMemoryId,
-        body: "团团：四岁",
-        evidenceQuote: "团团四岁了",
+        replacesMemoryId: oldMemoryId,
+        kind: "fact",
+        text: "团团：四岁",
+        quote: "团团：四岁",
       },
     ]);
   });
   return Effect.gen(function* () {
     const { send, service } = yield* create();
-    yield* send("记住团团三岁");
+    yield* send("记住团团：三岁");
     const initial = yield* service.listMemoryEntries(owner, { statuses: ["active"] });
     assert.lengthOf(initial.entries, 1);
     oldMemoryId = initial.entries[0]!.id;
 
-    yield* send("纠正一下，团团四岁了");
+    yield* send("纠正一下，团团：四岁");
     const active = yield* service.listMemoryEntries(owner, { statuses: ["active"] });
     const superseded = yield* service.listMemoryEntries(owner, { statuses: ["superseded"] });
     assert.lengthOf(active.entries, 1);
