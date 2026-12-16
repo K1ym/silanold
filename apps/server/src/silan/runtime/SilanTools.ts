@@ -464,7 +464,10 @@ const INTENT_PATTERNS: ReadonlyArray<readonly [SilanToolGroup, RegExp]> = [
     "search",
     /搜索|搜一下|查一下|上网|新闻|最新|\bsearch\b|\blook up\b|\bweb\b|\bnews\b|\blatest\b/i,
   ],
-  ["memory", /记住|记得|记忆|偏好|\bremember\b|\bmemory\b|\bpreference\b/i],
+  [
+    "memory",
+    /记住|记得|记忆|偏好|习惯|规则|风格|格式|以后|默认|一律|不要用|\bremember\b|\bmemory\b|\bpreference|\bprefer\b|\bbullets?\b|\bformat\b|\bstyle\b|\bconcise\b|\btone\b|\balways\b|\brule\b/i,
+  ],
   ["bots", /机器人|\bbot\b|\bbots\b|\bagent\b/i],
 ];
 

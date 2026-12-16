@@ -1,10 +1,13 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- AES-GCM with AAD has no Effect equivalent.
+// @effect-diagnostics nodeBuiltinImport:off -- AES-GCM with AAD and createRequire for optional SEA keyring.
 import * as NodeCrypto from "node:crypto";
+import * as NodeModule from "node:module";
 
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+const requireOptional = NodeModule.createRequire(import.meta.url);
 
 /** 8-byte magic plus a version byte; legacy pre-envelope `.bin` files never start with it. */
 const ENVELOPE_MAGIC = Buffer.from("SILANENC\u0001", "latin1");
@@ -89,8 +92,9 @@ const isMissingEntry = ({ cause }: KeyringFailure) => {
  */
 export const readOrCreateKeyringMasterKey = Effect.fn("ServerSecretStore.keyringMasterKey")(
   function* (account: string, generate: () => Uint8Array) {
-    const keyring = yield* Effect.tryPromise({
-      try: () => import("@napi-rs/keyring"),
+    type KeyringModule = typeof import("@napi-rs/keyring");
+    const keyring = yield* Effect.try({
+      try: () => requireOptional("@napi-rs/keyring") as KeyringModule,
       catch: keyringFailure,
     }).pipe(Effect.option);
     if (Option.isNone(keyring)) return Option.none<Uint8Array>();

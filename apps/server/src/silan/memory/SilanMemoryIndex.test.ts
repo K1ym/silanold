@@ -151,14 +151,14 @@ it.effect(
           environment_id, owner_scope, memory_id, lineage_id, revision,
           scope_kind, space_id, conversation_id, bot_id,
           kind, origin, author_kind, author_id, author_thread_id,
-          status, sensitivity, confirmed, pinned,
+          status, tier, sensitivity, confirmed, pinned,
           summary, body, source_kind, source_id, source_revision,
           valid_from, hit_count, created_at, updated_at
         ) VALUES (
           ${scope.environmentId}, ${scope.ownerScope}, ${memoryId}, ${memoryId}, 1,
           'conversation', NULL, ${rootConv}, NULL,
           'preference', 'userStated', 'user', 'owner', NULL,
-          'active', 'standard', 1, 0,
+          'active', 'stated', 'standard', 1, 0,
           'Pref', 'Pref', 'userMessage', ${expId}, 1,
           ${now}, 0, ${now}, ${now}
         )

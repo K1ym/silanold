@@ -81,9 +81,11 @@ import * as TurnItemPositionStore from "../../orchestration-v2/TurnItemPositionS
 import * as AuthSessions from "../../persistence/AuthSessions.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as ProcessRunner from "../../processRunner.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RuntimeCredentialLease from "../../secrets/RuntimeCredentialLease.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as SilanCredentials from "../foundation/SilanCredentials.ts";
 import * as SilanStore from "../foundation/SilanStore.ts";
 import * as Silan from "../layer.ts";
@@ -677,6 +679,29 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
         const subscribed = yield* Deferred.make<void>();
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
+        const repoBase = yield* fs.makeTempDirectoryScoped({ prefix: "silan-cred-repo-" });
+        const repoDir = path.join(repoBase, "repo");
+        yield* Effect.gen(function* () {
+          const processRunner = yield* ProcessRunner.ProcessRunner;
+          const runGit = (args: ReadonlyArray<string>) =>
+            processRunner.run({
+              command: "git",
+              args: [
+                "-C",
+                repoDir,
+                "-c",
+                "user.name=Silan Test",
+                "-c",
+                "user.email=test@silan.local",
+                ...args,
+              ],
+            });
+          yield* fs.makeDirectory(repoDir, { recursive: true });
+          yield* fs.writeFileString(path.join(repoDir, "README.md"), "# Cred repo\n");
+          yield* runGit(["init", "-b", "main"]);
+          yield* runGit(["add", "-A"]);
+          yield* runGit(["commit", "-m", "initial commit"]);
+        }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))));
         const now = yield* DateTime.now;
         const nowIso = IsoDateTime.make(DateTime.formatIso(now));
 
@@ -713,7 +738,12 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
 
         const mockExecutionDeps = Layer.mergeAll(
           adaptersLayer,
-          Layer.mock(GitVcsDriver.GitVcsDriver)({ initRepo: () => Effect.void }),
+          GitVcsDriver.layer.pipe(
+            Layer.provide(VcsProcess.layer),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+            Layer.provide(configLayer),
+          ),
           Layer.mock(CheckpointStore.CheckpointStore)({
             hasCheckpointRef: () => Effect.succeed(true),
           }),
@@ -723,7 +753,7 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
                 {
                   id: projectId,
                   title: "Silan Cred Project",
-                  workspaceRoot: process.cwd(),
+                  workspaceRoot: repoDir,
                   defaultModelSelection: null,
                   scripts: [],
                   createdAt: nowIso,
@@ -739,7 +769,7 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
                   ? Option.some({
                       id: projectId,
                       title: "Silan Cred Project",
-                      workspaceRoot: process.cwd(),
+                      workspaceRoot: repoDir,
                       defaultModelSelection: null,
                       scripts: [],
                       createdAt: nowIso,
@@ -766,7 +796,7 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
               Effect.succeed({
                 id: input.projectId,
                 title: input.title ?? "Silan Cred Project",
-                workspaceRoot: process.cwd(),
+                workspaceRoot: repoDir,
                 defaultModelSelection: null,
                 scripts: [],
                 createdAt: nowIso,
@@ -913,6 +943,8 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
             {
               title: "Deploy release",
               goal: "Run deploy script using GITHUB_TOKEN",
+              target: "mountedRepo",
+              projectId,
               categories: ["read", "write"],
               budget: 2,
               expiresInMinutes: 30,
@@ -1250,6 +1282,8 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
             {
               title: "Cancelable deploy",
               goal: "Run deploy",
+              target: "mountedRepo",
+              projectId,
               categories: ["read", "write"],
               budget: 1,
               expiresInMinutes: 30,
@@ -1303,6 +1337,8 @@ describe("Slice 3: Runtime credential injection, approval gate, redaction, and B
             {
               title: "Revoked cred work",
               goal: "Should fail closed",
+              target: "mountedRepo",
+              projectId,
               categories: ["read", "write"],
               budget: 1,
               expiresInMinutes: 30,

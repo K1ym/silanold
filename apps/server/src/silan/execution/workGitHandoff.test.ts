@@ -33,6 +33,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { SilanPrincipalId, SilanScopeId } from "@t3tools/contracts/silan/domain";
+import { SilanModelError } from "@t3tools/contracts/silan/protocol";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -521,6 +522,7 @@ const makeHarness = (projects: ReadonlyArray<Project>) => {
     ),
     Layer.provide(
       Layer.mock(SilanModelDriver.SilanModelDriver)({
+        binding: Effect.fail(new SilanModelError({ reason: "unconfigured" })),
         bindConnection: (instanceId) =>
           Effect.succeed({
             selection: { instanceId, model: "fixture-default" },

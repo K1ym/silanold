@@ -69,7 +69,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("replayMarkers", 
 
       yield* pruneExpiredReplayMarkers();
 
-      const remaining = yield* fileSystem.readDirectory(secretsDir);
+      const remaining = (yield* fileSystem.readDirectory(secretsDir)).filter(
+        (name) => name !== ".master.key",
+      );
       assert.deepStrictEqual(
         remaining.toSorted(),
         [

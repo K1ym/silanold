@@ -669,11 +669,11 @@ export function makeWorkStart({
             );
         }),
       );
-      const launchedRun = (runs: ReadonlyArray<SilanExecutionRun>) =>
-        runs.find(
+      const launchedRun = (runs: ReadonlyArray<SilanExecutionRun> | undefined) =>
+        runs?.find(
           ({ userMessageId }) =>
             userMessageId === workAttemptMessageId(work.id, delegation.attempt),
-        ) ?? (reuseThread ? undefined : runs.find(({ ordinal }) => ordinal === 1));
+        ) ?? (reuseThread ? undefined : runs?.find(({ ordinal }) => ordinal === 1));
       const runId = Result.isSuccess(launched)
         ? (launched.success.runId ?? launchedRun(launched.success.projection.runs)?.id)
         : Option.getOrUndefined(
