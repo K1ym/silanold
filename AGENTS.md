@@ -1,207 +1,158 @@
 # Silan
 
-Silan is an open-source workspace and desktop app for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web and desktop clients.
+Silan is a local-first personal AI chief-of-staff workspace and desktop app ("她"). It combines one unified conversation stream, auditable space-scoped memory, block-editable notes, light model partners (`silan-model`), non-Git reversible file snapshots, and isolated coding-agent delegation (`SilanExecutionPort` wrapping provider CLIs and `OrchestratorV2`) behind a single Node WebSocket server serving desktop and web clients.
 
 ## Principles
 
-### 1. Open and maintainable
+### 1. Trust and honesty first
 
-Silan is open source and keeps stable internal package boundaries (`@t3tools/*` packages, `T3CODE_*` runtime environment variables, and wire protocols) while keeping the user-facing experience cohesive.
+- **Never fabricate completion, capabilities, or scores.** If no model is configured, a reminder has no background push channel, a gate script did not run, or a branch is only accepted (not merged into `main`), say so plainly.
+- **Reversible first, irreversible last-inch.** Reversible internal actions (block note edits with `base_revision`, read-only checks, authorized `file_snapshots` edits) execute and report with one-click undo; external, financial, or irreversible actions collect into a single confirmation card.
+- **Plain human language.** Never leak raw UUIDs, internal error codes, hostnames, or counts like `"N 个工具报错"` into user-facing UI. Surface actionable, human-readable explanations.
 
 ### 2. Performance without compromise
 
-Audit for performance regressions: avoid sending excessive data over WebSockets, avoid continuously repainting CSS animations that cause GPU spikes, and keep large lists virtualized and cheap to render. Make sure all changes are considerate of performance impact.
+Audit for performance regressions: avoid sending excessive data over WebSockets, avoid continuously repainting CSS animations that cause GPU spikes, keep long conversation streams virtualized and cheap to render, and minimize foreground tool-schema token overhead via lazy tool loading.
 
-### 3. Remote ready
+### 3. Local-first and remote-ready
 
-The WebSocket server layer enables remote access over LAN, Tailscale, and Silan Connect (our tunnel relay in `infra/relay`). Make sure new features work cleanly across local and remote connections.
+All user data lives locally in SQLite (`statev2.sqlite`) and plain folders. The WebSocket server layer also enables remote access over LAN, Tailscale, and Silan Connect (`infra/relay`). New features must work cleanly across local and remote connections and store `(mount_id / root_id, rel_path)` rather than machine-local absolute paths as unique keys.
 
-### 4. Multi-surface
+### 4. Multi-surface and stable boundaries
 
-Silan ships **desktop** and **web** clients:
+Silan ships **desktop** (Electron bundling the server runner, also usable as a host) and **web** (served locally by the `silan` CLI and wrapped by desktop).
 
-- **Desktop** is the primary distribution (an Electron app bundling the server runner, also usable as a host server for remote clients).
-- **Web** is served locally through the `silan` CLI and wrapped by desktop.
+- User-facing routes, UI copy, and runtime variables (`SILAN_*`) are 100% Silan.
+- Internal workspace package names (`@t3tools/*`), `T3CODE_*` fallback env vars, and root `t3.json` remain temporarily for compatibility until the planned `v1.4` atomic rename (`@t3tools/* → @silan/*`) and outer dev-host retirement. Do not reintroduce user-facing T3 routes, branding, or direct engine coupling.
 
 ## Engineering mindset
 
 Prefer simple systems and software that feels obvious. Do not preserve complexity just because it already exists, and do not introduce machinery just because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
-Channel both "measure twice, cut once" and "YAGNI". Fight scope creep. Honor the developer's intent in a minimal, realistic fashion.
+Channel both "measure twice, cut once" and "YAGNI". Fight scope creep. Standard is a mature, reliable product for real users: sturdy details, low friction, retention first.
 
-The rest of this document helps you navigate the codebase and make changes effectively. Treat these instructions as strong defaults that the developer's explicit preferences can override.
+Many Silan contributions are developed from inside a running desktop or remote host on this machine. Be careful about live state, dev servers, and anything else that could disrupt the running host.
 
-Of note: Many Silan contributions are developed from inside a running desktop or remote instance on this machine. Be careful about accessing live state, killing dev servers, and anything else that could disrupt the instance the contributor is using.
+## Glossary
 
-## A small glossary
+- **you**: the agent reading this file and changing Silan.
+- **we / maintainers**: the Silan maintainers you are working with.
+- **user**: the person using Silan as their personal workspace.
+- **space**: an isolated context (`SilanSpace`) with optional mounted folders, notes, rules, and space-scoped memory.
+- **conversation**: a user-facing Silan conversation stream (main stream or space conversation).
+- **memory**: unified white-box records in `silan_memory_entries` with DB-enforced provenance tiers (`stated / claimed / inferred`), audit logs, and retraction/supersession semantics.
+- **note**: a structured block document (`SilanNotes`) with FTS5 search, `[[wikilinks]]`, database views, and history.
+- **partner / bot**: a reusable specialist (`silan-model` light partner or CLI-backed bot) with a living `skillNoteId`, reachable via `@partner` in-stream or in groups.
+- **work / delegation**: a tracked background execution unit (`SilanWork`), supporting `0`-mount chat, non-Git folder `file_snapshots`, or Git isolated worktree handoff.
+- **execution engine**: the underlying coding-agent runtime (`orchestration-v2`, `provider`, `checkpointing`, `vcs`, `git`), accessed from `apps/server/src/silan/` **exclusively** through `execution/port/SilanExecutionPort.ts` and `ports/HostPort.ts`.
+- **environment**: one running Silan server and the machine, filesystem, credentials, and state it owns.
+- **home / data directory**: base runtime data directory (defaults to `~/.silan` in Silan desktop/CLI; developer host instances may use `~/.t3/userdata`).
 
-When communicating, use this terminology:
+## The four ways to hurt yourself
 
-- **you** means the agent reading this file and changing Silan.
-- **we, us, and maintainers** mean the Silan maintainers you are working with.
-- **user** means the person using Silan to direct coding agents.
-- **agent** means the coding agent a user runs inside Silan. Depending on context, that may also include you.
-- **provider** means the agent runtime or harness Silan talks to, such as Codex, Claude, Cursor, or OpenCode.
-- **client** means the web or desktop UI.
-- **environment** means one running Silan server and the machine, filesystem, provider credentials, and state it owns.
-- **project** means an environment-local workspace record rooted at a directory.
-- **thread** means the durable conversation and work history for a project.
-- **turn** means one user-to-agent cycle, including follow-up work such as checkpointing.
-- **home / data directory** means the base runtime data directory (defaults to `~/.silan` in Silan desktop/CLI; developer instances on this machine may also use `~/.t3/userdata`).
+1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID matched by name, path, or worktree string. Your own process contains this worktree path in argv. Kill only a PID you captured at spawn, or the port owner from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
+2. **Writing to live userdata.** Never write to `~/.silan/userdata` or the running agent host's userdata (`~/.t3/userdata`). Reading and copying into an isolated sandbox is fine; never start a server against live userdata, open it read-write, or clean it up.
+3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks remote browsers.
+4. **Hanging commands.** Wrap remote or potentially long-running shell commands with `timeout <secs>` and redirect stdin (`< /dev/null`) so non-TTY invocations never block in `stopped` state.
 
-## The three ways to hurt yourself
+## Architecture and hard invariants
 
-1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
-2. **Writing to the live install.** Never write to the live install's userdata (`~/.silan/userdata`, or the userdata of whatever agent host you are running in — on this machine `~/.t3/userdata`). Reading it and copying from it are fine, and a good way to get real test data (see Test data). Never start a server against it, never open it read-write, never clean it up.
-3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks every remote browser.
+### Single database and single driver
 
-## Hit every surface
+- `apps/server/src/silan/` reads and writes `statev2.sqlite` exclusively via Effect `SqlClient`. Never open a second `node:sqlite` (`DatabaseSync`) connection against `statev2.sqlite`.
+- Migrations (`apps/server/src/persistence/Migrations/14x_Silan*.ts`, registered in `silanMigrations.ts`) must be allocated sequentially without gaps by one merge window at a time. Every new migration must update `SILAN_BUILD_MIGRATION_HEAD` in `SilanService.test.ts` (or its split migration test) and `reconcileV2PreviewMigration.test.ts`.
+- Store file paths in new tables as `(mount_id / root_id, rel_path)` with revision watermarks, never raw machine-local absolute paths as primary/unique keys.
 
-The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling frontend work done, walk this list and say which entries applied:
+### Strict product-vs-engine boundary
 
-- **Entry points.** A behavior reachable from the chat view is usually also reachable from Settings, the command palette, and a keybinding. Fixing one is not fixing the feature.
-- **Clients.** Web and desktop (wraps web, adds Electron shell/IPC). Shared client logic lives in `packages/client-runtime`.
-- **Providers.** Codex, Claude, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx, and ACP Registry each have an adapter. Provider-shaped features need a decision per adapter, even if the decision is "not supported here".
-- **Agents.** A capability a user can trigger is usually one an agent should reach through MCP tools, and scheduled tasks run the same paths. That only works when it is a service method, not handler code.
-- **Contracts.** Anything crossing the wire is typed in `packages/contracts`. Change the schema and the server, web, and desktop all follow.
-- **Reverse states.** If you added a way in, add the way out and the way to see it. Snooze needs unsnooze. Close needs reopen. A one-way door is a bug.
-- **Connection modes.** Local, remote/relay, and tunnel behave differently. Multi-device and multi-environment cases are real.
-- **Languages.** Silan 1 ships English (`en`) and Simplified Chinese (`zh`) only: translate new web keys in `apps/web/src/i18n/translations/{en,zh}.json` after `vp run i18n:generate` (`vp run i18n:check` gates `en` and `zh` and logs a single summary line for drift in the remaining 8 locales without failing). Keep the other locale files in place.
-- **Docs.** Check whether the change makes existing guidance inaccurate. Apply the [documentation rules](#documentation) before adding anything.
+- Silan business code under `apps/server/src/silan/` must never import directly from `orchestration-v2/`, `checkpointing/`, `provider/`, `vcs/`, `git/`, or `project/ProjectService`. Route all engine/host calls through `execution/port/SilanExecutionPort.ts` and `ports/HostPort.ts`.
+- Frontend Silan code under `apps/web/src/silan/` and `apps/web/src/components/silan/` must never call legacy T3 thread/project hooks directly.
+- Enforced automatically by `apps/server/src/silan/execution/port/SilanExecutionBoundary.test.ts` (zero bypasses).
 
-## Dev servers
+### Memory and runtime discipline
 
-- `vp i` installs. Worktrees get this from the t3.json setup script; if module resolution looks broken, it probably did not run.
-- Setup runs in the background. While `.t3/setup-running` names a live PID, wait for it and do not run `vp i`. It ends with `.t3/setup-done` or `.t3/setup-failed` (with the error tail). With no marker at all, setup never ran here, so run `vp i` yourself.
-- `vp run dev` starts server and web. In a worktree, state defaults to that worktree's gitignored `.t3`, which deliberately outranks an ambient `T3CODE_HOME` so you cannot land on shared state by accident. An explicit `--home-dir` still wins. A plain `git clone` is not a worktree: it shares `~/.t3/dev` with the main checkout and is not seeded. To isolate one, run `vp run migrate-dev-db --base-dir <clone>/.t3`, then `vp run dev --home-dir <clone>/.t3`.
-- Ports derive from the worktree path and are stable across restarts, but read the real ones from the `[dev-runner]` line since occupied ports shift.
-- Sharing over the tailnet is three steps: run `vp run dev --share` in the background, wait for the `pairingUrl:` line in its output, then give that full URL to an unpaired browser. Do not wire up `tailscale serve` by hand, open the URL yourself, or consume the user's pairing link. A browser with the reusable dev cookie can use the bare origin. If a normal one-time token was consumed, mint a fresh one with `node apps/server/src/bin.ts pair`. It carries standard scopes, while the startup URL carries admin scopes needed for Connections settings.
-- To reuse web dev auth across worktrees, configure one fixed `T3CODE_DEV_AUTH_TOKEN` in the main checkout's gitignored `.env`. The `t3.json` setup links that file into worktrees. Never commit or publish the token or a startup URL. See [Reusable dev credential](docs/operations/development.md#reusable-dev-credential).
-- Stop what you started, by the PID you tracked. See rule 1. `vp` does not pass SIGTERM on, so signalling the `vp run dev` PID alone leaves Vite and the server running. Stop the background task with your harness's own stop, which ends the whole tree.
-- Run dev servers and builds from your own shell so they end with your session. Do not detach them with `systemd-run`, `nohup`, `setsid`, or `tmux` unless the user asks for one that outlives the session. Detached servers ran for weeks and filled RAM and swap. The dev runner stops itself above `--memory-limit-gb` (half of RAM, at most 16 GiB) on Linux.
-- Need a second checkout? `git worktree add` it next to this worktree, not in `/tmp`. Remove it when done.
+- Provenance tiers (`stated / claimed / inferred`) are enforced by SQLite `CHECK` constraints and triggers (`M141`): runtime/model writes stay `inferred` (`confirmed = 0`) and never overwrite `stated` or `claimed` entries; source retraction cascades downstream to `invalidated`.
+- Never add unbounded background LLM loops over BYOK keys. Idle maintenance defaults to zero-cost local FTS5 indexing and deterministic dedupe/supersession.
+- Memory writes in foreground tool loops must enforce idempotent dedupe, supersede prior active versions of revised facts, and bound tool/write retries so a single turn cannot enter an amnesia retry storm.
+- In-stream `@partner` handoffs inject only the partner's `skillNote` + current prompt + explicit citations/retrieved context — never dump full conversation history blindly.
 
-## Test data
+### V12 monochrome UI and `@silan/stream`
 
-An empty database is a bad test. Seed your worktree's `.t3` with a copy of real data instead of pointing at live state:
-
-- The first `vp run dev` in a worktree does this for you when its database is missing and the source is at most 500 MiB. Larger sources warn and dev starts with an empty database. `--no-seed` or `T3CODE_DEV_SEED=0` skips seeding. Manual migration still accepts larger sources and may use substantial disk space before pruning.
-- Run `vp run migrate-dev-db` with your dev server stopped to refresh. It rebuilds `<worktree>/.t3/userdata/statev2.sqlite` from a read-only snapshot of `~/.t3/userdata/statev2.sqlite`, the developer's real data. It keeps recent projects and their stopped threads, and drops scheduled tasks, pending work, auth sessions, and links to other environments, so your dev server never runs the developer's agents or reaches their other machines. Raise `--projects` and `--threads-per-project` for more data.
-- Refresh `statev2.sqlite`, not `state.sqlite`. The server copies the V1 `state.sqlite` only when `statev2.sqlite` is missing.
-- Bring `secrets` and `settings.json` only if the flow under test needs them.
-- Copy in, never symlink. Data flows one way: into your sandbox, never back out.
-
-## Verifying
-
-- Before you push, run `vp run check:changed`. It runs CI's fast checks for changed files: format, lint, knip, typecheck of affected packages and dependents, tests beside changes, and the cross-file checks those miss. CI still runs the full test suites.
-- While you iterate, run `vp test run <files>`. For big files, add `-t "<name>"`.
-- Use `vp run typecheck`; it caches per package. Each package runs `effect-tsgo tsrs --noEmit`, the Rust TypeScript 7 checker with Effect's diagnostics built in. There is no `typescript` package to run.
-- Run `node -e` snippets from `apps/server` or the owning package. `effect` does not resolve from the repo root.
-- Test behavior that can break, such as orchestration and event-sourcing, provider protocol translation, auth and permission guards, persistence and migrations, external-format parsing, race fixes, and the logic a bug fix changed. Leave out tests for what types already guarantee, trivial logic, copy text, smoke runs, mock-call mirrors, callback wiring, and props rendered to static markup.
-- Extend before you add. When an existing test or table covers the behavior, add a row or an assertion there. Write a new `it` only when no case fits.
-- Test at one layer: the lowest one that fails on `main`. Do not repeat the case in a wrapper test or at each call site.
-- Write a browser test only for behavior that needs a real browser: layout and scrolling, focus and pointer input, real workers, or a component wired to its hooks. Logic a component calls gets a unit test beside it (`*.logic.test.ts`). A browser test file spends seconds in CI loading its module graph before its first test runs; a unit test takes milliseconds.
-- [Testing](docs/internals/testing.md) carries these same test rules, plus review guidance, for review bots. Change both together.
-- **Do not run repo-wide checks.** No `vp check`, no `vp run -r test`, no `vp run -r typecheck` unless I ask. CI owns the full suite.
-- Backend behavior changes ship with focused tests for that behavior.
-- Proof for a bug fix depends on the bug. Logic, data, state, and protocol bugs get a failing test first (the fewest that fail on `main` for that reason, in an existing case of the module's test file where one fits), then the fix. Purely visual bugs (spacing, colour, alignment, a layout shift) get before/after captures as their proof and no test: do not add UI tests for nitpicks, and do not ask for one in review when a capture already shows it. A server-only fix with no visible surface ships the test plus a short runtime transcript. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/operations/scenarios.md).
-- The server is event-sourced, and side effects run after the command commits. In tests, drain the effect worker (`OrchestrationEffectWorkerV2.drain`) or await the specific persisted event or `Deferred` that marks the milestone. Never wait on sleeps or polling. A test that needs a timeout to pass is wrong. Concretely:
-  - `it.effect` runs on a `TestClock`; `Effect.sleep` only advances through `TestClock.adjust`. `it.live` is wall-clock and only for subprocess or network fixtures.
-  - No `yieldNow` or `sleep` polling loops. Await the `Deferred`, take from the `Queue`, or drain the worker.
-  - No per-test timeout argument or `retry`. The project timeout is the ceiling, and flaky tests are fixed, not retried.
-  - No `performance.now()` or `Date.now()` deltas. Assert on events and counts, not elapsed time.
-  - Browser tests assert through `expect.element` or `vi.waitFor`, never `requestAnimationFrame` or `transitionend`.
-  - `vi.mock` factories must not spread a real module that pulls in Shiki or the diff workers.
-  - `it.skip` and friends need a tracking issue on the line above: `// quarantine: #1234 <why>`.
-  - Lint enforces this: `no-test-timeout-or-unreasoned-skip`, `no-frame-waits-in-browser-tests`, `no-wall-clock-in-tests`, `no-real-time-wait-in-tests`, `no-polling-loop-in-tests`.
-- Web browser tests are `*.browser.test.tsx` or `*.browser.test.ts` and render with `await using screen = await render(...)` from `apps/web/test/render.tsx`. `require-disposable-render` errors on the old patterns.
-  - Acquire what the test drives after mounting (fake timers it advances, spies it sets up after mounting) after the render, so it disposes before the unmount. Anything the first render reads comes before it.
-  - A helper that renders and then waits or clicks puts the screen in an `AsyncDisposableStack` and `move()`s it out only on success, so a failed wait still unmounts.
-  - `rerender` needs a fresh element on every call.
-  - No lifecycle hooks and no module-level mutable state. Shared mock state that `vi.mock` factories read is reset by a `setup()` call at the top of the test.
-  - `router` is on by default. Pass `router: false` only with a one-line comment saying why.
-
-  ```tsx
-  it("saves on Enter", async () => {
-    const onSave = vi.fn();
-    using _now = vi.spyOn(Date, "now").mockReturnValue(0);
-    await using screen = await render(<TitleEditor onSave={onSave} />, { router: "/threads/1" });
-    await userEvent.type(screen.getByRole("textbox"), "Title{Enter}");
-    expect(onSave).toHaveBeenCalledWith("Title");
-  });
-  ```
-
-- User-visible frontend changes should get one integrated pass in a real client via `test-t3-app`. The primary agent does this once after integrating. Subagents do not launch their own dev servers.
-
-- Real agent turns cost money. To watch a turn stream through the pipeline and UI, use the free `Replay (dev)` provider that `vp run dev` registers; [test-t3-app](.agents/skills/test-t3-app/SKILL.md) shows how to start one. Use a real provider only when the change depends on that provider's behavior, and then pick its cheapest model, such as Haiku for Claude or Luna for Codex.
-
-## Evals
-
-`evals/` checks how real models behave with Silan's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before you change that text, read [evals/README.md](evals/README.md) and run the evals it names. When you fix a model behavior bug, add a case that fails before the fix.
-
-## Pull requests
-
-- Never make a PR unless the developer explicitly asks you to do so.
-- `origin` is not always GitHub. Check `git remote get-url origin` before your first forge command and use that forge's CLI and skill.
-- Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
-- Body: the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.
-- UI changes need before/after images. Motion or timing needs a short video.
-- Upload PR evidence to GitHub. Never commit PR-only screenshots or assets such as `.github/pr-assets/`.
-- One request is one PR. Split it only when the maintainer asks. Outside contributions follow the stricter [one problem per PR](CONTRIBUTING.md#one-problem) rule.
-- When babysitting: call `watch_pull_request` and end your turn. Silan wakes you on checks, comments, or conflicts. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new. Stop when the bots are green on the latest commit.
-
-## Documentation
-
-Most code changes do not need an internal documentation change. Agents can read the code.
-
-- `docs/internals/` is for architectural decisions and their reasons, constraints that span components, and implementation traps that are hard to discover from the source. Before adding a paragraph, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
-- Do not document every feature, enumerate fields or methods, narrate control flow, maintain file catalogs, or append PR summaries. Types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
-- A local reason the code can't show goes in a short nearby code comment. Use an internal doc when the reasoning crosses boundaries or needs context the code cannot carry well. Link to the relevant source instead of copying it.
-- When a documented decision or constraint changes, rewrite or remove the affected text. Do not append another account of the new behavior. A new internal page needs a distinct, durable reason to exist.
-- `docs/user/` helps users accomplish tasks. Give each major feature a concise section explaining what it does, how to start, and anything unintuitive. A settings path is useful; descriptions of visible buttons, icons, layouts, animations, or every UI state are not. Before adding text, ask what task or decision it helps the user with.
-- Keep user docs in the shipped product's voice, without implementation details or contributor tooling. Update the relevant feature section when how to use it changes. A UI tweak does not need a documentation entry, and a new control does not need its own page.
-- `docs/operations/` holds maintainer setup, release, and debugging procedures. Keep instructions for operating an installed Silan server in the user guides.
-
-## Plans and work artifacts
-
-- Do not commit implementation plans, research notes, or agent scratch files. Keep temporary working material outside the worktree. `.plans/` is gitignored only as a safety net for legacy tooling.
-- Track active maintainer work in the GitHub issue or project item that owns it. External proposals follow `CONTRIBUTING.md` and belong in Ideas discussions.
-- A merged PR is the implementation record. Close or update its tracking item when the work lands; do not preserve a second checklist in the repository.
-
-## How it works
-
-Clients send typed WebSocket requests. The server turns them into _commands_. The _orchestrator_ (`apps/server/src/orchestration-v2/Orchestrator.ts`) serializes commands and decides _events_ without doing any I/O. The _event sink_ commits those events, the _projections_ the UI reads, the _command receipt_, and _outbox_ effects in one transaction. The _effect worker_ then runs the effects, such as starting a provider turn or capturing a checkpoint, and feeds results back as commands. Provider CLIs run as subprocesses; per-provider _adapters_ translate their native protocols into orchestration events. Each turn ends with a _checkpoint_, a hidden git ref, so the app can diff and restore.
-
-Architecture and its constraints: `docs/internals/overview.md`. Glossary: `docs/internals/glossary.md`
+- Inline interactive blocks in `SilanTimeline` go exclusively through `@silan/stream/headless` (`OPENUI_TELEMETRY_DISABLED=1`, no `@openuidev/react-ui` skin) mapped to the 5 V12 monochrome primitives: `PromptCard` (with `$variables` 0ms local switching and inline collapsed receipt), `CompareTable` (borderless `1px` horizontal rules, paired with D6 `vagueIntentGuidance.ts`), `InlineActionRow`, `ArtifactCard`, and `ReentryBriefCard`.
+- V12 visual rules: neutral monochrome surfaces, `640px` centered stream column, font weights `400/500` only, no sliders/gauges/amber left bars inside the stream, max 1 card per turn, heavy artifacts (>12 lines) open in `SilanWorkSurfacePanel`, zero idle animations.
+- `apps/web/src/components/ui` exports own their look. Pick a `variant` or `size`; do not restyle with `className` (`shadcn/no-restyle`). Layout classes belong on the parent. See [Web UI](docs/internals/web-ui.md).
 
 ## Where code lives
 
-- `apps/server` - WebSocket, orchestration, providers, checkpointing. Effect-heavy: read [Effect services](docs/internals/effect-services.md) before adding server code, and run `vpr sync:repos` to fetch `.repos/effect/LLMS.md` for the Effect library itself.
-- `apps/web` - React/Vite UI; `apps/desktop` wraps it as an Electron app.
-- `packages/contracts` - Effect/Schema contracts plus small derived helpers. No heavy runtime logic.
-- `packages/shared` - shared runtime utils, subpath exports, no barrel.
-- `packages/client-runtime` - shared client state, connection, and RPC runtime used by the web/desktop frontend.
-- `.repos/` - gitignored read-only reference checkouts fetched on demand. Run `vpr sync:repos` first whenever you need reference docs such as `.repos/effect/LLMS.md`. Prefer their patterns over invented ones, and never edit or import from them.
+- `apps/server/src/silan/` — Silan domain services: `foundation/` (spaces, conversations, credentials), `memory/` (store, consolidation, disclosure, temporal), `workspace/` (notes, FTS5), `execution/` (bots, groups, delegation, `file_snapshots`, MCP, Git handoff, `port/SilanExecutionPort.ts`), `context/`, `model/` (native Anthropic / OpenAI-compatible drivers), `runtime/` (foreground runner, tools, service), `ports/HostPort.ts`.
+- `apps/server/src/{orchestration-v2,provider,checkpointing,vcs,git}/` — underlying coding-agent engine wrapped by `SilanExecutionPort`.
+- `apps/web/src/silan/` & `apps/web/src/components/silan/` — Silan UI (stream, spaces, memory `/her`, notes `/notes`, inbox `/inbox`, settings, right workbench).
+- `apps/desktop` — Electron shell wrapping web + server runner + `safeStorage`.
+- `packages/contracts/src/silan/` — Effect/Schema wire contracts shared across server, web, desktop, and future mobile clients.
+- `packages/silan-stream/` — cross-surface headless OpenUI compiler & V12 stream schema.
+- `packages/client-runtime/` — shared client state, connection, and RPC runtime.
+- `packages/shared/` — shared runtime utils, subpath exports, no barrel.
+- `.repos/` — gitignored read-only reference checkouts (`vpr sync:repos`, e.g., `.repos/effect/LLMS.md`). Never edit or import from them.
 
-## Taste
+### Generated files and monolith rules
 
-- Complexity belongs at the adapter boundary. Orchestration stays pure, UI stays dumb.
-- Client mutations use `createEnvironmentRpcCommand`. Add protected methods to `CLIENT_GUARDED_RPC_SCOPES` in contracts and use the command's `permissionAtom` for UI availability. Grants are checked at execution against the destination environment; the server remains authoritative. Keep raw RPC clients inside `rpc/`, and extend the permission behavior tests when adding a protected method.
-- Server features are services; transports stay thin. A `ws.ts` RPC handler, HTTP route, or MCP tool decodes input, calls one service method, and maps errors. See [Effect services](docs/internals/effect-services.md).
-- `apps/web/src/components/ui` exports own their look. Pick a `variant` or `size`; do not restyle one with `className`. If none fits and the look is a generic concept, add a variant to the component; a look that belongs to one feature stays in that feature's own component, not in `components/ui`. Layout classes (width, flex, margin, position) belong on the parent. `shadcn/no-restyle` fails lint on violations. See [Web UI](docs/internals/web-ui.md).
-- Reusable Effect functions use `Effect.fn("Service.operation")` with a stable span name, not a
-  function wrapping `Effect.gen`. Keep `Effect.gen` for inline programs and layer construction.
-  Use `Effect.fnUntraced` only when spans would be too frequent (stream chunks, per-event
-  projection, tight loops) or duplicate an existing tracing boundary; explain that choice nearby.
-  Named `Effect.fn` creates a span; the unnamed form does not. Preserve existing span names and
-  options, and pass combinators as additional function-builder arguments.
-- Inferred types over annotations. `any` is the enemy.
-- Default to no comment. Write one only for a constraint, an external quirk, or an invariant the code can't show, in one line where you can and four at most. Don't restate names or signatures, narrate steps, record history, or explain the fix you just made; the PR carries that. `no-low-value-comments` enforces the length cap and the mechanical cases.
-- React effects are for synchronizing with something outside React. Derive in render and act in handlers instead of syncing state, but don't hide real lifecycle work in refs or stores to dodge one. The `no-unreasoned-state-sync` lint rule reports every effect; one that stays states its reason with `// oxlint-disable-next-line t3code/no-unreasoned-state-sync -- <why>`.
-- Our users drive agents all day and notice a dropped frame, a lying spinner, and a stale label. No continuously repainting animations; they peg the GPU on high-refresh displays.
-- If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+- **Generated files are isolated and never manually split or edited**: `**/_generated/**`, `**/*.gen.ts`, `**/*.generated.ts`, `**/*.graphql.ts`, and GraphQL schemas (`packages/source-control-github/schema/**`, `packages/issue-tracker-linear/schema/**`, `apps/server/schema/**`). Marked `linguist-generated` in `.gitattributes`.
+- **Source monoliths**: Silan source files stay `≤ 1,000` lines (enforced by `SilanExecutionBoundary.test.ts` ratchet). Split oversized files alongside the active module you are modifying rather than growing them.
+- **Test monoliths**: When editing or adding coverage around large test suites (e.g., `SilanService.test.ts`, `SilanBotService.test.ts`), split by domain into focused test files rather than appending endlessly to a multi-thousand-line file.
 
-## Additional tips
+## Hit every surface
 
-- Security is important, but should not be over-indexed on, especially for dev mode/maintainer-only features.
-- Before a security audit or triaging a vulnerability report, read [SECURITY.md](SECURITY.md) for the trust model and what is intended.
+Before calling user-facing work done, check which surfaces apply:
+
+- **Entry points**: main stream, space page, `/her` memory & drawer, `/notes`, `/inbox`, settings, command palette (`Cmd+K`), keybindings.
+- **Clients**: Web and Desktop (Electron shell/IPC); shared logic in `packages/client-runtime`.
+- **Execution modes**: `0`-mount chat, non-Git local folder (`file_snapshots`), Git worktree handoff, and `silan-model` light partners vs CLI-backed bots.
+- **Agents & MCP**: expose capabilities through service methods (not transport handlers) so RPC, HTTP, MCP tools, and scheduled work share one path.
+- **Contracts**: wire types live in `packages/contracts`; update schema first.
+- **Reverse states**: every way in needs a way out and a way to inspect it (pause ↔ resume, block ↔ unblock, accept ↔ merge/undo, hide ↔ restore).
+- **Connection modes**: local, LAN/Tailscale, and Silan Connect relay.
+- **Languages**: Silan 1 ships English (`en`) and Simplified Chinese (`zh`) only. Run `vp run i18n:generate`, translate new keys in `apps/web/src/i18n/translations/{en,zh}.json`, and verify `vp run i18n:check` (zero English UI residue in `zh` mode). Keep the other 8 locale files in place.
+- **Docs**: update `docs/` only when existing guidance becomes inaccurate.
+
+## Dev servers and test data
+
+- `vp i` installs dependencies. Worktrees run setup in the background; if `.t3/setup-running` names a live PID, wait for `.t3/setup-done` (or `.t3/setup-failed`). Run `vp i` only if no marker exists.
+- `vp run dev` starts server and web. In a worktree, state defaults to that worktree's gitignored `.t3` (outranking ambient `T3CODE_HOME`; explicit `--home-dir` still wins). For a plain `git clone`, isolate with `vp run migrate-dev-db --base-dir <clone>/.t3` then `vp run dev --home-dir <clone>/.t3`.
+- Read actual ports from the `[dev-runner]` output line.
+- Share over tailnet via `vp run dev --share`, wait for `pairingUrl:`, and hand that URL to an unpaired browser without consuming it yourself. Mint extra standard-scope tokens with `node apps/server/src/bin.ts pair`.
+- Stop background dev servers with your harness's task stop (killing `vp` alone orphans Vite/server). Never detach dev servers with `nohup`, `setsid`, `tmux`, or `systemd-run` unless explicitly asked.
+- Seed test data from a read-only snapshot via `vp run migrate-dev-db` (with dev server stopped); it refreshes `<worktree>/.t3/userdata/statev2.sqlite` (not `state.sqlite`) while stripping scheduled tasks, pending work, auth sessions, and environment links. Copy in, never symlink.
+
+## Verifying and Definition of Done
+
+"Code written" is not done. Done means: committed on a clean branch/worktree + checks/tests/evals passing + verified in real preview/browser when user-facing.
+
+- Before pushing or merging, run `vp run check:changed` (format, lint, knip, affected typecheck, related tests, cross-file checks).
+- While iterating, run `vp test run <files>` (with `-t "<name>"` for large files) and `vp run typecheck` (`effect-tsgo tsrs --noEmit`).
+- Run `node -e` snippets from `apps/server` or the owning package (`effect` does not resolve from repo root).
+- **Do not run repo-wide checks** (`vp check`, `vp run -r test`, `vp run -r typecheck`) unless explicitly requested; CI owns the full suite.
+- Test behavior that can break (orchestration/event-sourcing, memory invariants, auth/permission guards, persistence/migrations, provider protocol translation, race/retry fixes). Extend existing test tables before adding new `it` blocks; test at the lowest layer that fails on `main`.
+- Prefer unit tests (`*.logic.test.ts`) over browser tests (`*.browser.test.tsx`) unless real browser layout, focus, pointer input, or mounted hooks are required. Keep [Testing](docs/internals/testing.md) in sync.
+- Deterministic async tests only: drain effect workers or await persisted events/`Deferred`/`Queue`; `it.effect` uses `TestClock` (`it.live` only for subprocess/network fixtures). No sleeps, polling loops, wall-clock deltas, per-test timeouts, or `retry`. Unreasoned `it.skip` requires `// quarantine: #1234 <why>`.
+- Web browser tests render with `await using screen = await render(...)` from `apps/web/test/render.tsx` (`require-disposable-render`). No lifecycle hooks or module-level mutable state; reset shared mock state via `setup()` at top of test.
+- User-visible frontend changes get one integrated pass in a real client via `test-t3-app` by the primary coordinator (subagents do not launch dev servers). Use the free `Replay (dev)` provider unless real provider behavior is under test.
+- **Evals**: before changing model-facing prompts, tool schemas/descriptions, or title generation, read [evals/README.md](evals/README.md) and run the relevant evals (`silan-continuity`, `mcp-tool-use`, `inline-ui-restraint`, `secrets-safety`, etc.). Add a failing case when fixing a model behavior bug.
+
+## Coding taste
+
+- Complexity belongs at the adapter/port boundary. Orchestration and domain stores stay pure; UI stays thin.
+- Client mutations use `createEnvironmentRpcCommand`, declare protected methods in `CLIENT_GUARDED_RPC_SCOPES`, and gate UI with `permissionAtom`. Keep raw RPC clients inside `rpc/`.
+- Server features are Effect services; transports (`ws.ts`, HTTP routes, MCP tools) decode input, call one service method, and map errors. See [Effect services](docs/internals/effect-services.md).
+- Reusable Effect functions use `Effect.fn("Service.operation")` with a stable span name (not a wrapper around `Effect.gen`). Use `Effect.fnUntraced` only for high-frequency loops/chunks/projections with a brief nearby reason.
+- Prefer inferred types over redundant annotations; avoid `any`.
+- Default to no comment. Write short comments (1–4 lines max) only for constraints, external quirks, or non-obvious invariants (`no-low-value-comments`).
+- React `useEffect` is only for external synchronization; derive in render and act in handlers. Any remaining effect explains why with `// oxlint-disable-next-line t3code/no-unreasoned-state-sync -- <why>`.
+- If a rule here conflicts with the task, call it out explicitly and get sign-off before breaking it.
+
+## Branches, PRs, and documentation
+
+- **Delete merged branches immediately** once merged to `main`; keep only active unmerged worktree branches.
+- Never open a PR, push, or cut a release tag unless explicitly instructed.
+- Check `git remote get-url origin` before forge commands. Use conventional commit titles (`fix(silan): ...`, `feat(web): ...`), upload PR media to GitHub (never commit `.github/pr-assets/`), and keep temporary plans/scratch outside the public repo (never commit `.plans/` or internal roadmaps).
+- `docs/internals/` records cross-boundary architectural decisions and traps (not code narration or file catalogs); `docs/user/` helps users accomplish tasks in Silan's voice; `docs/operations/` holds maintainer procedures.
+- Before triaging a security report, read [SECURITY.md](SECURITY.md).
