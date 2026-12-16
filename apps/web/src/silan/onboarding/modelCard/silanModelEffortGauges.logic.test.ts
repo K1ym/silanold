@@ -4,33 +4,37 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   STANDARD_FIVE_TIER_EFFORTS,
   applyReasoningOptionChoice,
-  computeLinearEffortGaugeProfile,
   findReasoningOptionDescriptor,
   normalizeSilanEffortToFiveTier,
   resolveDescriptorEffortControl,
+  resolveEffortPace,
   standardEffortToTierIndex,
 } from "./silanModelEffortGauges.logic";
 
 describe("silanModelEffortGauges.logic", () => {
-  it("computes monotonic 3-column continuous gauge profiles across the 5 thinking tiers", () => {
-    const profiles = STANDARD_FIVE_TIER_EFFORTS.map((tier) =>
-      computeLinearEffortGaugeProfile("gpt-6.2-sol", standardEffortToTierIndex(tier)),
+  it("labels the 5 thinking tiers qualitatively instead of fabricated scores", () => {
+    const paces = STANDARD_FIVE_TIER_EFFORTS.map((tier) =>
+      resolveEffortPace(standardEffortToTierIndex(tier)),
     );
-
-    expect(profiles.map((p) => p.depthScore)).toEqual([34, 54, 72, 88, 98]);
-    expect(profiles.map((p) => p.latencyLabel)).toEqual([
-      "~0.6s",
-      "~0.9s",
-      "~1.4s",
-      "~1.9s",
-      "~3.8s",
-    ]);
-    expect(profiles.map((p) => p.costLabel)).toEqual(["0.7×", "1.0×", "1.5×", "2.2×", "3.4×"]);
-
-    const geminiHigh = computeLinearEffortGaugeProfile("gemini-4-carbon", 3);
-    const opusHigh = computeLinearEffortGaugeProfile("claude-opus-5.5", 3);
-    expect(geminiHigh.latencyPercent).toBeLessThan(opusHigh.latencyPercent);
-    expect(opusHigh.depthScore).toBeGreaterThan(geminiHigh.depthScore);
+    expect(paces).toEqual(["faster", "faster", "balanced", "deeper", "deeper"]);
+    // No numeric quality, latency, or price fields survive on the resolved control.
+    const control = resolveDescriptorEffortControl({
+      descriptors: [
+        {
+          id: "effort",
+          type: "select",
+          label: "Effort",
+          options: [
+            { id: "low", label: "Low" },
+            { id: "high", label: "High" },
+          ],
+        },
+      ],
+      currentOptions: undefined,
+    });
+    expect(control?.pace).toBe("deeper");
+    expect(Object.keys(control ?? {})).not.toContain("gaugeProfile");
+    expect(JSON.stringify(control)).not.toMatch(/\/ 100|×|~\d/u);
   });
 
   it("normalizes default and minimal Silan reasoning efforts cleanly to the 5-tier scale", () => {
@@ -93,6 +97,6 @@ describe("silanModelEffortGauges.logic", () => {
     expect(afterSelect?.activeChoiceId).toBe("xhigh");
     expect(afterSelect?.activeTierIndex).toBe(4);
     expect(afterSelect?.isExplicitlySelected).toBe(true);
-    expect(afterSelect?.gaugeProfile.depthScore).toBe(98);
+    expect(afterSelect?.pace).toBe("deeper");
   });
 });

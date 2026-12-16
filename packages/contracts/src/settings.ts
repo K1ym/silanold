@@ -1908,7 +1908,7 @@ export const ServerSettings = Schema.Struct({
   secretProviders: Schema.Record(SecretProviderId, SecretProviderConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  telemetryEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  telemetryEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 
   networkProxyUrl: NetworkProxyUrl.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   networkNoProxy: NetworkNoProxy.pipe(

@@ -1,5 +1,6 @@
 import type { SilanObjectRef, SilanRunId } from "@t3tools/contracts/silan/domain";
 import { hasSilanErrorTag } from "@t3tools/client-runtime/state/silan";
+import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ArrowUpIcon, NotebookPenIcon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
@@ -263,6 +264,7 @@ export function SilanComposerToolbar({
   sendDisabled,
   submitLabel,
   canInterruptSend,
+  modelSetupSearch,
   onPickFiles,
   onRetryOrContinue,
   onStop,
@@ -287,6 +289,7 @@ export function SilanComposerToolbar({
   readonly sendDisabled: boolean;
   readonly submitLabel: string;
   readonly canInterruptSend?: boolean | undefined;
+  readonly modelSetupSearch?: { readonly machine?: string } | undefined;
   readonly onPickFiles: () => void;
   readonly onRetryOrContinue: (runId: SilanRunId) => void;
   readonly onStop: () => void;
@@ -323,6 +326,30 @@ export function SilanComposerToolbar({
               shortcut: modEnterShortcut,
               $context: "silan composer streaming status",
             })}
+          </span>
+        ) : !modelConfigured ? (
+          <span
+            data-testid="silan-composer-unconfigured-hint"
+            className="inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
+            role="status"
+          >
+            <span className="truncate">
+              {gt("No model set up yet. Messages are saved here, not sent.", {
+                $context: "silan composer unconfigured hint",
+              })}
+            </span>
+            <InlineButton
+              tone="default"
+              render={
+                <Link
+                  to="/settings/silan-model"
+                  search={modelSetupSearch ?? {}}
+                  hash="silan-model"
+                />
+              }
+            >
+              {gt("Set up a model", { $context: "silan composer unconfigured hint action" })}
+            </InlineButton>
           </span>
         ) : null}
       </div>

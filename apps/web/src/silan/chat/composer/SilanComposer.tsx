@@ -52,6 +52,7 @@ import {
 import { useComposerAttachments } from "../attachments/useComposerAttachments";
 import { ComposerMentionPopover } from "../attachments/ComposerMentionPopover";
 import { useComposerMentions } from "../attachments/useComposerMentions";
+import { silanSettingsSearch } from "../../shell/silanSearch";
 import { SilanComposerSecretBar } from "../credentials/SilanComposerSecretBar";
 import { noRun } from "../state";
 import type { SilanOptimisticUserMessage } from "../types";
@@ -479,7 +480,7 @@ export function SilanComposer({
         : replying
           ? gt("Add to queue")
           : modelConfigured
-            ? gt("Send message")
+            ? gt("Send", { $context: "silan composer send button" })
             : gt("Save message");
 
   const hasRetryOrContinue =
@@ -718,6 +719,7 @@ export function SilanComposer({
           stopping={stopping}
           sendDisabled={sendDisabled}
           submitLabel={submitLabel}
+          modelSetupSearch={silanSettingsSearch(explicitEnvironmentId)}
           canInterruptSend={Boolean(
             replying &&
             !showPendingBanner &&

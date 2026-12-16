@@ -10,6 +10,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type { SilanRunScope } from "../foundation/SilanRunStore.ts";
 
 const SILAN_REENTRY_GAP_MS = 12 * 60 * 60 * 1000;
+const SILAN_REENTRY_UPCOMING_MS = 24 * 60 * 60 * 1000;
 const REENTRY_ITEM_LIMIT = 4;
 
 export type SilanReentryItemKind =
@@ -18,6 +19,7 @@ export type SilanReentryItemKind =
   | "pendingProposal"
   | "credentialRequest"
   | "dueMemory"
+  | "upcomingMemory"
   | "queuedMessage";
 
 export interface SilanReentryBriefItem {
@@ -34,6 +36,50 @@ export interface SilanReentryBrief {
 const clip = (text: string | null, max = 120) =>
   (text ?? "").replace(/\s+/gu, " ").trim().slice(0, max);
 
+const loadTemporalItems = Effect.fn("SilanReentryBrief.temporal")(function* (
+  sql: SqlClient.SqlClient,
+  scope: SilanRunScope,
+  window: { readonly previousIso: string; readonly nowIso: string; readonly upcomingIso: string },
+) {
+  const { previousIso, nowIso, upcomingIso } = window;
+  const rows = yield* sql<{
+    readonly id: string;
+    readonly summary: string | null;
+    readonly dueSoon: number;
+  }>`
+    SELECT t.lineage_id AS id, e.summary AS summary,
+      CASE WHEN COALESCE(t.next_remind_at, t.due_at) > ${nowIso} THEN 1 ELSE 0 END AS dueSoon
+    FROM silan_memory_temporal t
+    JOIN silan_memory_entries e
+      ON e.environment_id = t.environment_id
+      AND e.owner_scope = t.owner_scope
+      AND e.lineage_id = t.lineage_id
+      AND e.status = 'active'
+    WHERE t.environment_id = ${scope.environmentId}
+      AND t.owner_scope = ${scope.ownerScope}
+      AND t.time_status IN ('todo', 'in_progress')
+      AND (
+        (t.due_at IS NOT NULL AND t.due_at > ${previousIso} AND t.due_at <= ${upcomingIso})
+        OR (t.next_remind_at IS NOT NULL AND t.next_remind_at > ${previousIso}
+          AND t.next_remind_at <= ${upcomingIso})
+      )
+    ORDER BY COALESCE(t.next_remind_at, t.due_at) ASC
+    LIMIT ${REENTRY_ITEM_LIMIT * 2}
+  `;
+  const due: SilanReentryBriefItem[] = [];
+  const upcoming: SilanReentryBriefItem[] = [];
+  for (const row of rows) {
+    const target = row.dueSoon === 1 ? upcoming : due;
+    if (target.length >= REENTRY_ITEM_LIMIT) continue;
+    target.push({
+      kind: row.dueSoon === 1 ? "upcomingMemory" : "dueMemory",
+      id: row.id,
+      summary: clip(row.summary) || "temporal memory",
+    });
+  }
+  return [...due, ...upcoming];
+});
+
 export const loadReentryBrief = Effect.fn("SilanReentryBrief.load")(function* (
   sql: SqlClient.SqlClient,
   scope: SilanRunScope,
@@ -46,8 +92,13 @@ export const loadReentryBrief = Effect.fn("SilanReentryBrief.load")(function* (
   if (gapMs < SILAN_REENTRY_GAP_MS) return undefined;
   const previousIso = DateTime.formatIso(DateTime.makeUnsafe(previousMs));
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(options.nowMs));
+  const upcomingIso = DateTime.formatIso(
+    DateTime.makeUnsafe(options.nowMs + SILAN_REENTRY_UPCOMING_MS),
+  );
 
+  // Time-sensitive items lead the brief so a returning user sees them first.
   const items: SilanReentryBriefItem[] = [];
+  items.push(...(yield* loadTemporalItems(sql, scope, { previousIso, nowIso, upcomingIso })));
 
   const proposalRows = yield* sql<{ readonly id: string; readonly title: string | null }>`
     SELECT w.id AS id, json_extract(w.work_json, '$.title') AS title
@@ -130,33 +181,6 @@ export const loadReentryBrief = Effect.fn("SilanReentryBrief.load")(function* (
     });
   }
 
-  const dueRows = yield* sql<{ readonly id: string; readonly summary: string | null }>`
-    SELECT t.lineage_id AS id, e.summary AS summary
-    FROM silan_memory_temporal t
-    JOIN silan_memory_entries e
-      ON e.environment_id = t.environment_id
-      AND e.owner_scope = t.owner_scope
-      AND e.lineage_id = t.lineage_id
-      AND e.status = 'active'
-    WHERE t.environment_id = ${scope.environmentId}
-      AND t.owner_scope = ${scope.ownerScope}
-      AND t.time_status IN ('todo', 'in_progress')
-      AND (
-        (t.due_at IS NOT NULL AND t.due_at > ${previousIso} AND t.due_at <= ${nowIso})
-        OR (t.next_remind_at IS NOT NULL AND t.next_remind_at > ${previousIso}
-          AND t.next_remind_at <= ${nowIso})
-      )
-    ORDER BY COALESCE(t.due_at, t.next_remind_at) ASC
-    LIMIT ${REENTRY_ITEM_LIMIT}
-  `;
-  for (const row of dueRows) {
-    items.push({
-      kind: "dueMemory",
-      id: row.id,
-      summary: clip(row.summary) || "temporal memory",
-    });
-  }
-
   const queuedRows = yield* sql<{ readonly id: string; readonly content: string | null }>`
     SELECT queued_message_id AS id, substr(content, 1, 160) AS content
     FROM silan_queued_messages
@@ -195,6 +219,7 @@ const ITEM_LABELS: Record<SilanReentryItemKind, string> = {
   pendingProposal: "proposal awaiting decision",
   credentialRequest: "credential request awaiting decision",
   dueMemory: "came due while away",
+  upcomingMemory: "due or reminding within the next 24h",
   queuedMessage: "queued message",
 };
 
@@ -209,6 +234,11 @@ export function formatReentryBriefContext(brief: SilanReentryBrief): string {
   return [
     `The user is returning after ~${gapHours}h away. Since their last message:`,
     ...lines,
+    ...(brief.items.some((item) => item.kind === "dueMemory" || item.kind === "upcomingMemory")
+      ? [
+          "Lead with the due and upcoming time items in plain words. Reminders only alert while Silan is open, so a missed one is expected after time away.",
+        ]
+      : []),
     "Acknowledge briefly if relevant; do not act on any of it without the user's direction.",
   ].join("\n");
 }

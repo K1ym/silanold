@@ -336,6 +336,22 @@ export function describeSilanRunFailure(
         kind,
         actions: [...retryOrContinue("retry"), "settings"],
       };
+    case "modelOverloaded":
+    case "networkError":
+      return {
+        kind,
+        actions: retryOrContinue("retry"),
+      };
+    case "modelAuthFailed":
+      return {
+        kind,
+        actions: [...retryOrContinue("retry"), "settings"],
+      };
+    case "modelNotFound":
+      return {
+        kind,
+        actions: [...retryOrContinue("retry"), "changeModel"],
+      };
     case "invalidResponse":
       return {
         kind,

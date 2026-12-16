@@ -107,6 +107,7 @@ export function ModelLayer2Section({
   modelPlaceholder,
   pickerQuery,
   pickerModels,
+  recommendedModels,
   filteredPickerModels,
   selectedModels,
   manualInputOpen,
@@ -142,6 +143,7 @@ export function ModelLayer2Section({
   readonly modelPlaceholder: string;
   readonly pickerQuery: string;
   readonly pickerModels: ReadonlyArray<string>;
+  readonly recommendedModels: ReadonlyArray<string>;
   readonly filteredPickerModels: ReadonlyArray<string>;
   readonly selectedModels: ReadonlyArray<string>;
   readonly manualInputOpen: boolean;
@@ -367,6 +369,11 @@ export function ModelLayer2Section({
                         {modelId}
                       </span>
                     </button>
+                    {recommendedModels.includes(modelId) ? (
+                      <span className="shrink-0 rounded-sm px-1.5 py-0.5 text-2xs leading-none text-foreground ring-1 ring-inset ring-border">
+                        <T context="model picker tag">Recommended</T>
+                      </span>
+                    ) : null}
                     {caps.vision ? (
                       <span className="shrink-0 rounded-sm bg-silan-mist px-1.5 py-0.5 text-2xs leading-none text-muted-foreground">
                         <T context="model capability tag">Vision</T>

@@ -2,25 +2,29 @@ import type { MergedUsage } from "@t3tools/shared/usageMerge";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  INITIAL_SILAN_USAGE_CHART_SELECTION,
-  INITIAL_USAGE_CHART_POINTER_DRAG_STATE,
   aggregateSilanSevenDayUsage,
   aggregateUnifiedSilanUsage,
-  beginUsageChartPointerDrag,
-  classifyQuotaProbeError,
-  clearUsageChartClickSuppression,
-  computeBarHeightPx,
-  consumeUsageChartBarClick,
-  endUsageChartPointerDrag,
   enumerateLastSevenLocalDays,
+} from "./silanUsage.logic";
+import {
+  classifyQuotaProbeError,
+  computeBarHeightPx,
   formatSilanCacheHitRate,
   formatSilanCompactTokens,
   formatSilanCostUsd,
+} from "./silanUsageFormat.logic";
+import {
+  INITIAL_SILAN_USAGE_CHART_SELECTION,
+  INITIAL_USAGE_CHART_POINTER_DRAG_STATE,
+  beginUsageChartPointerDrag,
+  clearUsageChartClickSuppression,
+  consumeUsageChartBarClick,
+  endUsageChartPointerDrag,
   isUsageChartSelectionLocked,
   moveUsageChartPointerDrag,
   reduceUsageChartSelection,
   resolveUsageChartActiveBucketIndex,
-} from "./silanUsage.logic";
+} from "./usageChart/silanUsageChartInteraction.logic";
 
 describe("silanUsage.logic", () => {
   const referenceDate = new Date(2026, 10, 24, 15, 0, 0);

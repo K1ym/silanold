@@ -649,9 +649,9 @@ describe("Silan first-output timeout contract", () => {
     expect(delegation).not.toHaveProperty("projectDirectories");
   });
 
-  it("defaults telemetryEnabled to true and allows client settings patches", () => {
-    expect(decodeServerSettings({}).telemetryEnabled).toBe(true);
-    expect(decodeServerSettings({ telemetryEnabled: false }).telemetryEnabled).toBe(false);
+  it("defaults telemetryEnabled to false and allows client settings patches", () => {
+    expect(decodeServerSettings({}).telemetryEnabled).toBe(false);
+    expect(decodeServerSettings({ telemetryEnabled: true }).telemetryEnabled).toBe(true);
     expect(decodeServerSettingsPatch({ telemetryEnabled: false })).toEqual({
       telemetryEnabled: false,
     });

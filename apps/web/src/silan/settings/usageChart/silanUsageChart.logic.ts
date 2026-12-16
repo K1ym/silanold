@@ -1,13 +1,15 @@
+import type {
+  SilanActorUsageSummary,
+  SilanUnifiedUsageSummary,
+  SilanUsageMode,
+  SilanUsagePeriod,
+  SilanUsageTimeBucket,
+} from "../silanUsage.logic";
 import {
   formatSilanCacheHitRate,
   formatSilanCompactTokens,
   formatSilanCostUsd,
-  type SilanActorUsageSummary,
-  type SilanUnifiedUsageSummary,
-  type SilanUsageMode,
-  type SilanUsagePeriod,
-  type SilanUsageTimeBucket,
-} from "../silanUsage.logic";
+} from "../silanUsageFormat.logic";
 
 export const USAGE_SVG_VIEWBOX_WIDTH = 640;
 export const USAGE_SVG_VIEWBOX_HEIGHT = 160;

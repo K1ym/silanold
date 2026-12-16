@@ -5,18 +5,16 @@ import type {
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 
-import { SilanEffortFrontierPlot } from "../../../components/silan/viz";
 import { cn } from "../../../lib/utils";
 import {
   STANDARD_FIVE_TIER_EFFORTS,
   applyReasoningOptionChoice,
-  computeLinearEffortGaugeProfile,
   normalizeSilanEffortToFiveTier,
   resolveDescriptorEffortControl,
+  resolveEffortPace,
   standardEffortToTierIndex,
   type EffortCapsuleSegment,
-  type EffortGaugeTierIndex,
-  type LinearEffortGaugeProfile,
+  type EffortPace,
   type StandardFiveTierEffort,
 } from "./silanModelEffortGauges.logic";
 
@@ -43,15 +41,6 @@ type SilanEffortLinearGaugesProps =
       readonly onOptionsChange: (options: ReadonlyArray<ProviderOptionSelection>) => void;
     };
 
-function parseLatencySeconds(label: string, fallbackIndex: number): number {
-  const match = /(\d+(?:\.\d+)?)/.exec(label);
-  if (match?.[1]) {
-    const parsed = Number(match[1]);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  }
-  return [0.7, 1.0, 1.4, 1.9, 3.4][fallbackIndex] ?? 1.6;
-}
-
 export function SilanModelEffortLinearGauges(props: SilanEffortLinearGaugesProps) {
   const gt = useGT();
 
@@ -72,20 +61,18 @@ export function SilanModelEffortLinearGauges(props: SilanEffortLinearGaugesProps
 
   let segments: ReadonlyArray<EffortCapsuleSegment>;
   let activeId: string;
-  let activeTierIdx: EffortGaugeTierIndex;
-  let gaugeProfile: LinearEffortGaugeProfile;
+  let pace: EffortPace;
   let handleSelect: (segmentId: string) => void;
 
   if (props.mode === "silan") {
     const activeTier = normalizeSilanEffortToFiveTier(props.effort, props.modelId);
     activeId = activeTier;
-    activeTierIdx = standardEffortToTierIndex(activeTier);
     segments = STANDARD_FIVE_TIER_EFFORTS.map((tier) => ({
       id: tier,
       tierIndex: standardEffortToTierIndex(tier),
       standardEffort: tier,
     }));
-    gaugeProfile = computeLinearEffortGaugeProfile(props.modelId, activeTierIdx);
+    pace = resolveEffortPace(standardEffortToTierIndex(activeTier));
     handleSelect = (segmentId: string) => {
       if (props.disabled) return;
       if ((STANDARD_FIVE_TIER_EFFORTS as ReadonlyArray<string>).includes(segmentId)) {
@@ -101,8 +88,7 @@ export function SilanModelEffortLinearGauges(props: SilanEffortLinearGaugesProps
     if (!resolved) return null;
     segments = resolved.segments;
     activeId = resolved.activeChoiceId;
-    activeTierIdx = resolved.activeTierIndex;
-    gaugeProfile = resolved.gaugeProfile;
+    pace = resolved.pace;
     handleSelect = (segmentId: string) => {
       if (props.disabled) return;
       props.onOptionsChange(
@@ -124,25 +110,11 @@ export function SilanModelEffortLinearGauges(props: SilanEffortLinearGaugesProps
     return segment.rawLabel ?? segment.id;
   });
 
-  const activeSegmentPosition = Math.max(
-    0,
-    segments.findIndex((seg) => seg.id === activeId),
-  );
-
-  const frontierPoints = segments.map((segment, idx) => {
-    const profile = computeLinearEffortGaugeProfile(props.modelId, segment.tierIndex);
-    const label = segmentLabels[idx] ?? segment.rawLabel ?? segment.id;
-    return {
-      tierId: segment.id,
-      tierLabel: label,
-      latencySeconds: parseLatencySeconds(profile.latencyLabel, idx),
-      qualityScore: profile.depthScore,
-      costMultiplierLabel: profile.costLabel,
-    };
-  });
-
-  const displayName =
-    (props.modelTitle ?? props.modelId ?? gt("Model")).split("/").pop() ?? "Model";
+  const paceLabel = {
+    faster: gt("Faster", { $context: "model thinking pace" }),
+    balanced: gt("Balanced", { $context: "model thinking pace" }),
+    deeper: gt("Deeper", { $context: "model thinking pace" }),
+  }[pace];
 
   return (
     <div
@@ -194,75 +166,20 @@ export function SilanModelEffortLinearGauges(props: SilanEffortLinearGaugesProps
         </div>
       </div>
 
-      {!props.compact && frontierPoints.length >= 2 ? (
-        <div className="rounded-xl bg-silan-mist px-3 py-2.5">
-          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2 text-2xs text-muted-foreground">
-            <span>
-              <T>Quality vs. wait time</T>
-            </span>
-            <span>
-              <T>Higher is sharper · right waits longer</T>
-            </span>
-          </div>
-          <SilanEffortFrontierPlot
-            ariaLabel={gt("Quality and response speed across thinking depths")}
-            recommendedZoneLabel={gt("Recommended balance")}
-            fastAxisLabel={gt("~0.7s (fast)")}
-            balancedAxisLabel={gt("~1.9s (balanced)")}
-            deepAxisLabel={gt("~3.6s (deep)")}
-            series={[
-              {
-                id: props.modelId ?? "active-model",
-                label: displayName,
-                activeTierIndex: activeSegmentPosition,
-                strokeColor: "var(--silan-action)",
-                points: frontierPoints,
-              },
-            ]}
-          />
-        </div>
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <p
+        data-testid="effort-gauge-pace"
+        className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground"
+      >
+        <span className="font-medium text-foreground">{paceLabel}</span>
+        {props.compact ? null : (
           <span>
-            <T>Quality</T>
+            <T>
+              Higher tiers think longer before replying. Actual speed and cost depend on the
+              provider.
+            </T>
           </span>
-          <span
-            data-silan-mono=""
-            data-testid="effort-gauge-depth-val"
-            className="font-medium text-foreground"
-          >
-            {gaugeProfile.depthScore} / 100
-          </span>
-        </span>
-
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <span>
-            <T>Response wait</T>
-          </span>
-          <span
-            data-silan-mono=""
-            data-testid="effort-gauge-latency-val"
-            className="font-medium text-foreground"
-          >
-            {gaugeProfile.latencyLabel}
-          </span>
-        </span>
-
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <span>
-            <T>Cost</T>
-          </span>
-          <span
-            data-silan-mono=""
-            data-testid="effort-gauge-cost-val"
-            className="font-medium text-foreground"
-          >
-            {gaugeProfile.costLabel}
-          </span>
-        </span>
-      </div>
+        )}
+      </p>
     </div>
   );
 }

@@ -492,7 +492,8 @@ it("renders 4px continuous linear thinking gauges for ready providers with optio
     { router: "/welcome" },
   );
 
-  await expect.element(screen.getByTestId("effort-gauge-depth-val")).toHaveTextContent("72 / 100");
+  await expect.element(screen.getByTestId("effort-gauge-pace")).toHaveTextContent("Balanced");
+  await expect.element(screen.getByText("72 / 100")).not.toBeInTheDocument();
   const tierGroup = screen.getByRole("radiogroup", { name: "GPT-5.4 Codex thinking tier" });
   await userEvent.click(tierGroup.getByRole("radio", { name: "Max" }));
 

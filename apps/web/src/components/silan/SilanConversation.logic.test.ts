@@ -204,6 +204,18 @@ it("chooses failure explanations and recovery actions from run status and activi
     actions: ["continueNewTurn", "settings"],
   });
 
+  for (const [failure, actions] of [
+    ["modelOverloaded", ["retry"]],
+    ["networkError", ["retry"]],
+    ["modelAuthFailed", ["retry", "settings"]],
+    ["modelNotFound", ["retry", "changeModel"]],
+  ] as const) {
+    expect(describeSilanRunFailure({ status: "failed", failure }, ready)).toEqual({
+      kind: failure,
+      actions,
+    });
+  }
+
   expect(
     describeSilanRunFailure(
       {

@@ -11,7 +11,7 @@ import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
 import type { SilanRunSummary } from "@t3tools/contracts/silan/protocol";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -22,6 +22,7 @@ import { silan } from "../../../state/silan";
 import type { ChatFileAttachment } from "../../../types";
 import type { SilanCitationEntity, SilanEntityPauseState } from "../stream/SilanEntityChip";
 import { formatSilanTraceVerb, SilanTraceExpandedItem } from "./SilanTraceExpandedItem";
+import { isSilanThoughtHeadingReadable } from "./silanTraceHumanize.logic";
 import {
   projectSilanTurnTrace,
   type SilanLiveToolInput,
@@ -113,6 +114,7 @@ export function SilanTurnTrace({
   readonly forceSettled?: boolean | undefined;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const spacesSupported = useAtomValue(
     typeof silan.spacesCapability === "function"
@@ -240,11 +242,8 @@ export function SilanTurnTrace({
       clauses.push(gt("Dispatched check"));
     }
     if (metrics.failedToolCount > 0) {
-      clauses.push(
-        gt("{count, plural, one {# tool error} other {# tool errors}}", {
-          count: metrics.failedToolCount,
-        }),
-      );
+      // Never surface raw error counts; the expanded trace explains each step.
+      clauses.push(gt("Some steps didn't go through", { $context: "silan trace summary" }));
     } else if (clauses.length === 0 && metrics.otherToolCount > 0) {
       clauses.push(
         gt("{count, plural, one {Used # tool} other {Used # tools}}", {
@@ -259,7 +258,9 @@ export function SilanTurnTrace({
     if (trace.stage === "thinking") {
       if (trace.preSpeechHint) {
         if (trace.preSpeechHint.kind === "thoughtHeading") {
-          return trace.preSpeechHint.text;
+          return isSilanThoughtHeadingReadable(trace.preSpeechHint.text, locale)
+            ? trace.preSpeechHint.text
+            : gt("Thinking…");
         }
         if (trace.preSpeechHint.kind === "step") {
           return `${trace.preSpeechHint.text}…`;

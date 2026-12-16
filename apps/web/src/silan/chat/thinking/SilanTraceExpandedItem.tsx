@@ -41,6 +41,7 @@ import {
   type SilanEntityPauseState,
 } from "../stream/SilanEntityChip";
 import { SilanThoughtMarkdown } from "./SilanThoughtMarkdown";
+import { classifySilanToolError } from "./silanTraceHumanize.logic";
 import { PAGINATED_DOC_EXT_RE } from "./silanTraceToolMap.logic";
 import type {
   SilanTraceItem,
@@ -135,7 +136,7 @@ export function formatSilanTraceVerb(
     case "calledTool":
       return gt("Called tool");
     case "failedTool":
-      return gt("Tool failed");
+      return gt("Step didn't go through", { $context: "silan trace step verb" });
   }
 }
 
@@ -584,6 +585,27 @@ export function SilanTraceExpandedItem({
     }
   };
 
+  const describeToolError = (code: string | undefined) => {
+    switch (classifySilanToolError(code)) {
+      case "conflict":
+        return gt("The content changed in the meantime, so this step was skipped.");
+      case "notFound":
+        return gt("What this step needed could not be found.");
+      case "denied":
+        return gt("This step needs your permission or confirmation first.");
+      case "timeout":
+        return gt("This step took too long and was stopped.");
+      case "unavailable":
+        return gt("What this step needs is not available right now.");
+      case "limit":
+        return gt("This step was skipped to avoid repeating work.");
+      case "invalid":
+        return gt("The request for this step was incomplete, so it was skipped.");
+      case "generic":
+        return gt("This step didn't finish. The reply continued without it.");
+    }
+  };
+
   const renderInlineDrawerContent = (stepItem: Extract<SilanTraceItem, { kind: "step" }>) => {
     const pill = stepItem.pill;
     if (!pill) return null;
@@ -691,12 +713,13 @@ export function SilanTraceExpandedItem({
         data-silan-card-inset=""
         className="ms-5 mt-1.5 flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
       >
-        {pill.toolName ? (
+        {pill.detailKind === "error" ? (
+          <span>{describeToolError(pill.errorText)}</span>
+        ) : pill.toolName ? (
           <code data-silan-mono="" className="text-foreground">
             {pill.toolName}
           </code>
         ) : null}
-        {pill.errorText ? <span className="text-destructive">· {pill.errorText}</span> : null}
       </div>
     );
   };

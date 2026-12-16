@@ -4,6 +4,12 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 
 import { SilanProportionalStrip } from "../../../components/silan/viz";
 import { cn } from "../../../lib/utils";
+import type { SilanUnifiedUsageSummary, SilanUsagePeriod } from "../silanUsage.logic";
+import {
+  formatSilanCacheHitRate,
+  formatSilanCompactTokens,
+  formatSilanCostUsd,
+} from "../silanUsageFormat.logic";
 import {
   INITIAL_SILAN_USAGE_CHART_SELECTION,
   INITIAL_USAGE_CHART_POINTER_DRAG_STATE,
@@ -11,17 +17,12 @@ import {
   clearUsageChartClickSuppression,
   consumeUsageChartBarClick,
   endUsageChartPointerDrag,
-  formatSilanCacheHitRate,
-  formatSilanCompactTokens,
-  formatSilanCostUsd,
   isUsageChartSelectionLocked,
   moveUsageChartPointerDrag,
   reduceUsageChartSelection,
   resolveUsageChartActiveBucketIndex,
-  type SilanUnifiedUsageSummary,
-  type SilanUsagePeriod,
   type UsageChartPointerDragState,
-} from "../silanUsage.logic";
+} from "./silanUsageChartInteraction.logic";
 import {
   USAGE_SVG_PLOT_LEFT,
   USAGE_SVG_PLOT_RIGHT,

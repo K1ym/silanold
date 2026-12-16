@@ -13,6 +13,7 @@ import {
   formatSilanModelSummary,
   inferSilanModelCapabilities,
   pickAutoDefaultSilanModel,
+  recommendSilanChatModels,
   resolveSilanModelDraft,
   sanitizeModelTestError,
   selectAllSilanModels,
@@ -352,6 +353,29 @@ describe("Silan model display helpers", () => {
         "claude-sonnet-5-5",
       ),
     ).toBe("claude-sonnet-5-5");
+    const longCustomList = Array.from({ length: 40 }, (_, index) => `vendor/model-${index}`);
+    expect(pickAutoDefaultSilanModel(longCustomList, "custom", "")).toBe("");
+    expect(
+      recommendSilanChatModels(
+        [
+          "text-embedding-3-large",
+          "openai/gpt-4o",
+          "anthropic/claude-sonnet-5-5",
+          "openai/gpt-6.2-sol",
+          "google/gemini-4-neon",
+          "anthropic/claude-opus-5-5",
+        ],
+        "openrouter",
+      ),
+    ).toEqual(["openai/gpt-6.2-sol", "anthropic/claude-sonnet-5-5", "google/gemini-4-neon"]);
+    expect(
+      buildSilanModelPickerList({
+        fetchedModels: ["a", "b", "c", "d", "e"],
+        selectedModels: ["a"],
+        defaultModel: "a",
+        recommendedModels: ["e", "d", "c", "b"],
+      }),
+    ).toEqual(["e", "d", "c", "a", "b"]);
 
     expect(formatEndpointDisplay("https://api.anecumen.com/v1")).toBe("api.anecumen.com");
     expect(formatEndpointDisplay("https://api.openai.com/v1", true)).toBe("api.openai.com/v1");

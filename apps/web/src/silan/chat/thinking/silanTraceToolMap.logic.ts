@@ -17,6 +17,7 @@ import type {
 import type { SilanWork, SilanWorkId } from "@t3tools/contracts/silan/work";
 
 import type { SilanFlowerStage } from "./silanFlowerMotion.logic";
+import { redactSilanInternalText } from "./silanTraceHumanize.logic";
 
 export interface SilanReasoningSegmentInput {
   readonly id?: string;
@@ -456,10 +457,12 @@ export function buildTraceToolPill(input: {
 }): SilanTracePillTarget | undefined {
   const { tool, target, drawerPrefix, errorText } = input;
   if (errorText !== undefined) {
+    // Raw tool names, error codes, ids, and hosts stay out of the label; the drawer explains
+    // the failure in plain language from `errorText`.
     return {
       kind: "inline",
       drawerKey: drawerPrefix,
-      label: target ? `${tool} · ${target}` : tool,
+      label: target ? redactSilanInternalText(target) : "",
       detailKind: "error",
       toolName: tool,
       errorText,

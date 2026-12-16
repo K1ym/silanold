@@ -7,11 +7,8 @@ import { PROVIDER_PRESENTATION } from "../../components/usage/usageProviders";
 import { cn } from "../../lib/utils";
 import { SilanCompanionAvatar } from "../silanAvatars";
 import { SilanSpaceSeal } from "../spaces";
-import {
-  formatSilanCompactTokens,
-  formatSilanCostUsd,
-  type SilanUnifiedUsageSummary,
-} from "./silanUsage.logic";
+import type { SilanUnifiedUsageSummary } from "./silanUsage.logic";
+import { formatSilanCompactTokens, formatSilanCostUsd } from "./silanUsageFormat.logic";
 
 export type SilanUsageBreakdownTab = "actor" | "model" | "space";
 

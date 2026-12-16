@@ -286,7 +286,7 @@ it("clears the once-model pill and next send override after external retry reset
 
   const textarea = screen.getByLabelText("Message for Silan");
   await userEvent.type(textarea, "Next message");
-  await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await userEvent.click(screen.getByRole("button", { name: "Send", exact: true }));
 
   await vi.waitFor(() => {
     expect(mockAppendCount()).toBe(1);
@@ -375,7 +375,7 @@ it("blocks plain send on a detected secret, then stores and replaces it with a r
 
   const textarea = screen.getByLabelText("Message for Silan");
   await userEvent.fill(textarea, draftText);
-  await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await userEvent.click(screen.getByRole("button", { name: "Send", exact: true }));
 
   // Plain send is blocked; interception bar shows masked digest and never echoes raw secret.
   const alert = screen.getByRole("alert");

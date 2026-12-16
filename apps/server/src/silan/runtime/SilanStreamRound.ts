@@ -22,6 +22,7 @@ import type { SilanChannel } from "../foundation/SilanOutbox.ts";
 import { resolveLightweightReasoningEffort } from "../model/OpenAIResponsesDriver.ts";
 import type { SilanModelBinding } from "../model/SilanModelDriver.ts";
 import { buildToolArgumentByteLimits, SILAN_MAX_MODEL_TOOL_CALLS } from "../model/OpenAIStream.ts";
+import { classifySilanModelFailure } from "./silanModelFailure.ts";
 import { summarizeSilanToolTarget } from "./SilanTools.ts";
 
 export const MAX_TOOL_ROUNDS = 64;
@@ -263,23 +264,7 @@ export const runStreamRound = Effect.fn("SilanRuntime.round")(function* (
             toolIndex,
           }),
     ),
-    Stream.mapError((error): SilanRunFailure => {
-      switch (error.reason) {
-        case "unconfigured":
-          return "modelUnavailable";
-        case "rateLimited":
-          return "rateLimited";
-        case "protocolError":
-        case "invalidToolCallArguments":
-          return "invalidResponse";
-        case "modelTimeout":
-          return "modelTimeout";
-        case "visionUnsupported":
-          return "visionUnsupported";
-        default:
-          return "modelFailed";
-      }
-    }),
+    Stream.mapError(classifySilanModelFailure),
     Stream.runForEach((event) =>
       Effect.gen(function* () {
         eventCount += 1;
