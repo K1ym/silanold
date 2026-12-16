@@ -523,15 +523,17 @@ function NewTopicHeader({ compact = false }: { readonly compact?: boolean }) {
   const gt = useGT();
   const [now] = useState(() => new Date());
   const hour = now.getHours();
-  const period: "morning" | "afternoon" | "evening" =
-    hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : "evening";
+  const period: "lateNight" | "morning" | "afternoon" | "evening" =
+    hour < 5 ? "lateNight" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
 
   const greeting =
-    period === "morning"
-      ? gt("Good morning", { $context: "silan empty stage greeting" })
-      : period === "afternoon"
-        ? gt("Good afternoon", { $context: "silan empty stage greeting" })
-        : gt("Good evening", { $context: "silan empty stage greeting" });
+    period === "lateNight"
+      ? gt("Still up?", { $context: "silan empty stage greeting" })
+      : period === "morning"
+        ? gt("Good morning", { $context: "silan empty stage greeting" })
+        : period === "afternoon"
+          ? gt("Good afternoon", { $context: "silan empty stage greeting" })
+          : gt("Good evening", { $context: "silan empty stage greeting" });
 
   return (
     <div data-silan-nt-header="" data-compact={compact ? "true" : undefined}>

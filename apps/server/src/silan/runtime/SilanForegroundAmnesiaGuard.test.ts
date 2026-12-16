@@ -302,3 +302,47 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect("excludes superseded memories from hydrated run memoryUses citations", () => {
+  let turn = 0;
+  let oldMemoryId: SilanMemoryId | undefined;
+  const layer = makeTestLayer((request) => {
+    const toolReplies = tools(request);
+    if (toolReplies.length > 0) return reply("Noted.");
+    turn += 1;
+    if (turn === 1) return batch(save("团团：三岁"));
+    return batch([
+      "saveMemory",
+      {
+        action: "revise",
+        memoryId: oldMemoryId,
+        body: "团团：四岁",
+        evidenceQuote: "团团四岁了",
+      },
+    ]);
+  });
+  return Effect.gen(function* () {
+    const { send, service } = yield* create();
+    yield* send("记住团团三岁");
+    const initial = yield* service.listMemoryEntries(owner, { statuses: ["active"] });
+    assert.lengthOf(initial.entries, 1);
+    oldMemoryId = initial.entries[0]!.id;
+
+    yield* send("纠正一下，团团四岁了");
+    const active = yield* service.listMemoryEntries(owner, { statuses: ["active"] });
+    const superseded = yield* service.listMemoryEntries(owner, { statuses: ["superseded"] });
+    assert.lengthOf(active.entries, 1);
+    assert.lengthOf(superseded.entries, 1);
+    assert.equal(superseded.entries[0]!.id, oldMemoryId);
+
+    const { runs } = yield* service.getConversation(owner, {
+      conversationId,
+      includeRuns: true,
+    });
+    const allCitedIds = (runs ?? []).flatMap((run) =>
+      (run.memoryUses ?? []).flatMap((use) => (use.memoryId ? [use.memoryId] : [])),
+    );
+    assert.notInclude(allCitedIds, oldMemoryId);
+    assert.include(allCitedIds, active.entries[0]!.id);
+  }).pipe(Effect.provide(layer));
+});

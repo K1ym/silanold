@@ -225,7 +225,12 @@ export function WorkCriteria({ work }: { readonly work: SilanWork }) {
                   </span>
                 ) : null}
               </div>
-              {path || evidence ? (
+              {path ||
+              check ||
+              evidence?.rowCount !== undefined ||
+              evidence?.columns ||
+              evidence?.quote ||
+              (outcome?.status === "fail" && outcome.reason) ? (
                 <div className="flex flex-wrap gap-x-2 text-muted-foreground">
                   {path ? <code>{path}</code> : null}
                   {check ? (
@@ -233,7 +238,6 @@ export function WorkCriteria({ work }: { readonly work: SilanWork }) {
                       {checkLabels[check.kind]} {expected}
                     </span>
                   ) : null}
-                  {evidence ? <code className="break-all">{evidence.sha256}</code> : null}
                   {evidence?.rowCount !== undefined ? (
                     <span>
                       {gt("Rows")} {evidence.rowCount}

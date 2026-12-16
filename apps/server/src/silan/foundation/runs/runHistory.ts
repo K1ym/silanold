@@ -136,7 +136,13 @@ export function makeRunHistory(sql: SqlClient.SqlClient) {
 
     const grouped = new Map<SilanRunId, Array<(typeof rows)[number]>>();
     for (const row of rows) {
-      if (row.entryStatus === "candidate") continue;
+      if (
+        row.entryStatus === "candidate" ||
+        row.entryStatus === "superseded" ||
+        row.entryStatus === "retracted" ||
+        row.entryStatus === "invalidated"
+      )
+        continue;
       const runId = SilanRunId.make(row.runId);
       const list = grouped.get(runId);
       if (list) list.push(row);
