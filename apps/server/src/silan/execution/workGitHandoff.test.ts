@@ -169,6 +169,7 @@ const testProviders: ReadonlyArray<ServerProvider> = [
         name: "Quick preview",
         isDefault: true,
         isCustom: false,
+        capabilities: null,
       },
       {
         slug: "gemini-4-neon",
