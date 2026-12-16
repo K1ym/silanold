@@ -26,6 +26,8 @@ const environmentIdFromSearch = Schema.decodeUnknownOption(EnvironmentId);
 const workObjectIdFromSource = Schema.decodeUnknownOption(SilanWorkObjectId);
 
 export const SILAN_HER_MAX_BATCH_SELECTION = 50;
+/** Memory search has no cursor; a full page means more matches were left out. */
+export const SILAN_HER_SEARCH_LIMIT = 50;
 export const SILAN_HER_VIRTUALIZE_THRESHOLD = 40;
 const SILAN_HER_ESTIMATED_ROW_HEIGHT = 64;
 
@@ -182,8 +184,13 @@ export function buildSearchMemoryEntriesParams(
     ...(kinds ? { kinds } : {}),
     ...(filters.sensitivity !== "all" ? { sensitivities: [filters.sensitivity] } : {}),
     statuses,
-    limit: 50,
+    limit: SILAN_HER_SEARCH_LIMIT,
   };
+}
+
+/** Whether a search response hit the page cap, so the UI must say results were cut off. */
+export function isSilanHerSearchCapped(resultCount: number | null): boolean {
+  return resultCount !== null && resultCount >= SILAN_HER_SEARCH_LIMIT;
 }
 
 export function resolveMemoryEntrySpaceId(

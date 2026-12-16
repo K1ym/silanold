@@ -499,6 +499,29 @@ export interface SilanRoundToolSignals {
   readonly intents?: Iterable<SilanToolGroup> | undefined;
   /** Escape hatch: when false, return the full capability-filtered set. */
   readonly progressiveMounting?: boolean | undefined;
+  /**
+   * The turn is a bare acknowledgement/greeting with no attachments, steering,
+   * or continuation: skip ambient workspace auto-mounting (SILAN-007).
+   */
+  readonly lightweightTurn?: boolean | undefined;
+}
+
+const LIGHTWEIGHT_TURN_TOKEN =
+  "(?:好的?|好吧|好嘞|好哒|行|行吧|可以|嗯+|哦+|噢|收到|明白了?|了解了?|知道了|懂了|谢谢(?:你|啦|了)?|多谢|感谢|辛苦了?|没事了?|没问题|你好|您好|嗨|哈喽|早上好|早安|午安|下午好|晚上好|晚安|再见|拜拜|ok(?:ay)?|k|got it|thanks?(?: you)?|thx|ty|cool|nice|great|sure|yes|yep|yeah|no problem|np|hi|hello|hey|good (?:morning|afternoon|evening|night)|bye)";
+const LIGHTWEIGHT_TURN_PATTERN = new RegExp(
+  `^${LIGHTWEIGHT_TURN_TOKEN}(?: ?${LIGHTWEIGHT_TURN_TOKEN})*$`,
+  "iu",
+);
+
+/** Bare confirmation / thanks / greeting ("好的", "收到", "谢谢", "ok", "hi"). */
+export function isLightweightSilanTurn(input: string): boolean {
+  const normalized = input
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return (
+    normalized.length > 0 && normalized.length <= 24 && LIGHTWEIGHT_TURN_PATTERN.test(normalized)
+  );
 }
 
 /**
@@ -515,21 +538,30 @@ export function selectSilanRoundTools(
   if (isToolAllowedForActor(discoverSilanToolsTool.name, state.actorRole)) {
     mounted.add(discoverSilanToolsTool.name);
   }
-  if (state.hasWorkCapability === true && allowedNames.has("proposeWork")) {
-    mounted.add("proposeWork");
-  }
   const groups = new Set<SilanToolGroup>(state.activatedGroups);
   for (const group of state.intents ?? []) groups.add(group);
-  // Contextual auto-activation from turn state — no extra round-trip.
-  if (state.hasConversationWork || groups.has("work")) {
-    groups.add("work");
-    groups.add("workGit");
+  // A bare "好的"/"thanks" turn mounts only the core + discovery: ambient
+  // workspace state alone must not pull every group's schema into the prompt.
+  const lightweight =
+    state.lightweightTurn === true &&
+    groups.size === 0 &&
+    !state.hasMaterials &&
+    !state.hasCompactedResults;
+  if (!lightweight) {
+    if (state.hasWorkCapability === true && allowedNames.has("proposeWork")) {
+      mounted.add("proposeWork");
+    }
+    // Contextual auto-activation from turn state — no extra round-trip.
+    if (state.hasConversationWork || groups.has("work")) {
+      groups.add("work");
+      groups.add("workGit");
+    }
+    if (state.hasEditableNote) groups.add("notes");
+    if (state.hasVisibleCredentials === true) groups.add("credentials");
+    if (state.hasCompactedResults || state.hasMaterials) groups.add("recall");
+    if (state.hasActiveBots === true) groups.add("bots");
+    if (state.hasWebSearchCredential === true) groups.add("search");
   }
-  if (state.hasEditableNote) groups.add("notes");
-  if (state.hasVisibleCredentials === true) groups.add("credentials");
-  if (state.hasCompactedResults || state.hasMaterials) groups.add("recall");
-  if (state.hasActiveBots === true) groups.add("bots");
-  if (state.hasWebSearchCredential === true) groups.add("search");
   for (const group of groups) {
     for (const name of SILAN_TOOL_GROUPS[group] ?? []) {
       if (allowedNames.has(name)) mounted.add(name);

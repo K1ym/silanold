@@ -17,12 +17,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   SILAN_HER_MAX_BATCH_SELECTION,
+  SILAN_HER_SEARCH_LIMIT,
   buildListMemoryEntriesParams,
   buildRecordMemoryEntryChange,
   buildSearchMemoryEntriesParams,
   computeVirtualWindow,
   filterSilanHerDecidedWorks,
   isEntryRestrictedForBotGrants,
+  isSilanHerSearchCapped,
   matchesMemoryFocus,
   memoryEntryKey,
   parseSilanHerScopeFilter,
@@ -131,6 +133,28 @@ describe("silanHer.logic", () => {
         status: "active",
       }),
     ).toBeNull();
+  });
+
+  it("flags a full memory search page as capped so the list says matches were left out (SILAN-045)", () => {
+    const search = buildSearchMemoryEntriesParams("报价", {
+      scope: { kind: "all" },
+      kind: "all",
+      sensitivity: "all",
+      status: "all",
+    });
+    // Search has no cursor: the request cap is the only page the user ever sees.
+    expect(search?.limit).toBe(SILAN_HER_SEARCH_LIMIT);
+    expect(isSilanHerSearchCapped(null)).toBe(false);
+    expect(isSilanHerSearchCapped(0)).toBe(false);
+    expect(isSilanHerSearchCapped(SILAN_HER_SEARCH_LIMIT - 1)).toBe(false);
+    expect(isSilanHerSearchCapped(SILAN_HER_SEARCH_LIMIT)).toBe(true);
+    // The plain list stays paged instead: a full page carries a cursor for "Load more".
+    expect(
+      buildListMemoryEntriesParams(
+        { scope: { kind: "all" }, kind: "all", sensitivity: "all", status: "all" },
+        { before: 7 },
+      ),
+    ).toMatchObject({ before: 7 });
   });
 
   it("projects waiting candidates, pinned-first sorting, single-space suppression, and pending-forget stats", () => {
