@@ -241,6 +241,9 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
     const firstOutputMs = binding.firstOutputTimeoutMs ?? SILAN_FIRST_OUTPUT_TIMEOUT_MS;
     const workTokenBudget = MAX_RUN_TOKENS - window;
     const callCounts = new Map<string, number>();
+    const turnCallCounts = new Map<string, number>();
+    let memoryCalls = 0;
+    let stopTools = false;
     const identicalCallCounts = new Map<string, number>();
     const namedNotes = new Set<SilanWorkObjectId>();
     const workFileReads = new Set<string>();
@@ -314,7 +317,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         if ((yield* Clock.currentTimeMillis) >= toolDeadline) budgetLimit = "wallClock";
         else if (iteration >= MAX_TOOL_ROUNDS) budgetLimit = "toolRounds";
       }
-      const finalizing = budgetLimit !== undefined;
+      const finalizing = stopTools || budgetLimit !== undefined;
       const {
         contextBasis,
         conversation,
@@ -802,6 +805,18 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         canProposeWrite,
         callCounts,
         identicalCallCounts,
+        checkTurnLimit: (call, key, repeatedWrite, consecutiveReads) => {
+          const count = turnCallCounts.get(key) ?? 0;
+          if (call.toolName === "saveMemory" && ++memoryCalls > 3) {
+            stopTools = true;
+            return "memoryWriteLimit";
+          }
+          if (repeatedWrite || consecutiveReads > 3 || count >= 3) stopTools = true;
+          if (count >= 3) return "repeatedIdenticalCall";
+          // A third identical read may already have been refused by the consecutive-read guard.
+          if (consecutiveReads < 3) turnCallCounts.set(key, count + 1);
+          return undefined;
+        },
         exchange,
         recallFinished,
         recalledResults,
@@ -857,6 +872,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
           echoedCall,
           reference,
           nextEpoch,
+          preserveExchange,
           response,
           activity,
           redactCall,
@@ -888,7 +904,13 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
           if (activity) {
             yield* recordRoundToolActivity({ control, outbox, runs, job, run, text }, activity);
           }
-          if (nextEpoch !== run.epoch) {
+          // Advance this batch's baseline only for our own committed save. A skipped
+          // epoch means another writer also changed the context since the snapshot.
+          if (preserveExchange && nextEpoch === run.epoch + 1) {
+            run.epoch = nextEpoch;
+            epoch = nextEpoch;
+            exchangeEpoch = nextEpoch;
+          } else if (nextEpoch !== run.epoch) {
             epoch = nextEpoch;
             partialReply = visibleText;
             exchangeEpoch = nextEpoch;

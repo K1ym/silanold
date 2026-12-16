@@ -1,6 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { SilanMemoryId, SilanPrincipalId } from "@t3tools/contracts/silan/domain";
 import {
+  SILAN_MEMORY_RECORDING_KEYS,
   SilanMemoryEntryError,
   type SilanListMemoryAccessLogInput,
   type SilanListMemoryAccessLogResult,
@@ -256,6 +257,31 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
         );
       const runMutation = Effect.gen(function* () {
         switch (change.action) {
+          case "setRecordingBlocked": {
+            const { target } = change;
+            if (target.kind === "conversation") {
+              yield* store.readConversation(owner, target.conversationId).pipe(
+                Effect.catchTags({
+                  SilanConversationNotFoundError: () =>
+                    Effect.fail(new SilanMemoryEntryError({ reason: "notFound" })),
+                }),
+              );
+            }
+            yield* store.ensureScopeState(owner, DateTime.formatIso(yield* DateTime.now));
+            const suppression = {
+              scopeKind:
+                target.kind === "conversation" ? ("conversation" as const) : ("global" as const),
+              scopeId: target.kind === "conversation" ? target.conversationId : "",
+              ruleKey: SILAN_MEMORY_RECORDING_KEYS[target.kind],
+              evidenceCutoffSequence: yield* nextCutoffSequence(),
+            };
+            if (change.blocked) {
+              yield* unifiedMemory.upsertSuppression(owner, { ...suppression, mode: "block" });
+            } else {
+              yield* unifiedMemory.unblockSuppression(owner, suppression);
+            }
+            return { deleted: false } satisfies SilanMutateMemoryEntryResult;
+          }
           case "record": {
             // The console can record before any conversation has created the owner's scope row.
             yield* store.ensureScopeState(owner, DateTime.formatIso(yield* DateTime.now));

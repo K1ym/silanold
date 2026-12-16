@@ -80,6 +80,7 @@ export class SilanMemoryStoreError extends Schema.TaggedError<SilanMemoryStoreEr
       "conflict",
       "pinnedLimitReached",
       "botProposalLimitReached",
+      "recordingBlocked",
     ]),
   },
 ) {
@@ -95,6 +96,8 @@ export class SilanMemoryStoreError extends Schema.TaggedError<SilanMemoryStoreEr
         return "Memory entry already exists with different content.";
       case "pinnedLimitReached":
         return "Pinned memory limit reached for this scope.";
+      case "recordingBlocked":
+        return "Automatic memory recording is disabled for this conversation or category.";
       case "botProposalLimitReached":
         return "Bot memory proposal limit reached for this thread.";
     }
@@ -104,6 +107,7 @@ export class SilanMemoryStoreError extends Schema.TaggedError<SilanMemoryStoreEr
 export type SilanMemoryOwner = Pick<SilanOwner, "environmentId" | "ownerScope">;
 
 export interface SilanRecordMemoryEntryInput {
+  readonly turnText?: string | undefined;
   readonly id?: SilanMemoryId | undefined;
   readonly scope: SilanMemoryScope;
   readonly conversationId?: SilanConversationId | null | undefined;
@@ -137,6 +141,8 @@ export interface SilanRecordMemoryEntryInput {
 }
 
 export interface SilanReviseMemoryEntryInput {
+  readonly turnText?: string | undefined;
+  readonly conversationId?: SilanConversationId | undefined;
   readonly memoryId: SilanMemoryId;
   readonly expectedRevision: SilanRevision;
   readonly nextId?: SilanMemoryId | undefined;

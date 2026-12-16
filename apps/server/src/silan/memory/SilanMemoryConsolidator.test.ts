@@ -353,7 +353,7 @@ it.effect(
         kind: "fact",
         origin: "silanInferred",
         author: { kind: "silan" },
-        status: "active",
+        status: "paused",
         body: "  use   pnpm for workspace scripts  ",
         now: "2026-12-02T01:05:00.000Z",
       });
@@ -373,10 +373,13 @@ it.effect(
         kind: "fact",
         origin: "silanInferred",
         author: { kind: "silan" },
-        status: "active",
+        status: "paused",
         body: "Default editor: Emacs",
         now: "2026-12-02T01:12:00.000Z",
       });
+
+      // Reproduce pre-dedupe storage without invoking today's write-time conflict checks.
+      yield* sql`UPDATE silan_memory_entries SET status = 'active' WHERE memory_id IN ${sql.in([dupDrop.id, conflictChallenger.id])}`;
 
       // Simulate missing FTS entry to verify zero-cost FTS sync repairs it.
       yield* sql`DELETE FROM silan_memory_entry_fts WHERE memory_id = ${dupKeep.id}`;
@@ -710,9 +713,12 @@ it.effect(
         kind: "fact",
         origin: "silanInferred",
         author: { kind: "silan" },
-        status: "active",
+        status: "paused",
         body: "api rate limit is 60 req/min",
       });
+
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE silan_memory_entries SET status = 'active' WHERE memory_id = ${dup.id}`;
 
       // Run 1 finishes -> enqueues memory-consolidate:conv-idle-1 on summary channel.
       yield* service.appendUserMessage(ownerSession, {

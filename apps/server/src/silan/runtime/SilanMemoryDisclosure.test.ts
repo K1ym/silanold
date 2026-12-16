@@ -187,6 +187,8 @@ it.effect(
             "save-space-a",
           );
         case 8:
+          return reply("Saved the reviewer rule.");
+        case 9:
           // Sensitive inference saves privately as candidate and is redacted.
           return toolReply(
             "saveMemory",
@@ -201,7 +203,7 @@ it.effect(
             },
             "save-private",
           );
-        case 9:
+        case 10:
           return reply(
             "Checked the rollout checklist, noted the reviewer rule, and reviewed Space B.",
           );
@@ -290,7 +292,18 @@ it.effect(
       });
       yield* runtime.drain("foreground");
 
-      assert.equal(requests.length, 10);
+      const { conversation } = yield* service.getConversation(owner, {
+        conversationId: SilanConversationId.make("conv-disc-a"),
+      });
+      yield* service.appendUserMessage(owner, {
+        commandId: CommandId.make("private-candidate"),
+        conversationId: conversation.id,
+        expectedRevision: conversation.revision,
+        content: "I have a mild headache today",
+        runRequest: { materials: [] },
+      });
+      yield* runtime.drain("foreground");
+      assert.equal(requests.length, 11);
 
       // Verify every step's tool response payload.
       const step1Entries = observedTools[1]?.entries as ReadonlyArray<Record<string, unknown>>;
@@ -315,7 +328,7 @@ it.effect(
       assert.equal(observedTools[8]?.status, "active");
       assert.equal(observedTools[8]?.scope, "space");
       assert.equal(observedTools[8]?.spaceId, spaceAId);
-      assert.equal(observedTools[9]?.saved, true);
+      assert.equal(observedTools[10]?.saved, true);
 
       // Step 0 dynamic context: L0 has pinned + spaceCard, L1 has compact summary (not full body),
       // and Space B is strictly isolated.
@@ -399,9 +412,9 @@ it.effect(
       const step8Content = readDynamic(requests[8]!.messages).text;
       assert.include(step8Content, "Payments requires two reviewers");
 
-      // Step 9 (after private candidate save): redacted from echoed call and never in L1.
-      const step9Serialized = JSON.stringify(requests[9]!.messages);
-      assert.notInclude(step9Serialized, "User mentioned a mild headache today");
+      // Step 10 (after private candidate save): redacted from echoed call and never in L1.
+      const step10Serialized = JSON.stringify(requests[10]!.messages);
+      assert.notInclude(step10Serialized, "User mentioned a mild headache today");
       const allEntries = yield* memoryStore.list(memOwner, { statuses: ["candidate"] });
       assert.equal(allEntries.entries.length, 1);
       assert.equal(allEntries.entries[0]?.sensitivity, "sensitive");
@@ -1265,7 +1278,7 @@ it.effect(
         scope: { kind: "global" },
         kind: "preference",
         origin: "userStated",
-        author: { kind: "user", principalId: conv1.conversation.createdByPrincipalId },
+        author: { kind: "silan" },
         summary: "我不吃辣",
         body: "我不吃辣",
         evidenceQuote: "我不吃辣",

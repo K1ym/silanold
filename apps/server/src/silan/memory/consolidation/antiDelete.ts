@@ -405,7 +405,10 @@ export function makeMemoryAntiDelete(deps: {
           FROM silan_memory_entries
           WHERE environment_id = ${owner.environmentId}
             AND owner_scope = ${owner.ownerScope}
-            AND lineage_id = ${current.lineageId}
+            AND (lineage_id = ${current.lineageId} OR lineage_id = (
+              SELECT lineage_id FROM silan_memory_entries WHERE environment_id = ${owner.environmentId}
+                AND owner_scope = ${owner.ownerScope} AND memory_id = ${current.supersededBy}
+            ))
             AND status IN ('active', 'paused', 'candidate')
           LIMIT 1
         `.pipe(Effect.orDie);

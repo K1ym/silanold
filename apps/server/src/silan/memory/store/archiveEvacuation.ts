@@ -7,6 +7,7 @@ import type { SilanMemoryEntry } from "@t3tools/contracts/silan/memory";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { FICTION_TAG } from "./recordingPolicy.ts";
 import type { SilanMemoryStoreShared } from "./shared.ts";
 import {
   decomposeScope,
@@ -50,6 +51,7 @@ export function makeMemoryStoreArchiveEvacuation(
       WHERE ${scoped(owner)}
         AND e.scope_kind = 'conversation'
         AND e.conversation_id = ${input.conversationId}
+        AND NOT EXISTS (SELECT 1 FROM json_each(e.tags_json) WHERE value = ${FICTION_TAG})
         AND (
           e.status = 'candidate'
           OR (

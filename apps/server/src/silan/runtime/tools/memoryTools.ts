@@ -148,7 +148,7 @@ export const coreMemoryToolEntries = [
     name: "saveMemory",
     access: "write",
     description:
-      "Record, revise, retract, or block a memory. Requires an exact quote from the current user message. Use scope space (or current spaceId) for Space-specific facts, global for cross-Space preferences, or conversation for topic-local notes. Attach optional temporal fields (dueAt, startAt, endAt, fuzzyWhen, nextStep, recurrence) for deadlines, schedules, or ongoing commitments; omit remindAt unless the user explicitly asks to be reminded. Sensitive inferences and third-party claims must set inferenceCategory and are saved privately as candidates. Never write memory IDs or inline citation markers in your reply.",
+      "Record, revise, retract, or block a memory. Requires an exact quote from the current user message. Use scope space (or current spaceId) for Space-specific facts, global for cross-Space preferences, or conversation for topic-local notes, fiction, roleplay, worldbuilding and hypothetical personas. Respect recording opt-outs. Never retry a blocked or completed save. Attach optional temporal fields (dueAt, startAt, endAt, fuzzyWhen, nextStep, recurrence) for deadlines, schedules, or ongoing commitments; omit remindAt unless the user explicitly asks to be reminded. Sensitive inferences and third-party claims must set inferenceCategory and are saved privately as candidates. Never write memory IDs or inline citation markers in your reply.",
     parameters: {
       type: "object",
       properties: {
@@ -778,6 +778,17 @@ export const executeMemoryTool = Effect.fnUntraced(function* (
     const result = yield* Effect.result(actions.saveMemory(actionInput));
     if (Result.isFailure(result)) {
       const { failure } = result;
+      if (failure._tag === "SilanMemoryStoreError" && failure.reason === "recordingBlocked") {
+        return respond(
+          {
+            error: failure.reason,
+            retryable: false,
+            message: "Recording is disabled. Do not retry or save this elsewhere.",
+          },
+          undefined,
+          true,
+        );
+      }
       return respond(
         {
           error: failure._tag === "SilanMemoryStoreError" ? failure.reason : failure._tag,

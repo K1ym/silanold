@@ -46,7 +46,7 @@ export const SILAN_MEMORY_PINNED_LIMIT = 8;
 export const SILAN_MEMORY_GRANT_REASON_MAX_LENGTH = 160;
 export const SILAN_WORK_MAX_GRANTED_MEMORIES = 8;
 
-const SILAN_MEMORY_TAGS_MAX = 6;
+export const SILAN_MEMORY_TAGS_MAX = 6;
 const SILAN_MEMORY_TAG_MAX_LENGTH = 48;
 
 export const SilanMemoryScopeKind = Schema.Literals([
@@ -525,6 +525,7 @@ export class SilanMemoryEntryError extends Schema.TaggedError<SilanMemoryEntryEr
       "conflict",
       "pinnedLimitReached",
       "botProposalLimitReached",
+      "recordingBlocked",
     ]),
   },
 ) {
@@ -540,6 +541,8 @@ export class SilanMemoryEntryError extends Schema.TaggedError<SilanMemoryEntryEr
         return "Memory entry already exists with different content.";
       case "pinnedLimitReached":
         return "Pinned memory limit reached for this scope.";
+      case "recordingBlocked":
+        return "Automatic memory recording is disabled for this conversation or category.";
       case "botProposalLimitReached":
         return "Bot memory proposal limit reached for this thread.";
     }
@@ -604,7 +607,23 @@ const memoryEntryTarget = {
   expectedRevision: SilanRevision,
 };
 
+export const SILAN_MEMORY_RECORDING_KEYS = {
+  conversation: "no-memory",
+  health: "no-memory:health",
+  finance: "no-memory:finance",
+  credentials: "no-memory:credentials",
+  intimate: "no-memory:intimate",
+} as const;
+
 export const SilanMemoryEntryChange = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("setRecordingBlocked"),
+    target: Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("conversation"), conversationId: SilanConversationId }),
+      Schema.Struct({ kind: Schema.Literals(["health", "finance", "credentials", "intimate"]) }),
+    ]),
+    blocked: Schema.Boolean,
+  }),
   Schema.Struct({
     action: Schema.Literal("record"),
     scope: SilanMemoryScope,

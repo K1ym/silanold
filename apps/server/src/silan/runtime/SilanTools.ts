@@ -561,7 +561,8 @@ export const executeSilanTool = Effect.fn("SilanTools.execute")(function* (
     return respond(
       {
         error: "repeatedToolCall",
-        message: "Stop repeating this call and answer or try something different.",
+        retryable: false,
+        message: "Do not retry this call. Finish your reply using completed results.",
       },
       undefined,
       privateSave,

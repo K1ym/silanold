@@ -134,6 +134,12 @@ export interface RoundToolExecutorDeps {
   readonly canProposeWrite: boolean;
   readonly callCounts: Map<string, number>;
   readonly identicalCallCounts: Map<string, number>;
+  readonly checkTurnLimit: (
+    call: SilanModelToolCall,
+    key: string,
+    repeatedWrite: boolean,
+    consecutiveReads: number,
+  ) => "memoryWriteLimit" | "repeatedIdenticalCall" | undefined;
   readonly exchange: ReadonlyArray<RunExchange>;
   readonly recallFinished: ReadonlySet<string>;
   readonly recalledResults: ReadonlyMap<string, string>;
@@ -207,6 +213,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
 
   return Effect.fn("SilanRuntime.executeTool")(function* (call: SilanModelToolCall) {
     let nextEpoch = run.epoch;
+    let preserveExchange = false;
     const target =
       writeCallTarget(call) ??
       workGitAndValidationWriteTarget(call) ??
@@ -214,16 +221,11 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
     const fingerprint = writeCallFingerprint(call, target);
     const count = fingerprint === undefined ? 0 : (callCounts.get(fingerprint) ?? 0);
     const repeated = count >= 2;
-    const identicalKey =
-      fingerprint === undefined && call.toolName !== "checkWork"
-        ? stableStringify([call.toolName, call.arguments])
-        : undefined;
-    let repeatedIdentical = false;
-    if (identicalKey !== undefined) {
-      const nextIdenticalCount = (identicalCallCounts.get(identicalKey) ?? 0) + 1;
-      identicalCallCounts.set(identicalKey, nextIdenticalCount);
-      repeatedIdentical = nextIdenticalCount >= 3;
-    }
+    const key = fingerprint ?? stableStringify([call.toolName, call.arguments]);
+    const trackReads = fingerprint === undefined && call.toolName !== "checkWork";
+    const consecutiveReads = trackReads ? (identicalCallCounts.get(key) ?? 0) + 1 : 0;
+    if (trackReads) identicalCallCounts.set(key, consecutiveReads);
+    const limit = deps.checkTurnLimit(call, key, repeated, consecutiveReads);
     const commandId = CommandId.make(
       `silan:${run.id}:${initial.sequence}:${iteration}:${call.index}`,
     );
@@ -256,15 +258,18 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
         resultTokens: outcome.resultTokens,
         ...(compactedSummary === undefined ? {} : { summary: compactedSummary }),
       };
-      return { echoedCall, reference, nextEpoch, ...outcome };
+      return { echoedCall, reference, nextEpoch, preserveExchange, ...outcome };
     }
-    if (repeatedIdentical) {
+    if (limit || consecutiveReads >= 3) {
       const outcome = toolResult(
         call,
         {
-          error: "repeatedIdenticalCall",
+          error: limit ?? "repeatedIdenticalCall",
+          retryable: false,
           message:
-            "Identical tool call repeated 3 times without state change; use existing evidence or adjust parameters.",
+            limit === "memoryWriteLimit"
+              ? "At most three memory writes per turn. Do not retry. Finish your reply using completed results."
+              : "Identical tool call repeated 3 times without state change. Do not retry. Finish your reply using existing evidence.",
         },
         undefined,
         isPrivateToolCall(call),
@@ -284,7 +289,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
         resultTokens: outcome.resultTokens,
         ...(compactedSummary === undefined ? {} : { summary: compactedSummary }),
       };
-      return { echoedCall, reference, nextEpoch, ...outcome };
+      return { echoedCall, reference, nextEpoch, preserveExchange, ...outcome };
     }
     const external = externalByName.get(call.toolName);
     const writeExternal = external?.category === "write";
@@ -451,7 +456,8 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
         markHasRunProposedWork,
         markHasCreatedNote,
         markHasFoundMaterials,
-        advanceNextEpoch: (next) => {
+        advanceNextEpoch: (next, preserve = false) => {
+          preserveExchange = preserve;
           nextEpoch = next;
         },
       }),
@@ -523,7 +529,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
       resultTokens: outcome.resultTokens,
       ...(compactedSummary === undefined ? {} : { summary: compactedSummary }),
     };
-    return { echoedCall, reference, nextEpoch, ...outcome };
+    return { echoedCall, reference, nextEpoch, preserveExchange, ...outcome };
   });
 }
 

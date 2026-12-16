@@ -99,7 +99,7 @@ export interface ForegroundToolActionsDeps {
   readonly markHasRunProposedWork: () => void;
   readonly markHasCreatedNote: () => void;
   readonly markHasFoundMaterials: () => void;
-  readonly advanceNextEpoch: (next: number) => void;
+  readonly advanceNextEpoch: (next: number, preserveExchange?: boolean) => void;
 }
 
 export function buildForegroundToolActions(
@@ -627,12 +627,13 @@ export function buildForegroundToolActions(
                 ...(noteBlockId !== undefined ? { blockId: noteBlockId } : {}),
               };
             });
+            let committedEpoch: number | undefined;
             const bumpEpoch = Effect.gen(function* () {
               const next = yield* store.advanceEpoch(owner, now);
               if (!(yield* runs.advanceContextEpoch(run, job.lease, next))) {
                 return yield* new SilanAccessDeniedError({});
               }
-              advanceNextEpoch(Math.max(run.epoch, next));
+              committedEpoch = next;
             });
             const markJournalCommitted = Effect.gen(function* () {
               const action = yield* SilanJournalCommand;
@@ -654,6 +655,7 @@ export function buildForegroundToolActions(
               const resolvedScope = yield* resolveSaveScope(input.scope, input.spaceId);
               const entry = yield* unifiedMemory.record(owner, {
                 id: deterministicId,
+                turnText: currentTurnUserText,
                 scope: resolvedScope,
                 conversationId: run.conversationId,
                 kind: input.kind,
@@ -742,6 +744,11 @@ export function buildForegroundToolActions(
                 memoryId: input.memoryId,
                 expectedRevision: input.expectedRevision,
                 nextId: deterministicId,
+                conversationId: run.conversationId,
+                turnText: currentTurnUserText,
+                author: actorBotProfile
+                  ? { kind: "bot", botId: actorBotProfile.bot.id }
+                  : { kind: "silan" },
                 ...(revisedScope !== undefined ? { scope: revisedScope } : {}),
                 ...(input.kind !== undefined ? { kind: input.kind } : {}),
                 ...(actorBotProfile
@@ -906,12 +913,20 @@ export function buildForegroundToolActions(
               result = { blocked: true, category };
             }
             yield* markJournalCommitted;
-            return { owner, result };
+            return { owner, result, committedEpoch };
           }),
         )
         .pipe(
           Effect.catchTags({ SqlError: Effect.die }),
-          Effect.tap(({ owner }) => service.publishMemoryChanged(owner)),
+          Effect.tap(({ owner, committedEpoch }) => {
+            if (committedEpoch !== undefined) {
+              advanceNextEpoch(
+                committedEpoch,
+                input.action === "record" || input.action === "revise",
+              );
+            }
+            return service.publishMemoryChanged(owner);
+          }),
           Effect.map(({ result }) => result),
         ),
     setConversationTitle: (input) =>

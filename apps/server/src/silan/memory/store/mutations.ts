@@ -8,6 +8,7 @@ import {
 import {
   SILAN_MEMORY_BODY_MAX_LENGTH,
   SILAN_MEMORY_PINNED_LIMIT,
+  type SilanMemoryEntry,
   deriveSilanMemorySensitivity,
   deriveSilanMemoryTier,
   summarizeSilanMemoryBody,
@@ -17,6 +18,8 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { memoryFactIdentity } from "../SilanMemoryGuard.ts";
+import { checkAutomaticRecording, FICTION_TAG, markFiction } from "./recordingPolicy.ts";
 import type { SilanMemoryStoreShared } from "./shared.ts";
 import {
   SilanMemoryStoreError,
@@ -58,6 +61,118 @@ export function makeMemoryStoreMutations(
     requireMutableRow,
   } = shared;
 
+  const writeVersion = Effect.fn("SilanMemoryStore.writeVersion")(function* (
+    owner: SilanMemoryOwner,
+    proposed: SilanMemoryEntry,
+    previousRow?: EntryRow,
+    userText?: string | null,
+  ) {
+    const matches = yield* shared.activeMatches(
+      owner,
+      proposed,
+      previousRow ? SilanMemoryId.make(previousRow.id) : undefined,
+    );
+    const duplicate = matches.find(({ equivalent }) => equivalent);
+    const reuse =
+      !previousRow &&
+      duplicate &&
+      !(proposed.tier === "stated" && duplicate.row.tier !== "stated") &&
+      !(proposed.pinned && !duplicate.row.pinned);
+    const head = previousRow ?? (reuse ? duplicate.row : matches[0]?.row);
+    const now = proposed.updatedAt;
+    if (proposed.pinned && !previousRow && !head?.pinned) {
+      const pinnedCount = yield* countPinnedInBucket(owner, proposed.scope);
+      if (pinnedCount >= SILAN_MEMORY_PINNED_LIMIT) {
+        return yield* new SilanMemoryStoreError({ reason: "pinnedLimitReached" });
+      }
+    }
+    if (!head) {
+      yield* insertEntryRow(proposed);
+      return proposed;
+    }
+    if (proposed.tier === "inferred" && !reuse && (head.tier !== "inferred" || head.pinned)) {
+      return yield* new SilanMemoryStoreError({ reason: "conflict" });
+    }
+    const previous = entryFromRow(head);
+    const nextEntry = reuse
+      ? previous
+      : {
+          ...proposed,
+          lineageId: previous.lineageId,
+          revision: SilanRevision.make(previous.revision + 1),
+          pinned: previousRow ? proposed.pinned : previous.pinned || proposed.pinned,
+        };
+    const nextId = nextEntry.id;
+    if (!reuse) {
+      yield* insertEntryRow(nextEntry);
+      yield* supersede(owner, head, nextEntry, userText);
+    }
+    for (const { row } of matches) {
+      if (row.id === head.id) continue;
+      if (proposed.tier === "inferred" && (row.tier !== "inferred" || row.pinned)) {
+        return yield* new SilanMemoryStoreError({ reason: "conflict" });
+      }
+      // Legacy stores may already have several heads for this subject.
+      onPreRemoval?.({ kind: "entry", owner, action: "supersede", row });
+      yield* sql`
+        UPDATE silan_memory_entries SET status = 'superseded', superseded_by = ${nextId},
+          valid_until = ${now}, updated_at = ${now}, pinned = 0 WHERE position = ${row.position}
+      `.pipe(Effect.orDie);
+      yield* removeFts(row.position);
+      yield* shared.recordSystemTransition(owner, row, nextId, now);
+      yield* cascadeInvalidateDownstream(owner, [row.id], { now, excludeIds: [nextId] });
+    }
+    return nextEntry;
+  });
+
+  const supersede = Effect.fn("SilanMemoryStore.supersede")(function* (
+    owner: SilanMemoryOwner,
+    previousRow: EntryRow,
+    nextEntry: SilanMemoryEntry,
+    userText?: string | null,
+  ) {
+    const previous = entryFromRow(previousRow);
+    const now = nextEntry.updatedAt;
+    const nextId = nextEntry.id;
+    if (isLivingStatus(previousRow.status)) {
+      onPreRemoval?.({ kind: "entry", owner, action: "supersede", row: previousRow });
+    }
+
+    yield* insertEdgeRow(owner, {
+      childId: nextId,
+      parentId: previous.id,
+      relation: "derivedFrom",
+      createdAt: now,
+    });
+    const userSaid = normalizeTransitionUserSaid(userText);
+    yield* insertTransitionRow(
+      owner,
+      decodeTransition({
+        memoryId: nextEntry.id,
+        lineageId: nextEntry.lineageId,
+        fromMemoryId: previous.id,
+        fromSummary: previous.summary,
+        userSaid,
+        changedAt: IsoDateTime.make(now),
+      }),
+    );
+    yield* sql`
+        UPDATE silan_memory_entries
+        SET status = 'superseded', superseded_by = ${nextId}, valid_until = ${now}, updated_at = ${now}, pinned = 0
+        WHERE position = ${previousRow.position}
+      `.pipe(Effect.orDie);
+    if (previousRow.status === "active") {
+      yield* removeFts(previousRow.position);
+    }
+    // A superseded-by-correction kills everything inferred from the old
+    // version — except the successor that supersedes it.
+    yield* cascadeInvalidateDownstream(owner, [previous.id], {
+      now,
+      causeMemoryId: previous.id,
+      excludeIds: [nextId],
+    });
+  });
+
   const record = Effect.fn("SilanMemoryStore.record")(
     function* (owner: SilanMemoryOwner, input: SilanRecordMemoryEntryInput) {
       const body = input.body.trim();
@@ -78,6 +193,32 @@ export function makeMemoryStoreMutations(
         sensitivity: input.sensitivity,
       });
 
+      const conversationId =
+        input.scope.kind === "conversation"
+          ? input.scope.conversationId
+          : (input.conversationId ?? null);
+      const fictional =
+        input.author.kind !== "user" &&
+        (yield* checkAutomaticRecording(
+          sql,
+          owner,
+          conversationId,
+          [input.turnText, input.evidenceQuote, body, input.summary, ...(input.tags ?? [])].join(
+            "\n",
+          ),
+          effectiveInferenceCategory,
+        ));
+      let scope = input.scope;
+      if (fictional) {
+        if (!conversationId || input.author.kind === "bot")
+          return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
+        scope = {
+          kind: "conversation",
+          conversationId,
+          ...("spaceId" in scope && scope.spaceId ? { spaceId: scope.spaceId } : {}),
+        };
+      }
+      const tags = fictional ? markFiction(input.tags) : input.tags;
       const existing = yield* loadCurrentRow(owner, id);
       if (existing) {
         const current = entryFromRow(existing);
@@ -89,7 +230,7 @@ export function makeMemoryStoreMutations(
           current.ruleKey === input.ruleKey &&
           current.ruleValue === input.ruleValue &&
           current.inferenceCategory === effectiveInferenceCategory &&
-          sameScope(current.scope, input.scope);
+          sameScope(current.scope, scope);
         if (matches) return current;
         return yield* new SilanMemoryStoreError({ reason: "conflict" });
       }
@@ -104,10 +245,6 @@ export function makeMemoryStoreMutations(
         input.origin === "userStated" && input.author.kind === "user"
           ? (input.confirmed ?? true)
           : false;
-      const conversationId =
-        input.scope.kind === "conversation"
-          ? input.scope.conversationId
-          : (input.conversationId ?? null);
       if (
         status === "candidate" &&
         effectiveInferenceCategory !== undefined &&
@@ -133,14 +270,8 @@ export function makeMemoryStoreMutations(
         }
       }
       const pinned = Boolean(input.pinned);
-      if (pinned) {
-        if (status !== "active") {
-          return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
-        }
-        const pinnedCount = yield* countPinnedInBucket(owner, input.scope);
-        if (pinnedCount >= SILAN_MEMORY_PINNED_LIMIT) {
-          return yield* new SilanMemoryStoreError({ reason: "pinnedLimitReached" });
-        }
+      if (pinned && status !== "active") {
+        return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
       }
 
       let replacedRow: EntryRow | undefined;
@@ -157,7 +288,6 @@ export function makeMemoryStoreMutations(
       // Spoken/conversational corrections never silently escalate to global:
       // an unpinned machine-authored correction stays at the conversation (or
       // the replaced memory's own narrower scope) when scope resolved global.
-      let scope = input.scope;
       if (
         replacedRow !== undefined &&
         input.author.kind !== "user" &&
@@ -183,7 +313,7 @@ export function makeMemoryStoreMutations(
         scope.kind === "conversation" ? scope.conversationId : conversationId;
 
       const summary = summarizeSilanMemoryBody(input.summary ?? body);
-      const entry = decodeEntry({
+      const proposed = decodeEntry({
         id,
         lineageId: id,
         environmentId: owner.environmentId,
@@ -205,7 +335,7 @@ export function makeMemoryStoreMutations(
         pinned,
         summary,
         body,
-        ...(input.tags && input.tags.length > 0 ? { tags: [...input.tags] } : {}),
+        ...(tags && tags.length > 0 ? { tags: [...tags] } : {}),
         ...(input.ruleKey !== undefined ? { ruleKey: input.ruleKey } : {}),
         ...(input.ruleValue !== undefined ? { ruleValue: input.ruleValue } : {}),
         ...(input.contextUse !== undefined ? { contextUse: input.contextUse } : {}),
@@ -230,7 +360,8 @@ export function makeMemoryStoreMutations(
         updatedAt: IsoDateTime.make(now),
       });
 
-      yield* insertEntryRow(entry);
+      const entry = yield* writeVersion(owner, proposed, undefined, input.transitionUserSaid);
+      if (entry.id !== id) return entry;
       for (const parentId of input.parentMemoryIds ?? []) {
         yield* insertEdgeRow(owner, {
           childId: entry.id,
@@ -246,6 +377,8 @@ export function makeMemoryStoreMutations(
           relation: "derivedFrom",
           createdAt: now,
         });
+        // An active predecessor already owns the successor's single transition slot.
+        if (entry.revision > 1) return entry;
         const userSaid = normalizeTransitionUserSaid(input.transitionUserSaid);
         yield* insertTransitionRow(
           owner,
@@ -286,12 +419,41 @@ export function makeMemoryStoreMutations(
 
       const now = input.now ?? DateTime.formatIso(yield* DateTime.now);
       const nextId = input.nextId ?? SilanMemoryId.make(yield* random.uuidV4());
-      const nextScope = input.scope ?? previous.scope;
+      let nextScope = input.scope ?? previous.scope;
       const nextOrigin = input.origin ?? previous.origin;
       const nextInferenceCategory =
         input.inferenceCategory === undefined
           ? previous.inferenceCategory
           : (input.inferenceCategory ?? undefined);
+      const nextAuthor = input.author ?? previous.author;
+      let nextTags = input.tags === undefined ? previous.tags : input.tags;
+      if (nextAuthor.kind !== "user") {
+        const conversationId = input.conversationId ?? previous.conversationId;
+        const fictional = yield* checkAutomaticRecording(
+          sql,
+          owner,
+          conversationId,
+          [
+            input.turnText,
+            input.evidenceQuote,
+            body,
+            input.summary,
+            previous.body,
+            ...(input.tags ?? []),
+          ].join("\n"),
+          nextInferenceCategory,
+        );
+        if (fictional || previous.tags?.includes(FICTION_TAG)) {
+          if (
+            previous.scope.kind !== "conversation" ||
+            previous.scope.conversationId !== conversationId
+          ) {
+            return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
+          }
+          nextScope = previous.scope;
+          nextTags = markFiction(nextTags ?? undefined);
+        }
+      }
       const nextSensitivity = deriveSilanMemorySensitivity({
         kind: nextKind,
         origin: nextOrigin,
@@ -311,12 +473,6 @@ export function makeMemoryStoreMutations(
         }
       }
 
-      const nextTags =
-        input.tags === undefined
-          ? previous.tags
-          : input.tags === null
-            ? undefined
-            : [...input.tags];
       const nextSupportingSources =
         input.supportingSources === undefined
           ? previous.supportingSources
@@ -325,7 +481,6 @@ export function makeMemoryStoreMutations(
             : [...input.supportingSources];
       const nextContextUse =
         input.contextUse === undefined ? previous.contextUse : (input.contextUse ?? undefined);
-      const nextAuthor = input.author ?? previous.author;
       // Non-user revisions can never carry confirmed=1 — the tier downgrade
       // trigger additionally forbids inferring over stated/claimed rows.
       const nextConfirmed =
@@ -386,44 +541,29 @@ export function makeMemoryStoreMutations(
         updatedAt: IsoDateTime.make(now),
       });
 
-      if (isLivingStatus(previousRow.status)) {
-        onPreRemoval?.({ kind: "entry", owner, action: "supersede", row: previousRow });
-      }
-      yield* insertEntryRow(nextEntry);
-      yield* insertEdgeRow(owner, {
-        childId: nextId,
-        parentId: previous.id,
-        relation: "derivedFrom",
-        createdAt: now,
-      });
-      const userSaid = normalizeTransitionUserSaid(input.transitionUserSaid);
-      yield* insertTransitionRow(
-        owner,
-        decodeTransition({
-          memoryId: nextEntry.id,
-          lineageId: nextEntry.lineageId,
-          fromMemoryId: previous.id,
-          fromSummary: previous.summary,
-          userSaid,
-          changedAt: IsoDateTime.make(now),
-        }),
-      );
-      yield* sql`
-        UPDATE silan_memory_entries
-        SET status = 'superseded', superseded_by = ${nextId}, valid_until = ${now}, updated_at = ${now}, pinned = 0
-        WHERE position = ${previousRow.position}
-      `.pipe(Effect.orDie);
-      if (previousRow.status === "active") {
-        yield* removeFts(previousRow.position);
-      }
-      // A superseded-by-correction kills everything inferred from the old
-      // version — except the successor that supersedes it.
-      yield* cascadeInvalidateDownstream(owner, [previous.id], {
-        now,
-        causeMemoryId: previous.id,
-        excludeIds: [nextId],
-      });
-      return nextEntry;
+      if (
+        nextStatus === "active" &&
+        previous.status === "active" &&
+        sameScope(nextScope, previous.scope) &&
+        previous.kind === nextKind &&
+        previous.tier === nextEntry.tier &&
+        memoryFactIdentity(body).content === memoryFactIdentity(previous.body).content &&
+        nextTags === previous.tags &&
+        input.summary === undefined &&
+        input.pinned === undefined &&
+        input.ruleValue === undefined &&
+        input.ruleKey === undefined &&
+        nextEntry.confirmed === previous.confirmed &&
+        input.sensitivity === undefined &&
+        input.expiresAt === undefined &&
+        input.contextUse === undefined &&
+        input.inferenceCategory === undefined &&
+        input.reference === undefined &&
+        input.supportingSources === undefined &&
+        nextOrigin === previous.origin
+      )
+        return previous;
+      return yield* writeVersion(owner, nextEntry, previousRow, input.transitionUserSaid);
     },
     (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
   );

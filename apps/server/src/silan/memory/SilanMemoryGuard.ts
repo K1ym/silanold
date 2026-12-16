@@ -82,12 +82,13 @@ export function protectedMemoryReasonForConsolidation(
   return null;
 }
 
-export function normalizeMemoryBodyForDedupe(text: string): string {
+function normalizeMemoryBodyForDedupe(text: string): string {
   return text
     .normalize("NFKC")
     .trim()
     .replace(/\s+/gu, " ")
     .replace(/[.!?。！？;；]+$/u, "")
+    .trimEnd()
     .toLowerCase();
 }
 
@@ -134,6 +135,23 @@ function extractKeyValue(
   return { key, value };
 }
 
+export function memoryFactIdentity(body: string) {
+  const normalized = normalizeMemoryBodyForDedupe(body);
+  const pair = extractKeyValue(normalized);
+  // Only explicit key/value statements have a replaceable subject. In particular,
+  // a URL, time, or a first-person sentence is not a unique profile field.
+  if (
+    !pair ||
+    /^(?:https?|i|we|you|they|he|she|it|this|that|there|these|those|用户|我们|他们|这是|今天|现在|[0-9]+)$/u.test(
+      pair.key,
+    )
+  ) {
+    return { subject: null, content: normalized };
+  }
+  const subject = pair.key.replace(/^(?:my |我的)/u, "");
+  return { subject, content: JSON.stringify([subject, pair.value]) };
+}
+
 function stripNegationPrefix(normalized: string): string | null {
   const match = NEGATION_PREFIX_PATTERN.exec(normalized);
   if (!match) return null;
@@ -169,10 +187,10 @@ export function detectDeterministicConflict(
     return "Contradictory polarity with an existing active memory.";
   }
 
-  const kvA = extractKeyValue(normA);
-  const kvB = extractKeyValue(normB);
-  if (kvA && kvB && kvA.key === kvB.key && kvA.value !== kvB.value) {
-    return `Conflicting value for "${kvA.key}".`;
+  const kvA = memoryFactIdentity(a.body);
+  const kvB = memoryFactIdentity(b.body);
+  if (kvA.subject && kvA.subject === kvB.subject && kvA.content !== kvB.content) {
+    return `Conflicting value for "${kvA.subject}".`;
   }
   return null;
 }

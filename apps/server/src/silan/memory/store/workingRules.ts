@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 
 import type { SilanRunScope } from "../../foundation/SilanRunStore.ts";
 import type { SilanOwner } from "../../foundation/SilanStore.ts";
+import { checkAutomaticRecording } from "./recordingPolicy.ts";
 import type { SilanMemoryStoreShared } from "./shared.ts";
 import {
   SilanMemoryStoreError,
@@ -319,6 +320,9 @@ export function makeMemoryStoreWorkingRules(
     }
     if (!runInput || message.ordinal > runInput.ordinal) {
       return yield* new SilanMemoryStoreError({ reason: "notFound" });
+    }
+    if (yield* checkAutomaticRecording(sql, owner, input.conversationId, message.content)) {
+      return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
     }
     const source = yield* input.captureMessage(scope, effectiveSourceMessageId, now);
     const scopeKind: "global" | "conversation" =

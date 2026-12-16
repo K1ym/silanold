@@ -19,7 +19,7 @@ import {
   compareMemoryRetentionPriority,
   detectDeterministicConflict,
   memoryScopeBucketKey,
-  normalizeMemoryBodyForDedupe,
+  memoryFactIdentity,
   protectedMemoryReasonForConsolidation,
 } from "../SilanMemoryGuard.ts";
 import type { SilanConsolidationBatchStore } from "./batchStore.ts";
@@ -71,22 +71,6 @@ export function makeDeterministicPass(deps: {
       let dedupedCount = 0;
       let flaggedConflictCount = 0;
 
-      const recordSystemTransition = (input: {
-        readonly memoryId: string;
-        readonly lineageId: string;
-        readonly fromMemoryId: string;
-        readonly fromSummary: string;
-      }) =>
-        sql`
-          INSERT OR IGNORE INTO silan_memory_transitions (
-            environment_id, owner_scope, memory_id, lineage_id,
-            from_memory_id, from_summary, user_said, changed_at
-          ) VALUES (
-            ${owner.environmentId}, ${owner.ownerScope}, ${input.memoryId}, ${input.lineageId},
-            ${input.fromMemoryId}, ${input.fromSummary}, NULL, ${now}
-          )
-        `.pipe(Effect.orDie);
-
       // 1. Auto-pause expired active entries.
       for (const row of activeRows) {
         if (row.expiresAt !== null && row.expiresAt <= now) {
@@ -101,12 +85,7 @@ export function makeDeterministicPass(deps: {
             WHERE position = ${row.position}
           `.pipe(Effect.orDie);
           yield* shared.removeFts(row.position);
-          yield* recordSystemTransition({
-            memoryId: row.id,
-            lineageId: row.lineageId,
-            fromMemoryId: row.id,
-            fromSummary: row.summary,
-          });
+          yield* shared.recordSystemTransition(owner, row, row.id, now);
           snapshots.push({
             memoryId: row.id,
             before,
@@ -130,7 +109,7 @@ export function makeDeterministicPass(deps: {
         .map((row) => entryFromRow(row));
       const dedupeGroups = new Map<string, SilanMemoryEntry[]>();
       for (const entry of remainingActiveEntries) {
-        const key = `${memoryScopeBucketKey(entry.scope)}\0${entry.kind}\0${entry.ruleKey ?? ""}\0${entry.ruleValue ?? ""}\0${normalizeMemoryBodyForDedupe(entry.body)}`;
+        const key = `${memoryScopeBucketKey(entry.scope)}\0${entry.kind}\0${entry.ruleKey ?? ""}\0${entry.ruleValue ?? ""}\0${memoryFactIdentity(entry.body).content}`;
         const group = dedupeGroups.get(key) ?? [];
         group.push(entry);
         dedupeGroups.set(key, group);
@@ -170,12 +149,7 @@ export function makeDeterministicPass(deps: {
               AND child_id <> ${keep.id}
           `.pipe(Effect.orDie);
           yield* shared.removeFts(dupRow.position);
-          yield* recordSystemTransition({
-            memoryId: dupRow.id,
-            lineageId: dupRow.lineageId,
-            fromMemoryId: keep.id,
-            fromSummary: dupRow.summary,
-          });
+          yield* shared.recordSystemTransition(owner, dupRow, keep.id, now);
           snapshots.push({
             memoryId: dupRow.id,
             before,
@@ -225,12 +199,7 @@ export function makeDeterministicPass(deps: {
             WHERE position = ${challengerRow.position}
           `.pipe(Effect.orDie);
           yield* shared.removeFts(challengerRow.position);
-          yield* recordSystemTransition({
-            memoryId: challengerRow.id,
-            lineageId: challengerRow.lineageId,
-            fromMemoryId: anchor.id,
-            fromSummary: challengerRow.summary,
-          });
+          yield* shared.recordSystemTransition(owner, challengerRow, anchor.id, now);
           snapshots.push({
             memoryId: challengerRow.id,
             before,

@@ -15,6 +15,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { silanFtsTerms } from "../../foundation/SilanFtsTerms.ts";
+import { memoryFactIdentity } from "../SilanMemoryGuard.ts";
 import type { SilanMemoryAccessActor } from "./access.ts";
 import {
   SilanMemoryStoreError,
@@ -238,6 +239,40 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     yield* sql`DELETE FROM silan_memory_entry_fts WHERE rowid = ${position}`;
   }, Effect.orDie);
 
+  const activeMatches = Effect.fn("SilanMemoryStore.activeMatches")(function* (
+    owner: SilanMemoryOwner,
+    entry: SilanMemoryEntry,
+    excludeId?: SilanMemoryId,
+  ) {
+    if (entry.status !== "active") return [];
+    const scope = decomposeScope(entry.scope, entry.conversationId);
+    const identity = memoryFactIdentity(entry.body);
+    const keyed = entry.kind === "fact" || entry.kind === "preference" || entry.kind === "skill";
+    // M142 has a scope index but no normalized text index. Fetch only bodies
+    // and IDs, and hydrate matching rows alone.
+    const rows = yield* sql<{ readonly id: string; readonly body: string }>`
+      SELECT memory_id AS id, body FROM silan_memory_entries
+      WHERE ${scoped(owner)} AND status = 'active' AND kind = ${entry.kind}
+        AND scope_kind = ${scope.scopeKind} AND space_id IS ${scope.spaceId} AND bot_id IS ${scope.botId}
+        ${entry.scope.kind === "conversation" ? sql`AND conversation_id = ${entry.scope.conversationId}` : sql``}
+        AND rule_key IS ${entry.ruleKey ?? null} AND rule_value IS ${entry.ruleValue ?? null}
+        AND sensitivity = ${entry.sensitivity} AND inference_category IS ${entry.inferenceCategory ?? null}
+        ${excludeId ? sql`AND memory_id <> ${excludeId}` : sql``}
+        AND (expires_at IS NULL OR expires_at > ${entry.validFrom})
+      ORDER BY confirmed DESC, pinned DESC, position DESC
+    `.pipe(Effect.orDie);
+    const matches: { row: EntryRow; equivalent: boolean }[] = [];
+    for (const candidate of rows) {
+      const current = memoryFactIdentity(candidate.body);
+      const equivalent = current.content === identity.content;
+      if (!equivalent && !(keyed && identity.subject && identity.subject === current.subject))
+        continue;
+      const row = yield* loadCurrentRow(owner, SilanMemoryId.make(candidate.id));
+      if (row) matches.push({ row, equivalent });
+    }
+    return matches;
+  });
+
   const countPinnedInBucket = Effect.fnUntraced(function* (
     owner: SilanMemoryOwner,
     scope: SilanMemoryScope,
@@ -391,6 +426,22 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     }
     return invalidated as ReadonlyArray<SilanMemoryId>;
   });
+
+  const recordSystemTransition = (
+    owner: SilanMemoryOwner,
+    row: EntryRow,
+    fromId: string,
+    now: string,
+  ) =>
+    sql`
+      INSERT OR IGNORE INTO silan_memory_transitions (
+        environment_id, owner_scope, memory_id, lineage_id,
+        from_memory_id, from_summary, user_said, changed_at
+      ) VALUES (
+        ${owner.environmentId}, ${owner.ownerScope}, ${row.id}, ${row.lineageId},
+        ${fromId}, ${row.summary}, NULL, ${now}
+      )
+    `.pipe(Effect.orDie);
 
   const insertTransitionRow = Effect.fnUntraced(function* (
     owner: SilanMemoryOwner,
@@ -740,11 +791,13 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     silanScopeSql,
     upsertFts,
     removeFts,
+    activeMatches,
     countPinnedInBucket,
     insertEntryRow,
     insertEdgeRow,
     cascadeInvalidateDownstream,
     insertTransitionRow,
+    recordSystemTransition,
     loadLatestTransitionsByLineages,
     loadLatestTransitionDatesByLineages,
     loadCurrentRow,

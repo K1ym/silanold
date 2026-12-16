@@ -5235,7 +5235,8 @@ it.effect("lets Silan recheck status and counts only identical writes in the cur
     if (step === calls.length) {
       expect(JSON.parse(last?.content ?? "{}")).toEqual({
         error: "repeatedToolCall",
-        message: "Stop repeating this call and answer or try something different.",
+        retryable: false,
+        message: "Do not retry this call. Finish your reply using completed results.",
       });
       return reply("Finished the checks.");
     }
@@ -5359,7 +5360,7 @@ it.effect("saves one private emotion candidate when Silan retries with paraphras
     assert.deepEqual(tools[2]?.entries, []);
     assert.deepEqual(tools[3], privateSave);
     assert.deepEqual(tools[4], privateSave);
-    assert.deepEqual(tools[5], privateSave);
+    assert.include(tools[5], { error: "memoryWriteLimit", retryable: false });
   }).pipe(Effect.provide(driver.pipe(Layer.provide(SqlitePersistence.layerMemory))));
 });
 
@@ -5529,15 +5530,16 @@ it.effect("guides a rejected memory revision before applying a grounded replacem
     const runtime = yield* SilanRuntime;
     const { conversation, message } = yield* service.createConversation(owner, createInput);
     assert.ok(message);
-    recorded = (yield* service.mutateMemoryEntry(owner, {
-      commandId: CommandId.make("record Thursday"),
-      change: {
-        action: "record",
+    recorded = yield* unified.record(
+      { environmentId, ownerScope: conversation.ownerScope },
+      {
         scope: { kind: "conversation", conversationId: conversation.id },
         kind: "preference",
+        origin: "userStated",
+        author: { kind: "silan" },
         body: "The rehearsal is on Thursday.",
       },
-    })).entry;
+    );
     assert.ok(recorded);
     yield* service.appendUserMessage(owner, { ...generatingInput, content });
     yield* runtime.drain("foreground");
