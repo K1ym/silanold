@@ -120,20 +120,20 @@ export function resolveFirstRunDecision(input: FirstRunDecisionInput): {
   }
 
   if (input.silanModelConfigured !== undefined) {
-    if (input.silanModelConfigured) {
-      return {
-        decision: "app",
-        persistCompletion:
-          input.bootstrapped &&
-          input.authoritative &&
-          input.catalogReady &&
-          input.serverConfigAvailable,
-      };
-    }
-    if (!input.authoritative || !input.catalogReady || !input.serverConfigAvailable) {
+    if (
+      !input.silanModelConfigured &&
+      (!input.authoritative || !input.catalogReady || !input.serverConfigAvailable)
+    ) {
       return { decision: "pending", persistCompletion: false };
     }
-    return { decision: "wizard", persistCompletion: false };
+    return {
+      decision: "app",
+      persistCompletion:
+        input.bootstrapped &&
+        input.authoritative &&
+        input.catalogReady &&
+        input.serverConfigAvailable,
+    };
   }
 
   if (input.projectCount > 1 || input.threadCount > 1) {

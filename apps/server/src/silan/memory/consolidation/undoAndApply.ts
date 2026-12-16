@@ -1,8 +1,9 @@
 import { IsoDateTime } from "@t3tools/contracts";
 import { SilanMemoryId, SilanRevision } from "@t3tools/contracts/silan/domain";
-import type {
-  SilanMemoryConsolidationBatchId,
-  SilanMemoryConsolidationOperation,
+import {
+  deriveSilanMemoryTier,
+  type SilanMemoryConsolidationBatchId,
+  type SilanMemoryConsolidationOperation,
 } from "@t3tools/contracts/silan/memory";
 import { SilanMemoryConsolidationError } from "@t3tools/contracts/silan/protocol";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -33,6 +34,28 @@ export function makeConsolidationUndoAndApply(deps: {
   readonly shared: SilanMemoryStoreShared;
 }) {
   const { sql, random, store, shared } = deps;
+
+  // Children derived from a superseded source keep their dependency by
+  // re-pointing the same edge at the consolidating successor, so a later
+  // retraction of the successor still invalidates them.
+  const reparentDownstreamEdges = Effect.fnUntraced(function* (
+    owner: SilanMemoryOwner,
+    fromParentId: string,
+    toParentId: SilanMemoryId,
+    now: string,
+  ) {
+    yield* sql`
+      INSERT OR IGNORE INTO silan_memory_edges (
+        environment_id, owner_scope, child_id, parent_id, relation, created_at
+      )
+      SELECT environment_id, owner_scope, child_id, ${toParentId}, relation, ${now}
+      FROM silan_memory_edges
+      WHERE environment_id = ${owner.environmentId}
+        AND owner_scope = ${owner.ownerScope}
+        AND parent_id = ${fromParentId}
+        AND child_id <> ${toParentId}
+    `.pipe(Effect.orDie);
+  });
 
   // Shares the enclosing consolidation transaction span.
   const applyValidatedDraftInTx = Effect.fnUntraced(function* (
@@ -107,6 +130,8 @@ export function makeConsolidationUndoAndApply(deps: {
           origin: "consolidated",
           author: { kind: "system" },
           status: "active",
+          tier: "inferred",
+          confirmed: false,
           pinned: false,
           summary: op.mergedSummary,
           body: op.mergedBody,
@@ -120,6 +145,15 @@ export function makeConsolidationUndoAndApply(deps: {
           updatedAt: IsoDateTime.make(input.now),
         });
         yield* shared.insertEntryRow(nextEntry);
+        for (const sourceRow of sourceRows) {
+          yield* shared.insertEdgeRow(owner, {
+            childId: createdId,
+            parentId: SilanMemoryId.make(sourceRow.id),
+            relation: "consolidatedFrom",
+            createdAt: input.now,
+          });
+          yield* reparentDownstreamEdges(owner, sourceRow.id, createdId, input.now);
+        }
         const insertedRow = yield* shared.loadCurrentRow(owner, createdId);
         if (!insertedRow) {
           return yield* Effect.die("Merged memory row missing immediately after insert.");
@@ -186,6 +220,8 @@ export function makeConsolidationUndoAndApply(deps: {
           origin: "consolidated",
           author: { kind: "system" },
           status: "active",
+          tier: "inferred",
+          confirmed: false,
           pinned: false,
           summary: op.summary,
           body: op.body,
@@ -198,6 +234,13 @@ export function makeConsolidationUndoAndApply(deps: {
           updatedAt: IsoDateTime.make(input.now),
         });
         yield* shared.insertEntryRow(nextEntry);
+        yield* shared.insertEdgeRow(owner, {
+          childId: createdId,
+          parentId: SilanMemoryId.make(row.id),
+          relation: "consolidatedFrom",
+          createdAt: input.now,
+        });
+        yield* reparentDownstreamEdges(owner, row.id, createdId, input.now);
         const insertedRow = yield* shared.loadCurrentRow(owner, createdId);
         if (!insertedRow) {
           return yield* Effect.die("Rewritten memory row missing immediately after insert.");
@@ -442,6 +485,15 @@ export function makeConsolidationUndoAndApply(deps: {
         const current = currentRowsById.get(snap.memoryId);
         if (!current) continue;
         const before = snap.before;
+        // Snapshots recorded before the tier column existed derive the tier
+        // from origin/author/confirmed exactly like the migration backfill.
+        const beforeTier =
+          before.tier ??
+          deriveSilanMemoryTier({
+            origin: before.origin,
+            authorKind: before.authorKind,
+            confirmed: before.confirmed === 1,
+          });
         yield* sql`
           UPDATE silan_memory_entries
           SET lineage_id = ${before.lineageId},
@@ -456,6 +508,7 @@ export function makeConsolidationUndoAndApply(deps: {
               author_id = ${before.authorId},
               author_thread_id = ${before.authorThreadId},
               status = ${before.status},
+              tier = ${beforeTier},
               sensitivity = ${before.sensitivity},
               confirmed = ${before.confirmed},
               pinned = ${before.pinned},
@@ -492,6 +545,7 @@ export function makeConsolidationUndoAndApply(deps: {
           current.position,
           entryFromRow({
             ...before,
+            tier: beforeTier,
             sourceBlockId: before.sourceBlockId ?? null,
             referenceBlockId: before.referenceBlockId ?? null,
             position: current.position,
@@ -505,6 +559,12 @@ export function makeConsolidationUndoAndApply(deps: {
         const current = currentRowsById.get(snap.memoryId);
         if (!current) continue;
         yield* shared.removeFts(current.position);
+        yield* sql`
+          DELETE FROM silan_memory_edges
+          WHERE environment_id = ${owner.environmentId}
+            AND owner_scope = ${owner.ownerScope}
+            AND (child_id = ${snap.memoryId} OR parent_id = ${snap.memoryId})
+        `.pipe(Effect.orDie);
         yield* sql`
           DELETE FROM silan_memory_embeddings
           WHERE environment_id = ${owner.environmentId}

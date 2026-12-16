@@ -16,6 +16,7 @@ import type {
 
 import { defaultSilanPrompts } from "./SilanPrompts.ts";
 import type { SilanWorkLedger } from "./SilanContextWorkLedger.ts";
+import { SILAN_INLINE_UI_GUIDANCE, shouldInjectInlineUiGuidance } from "./silanInlineUiGuidance.ts";
 import {
   SILAN_VAGUE_INTENT_GUIDANCE,
   shouldInjectVagueIntentGuidance,
@@ -282,16 +283,27 @@ export function compileSilanContext(options: {
       ? SILAN_VAGUE_INTENT_GUIDANCE
       : undefined;
 
+  const inlineUiGuidance =
+    handoff === undefined &&
+    shouldInjectInlineUiGuidance({ input: options.input, exchange: options.exchange })
+      ? SILAN_INLINE_UI_GUIDANCE
+      : undefined;
+
   const turnDynamic = (
     recalled?: ReadonlyArray<SerializedUnderstanding>,
     memories?: ReadonlyArray<SerializedMemory>,
-  ) =>
-    turnContextMessage({
+  ) => {
+    // turnContextMessage serializes every field it receives; the card grammar rides along
+    // with the other turn-volatile guidance so system.md and history stay cacheable.
+    const context: Parameters<typeof turnContextMessage>[0] & {
+      readonly inlineUiGuidance?: string | undefined;
+    } = {
       conversation: options.conversation,
       clock: options.clock,
       upcoming: l0Upcoming.length ? l0Upcoming : undefined,
       upcomingGuidance: l0Upcoming.length ? SILAN_UPCOMING_GUIDANCE : undefined,
       vagueIntentGuidance,
+      inlineUiGuidance,
       memoryL1: buildMemoryL1(),
       recalledUnderstanding: recalled,
       recalledMemories: memories,
@@ -318,7 +330,9 @@ export function compileSilanContext(options: {
         guidance:
           "Continue from the committed work. Do not repeat committed writes or actions whose outcome needs verification. Read the current state when details are missing.",
       },
-    });
+    };
+    return turnContextMessage(context);
+  };
   const window = options.window ?? SILAN_DEFAULT_WINDOW;
   const base = silanBaseBudget(window, options.maxOutputTokens);
   const exchangeSize = estimateSilanExchange(options.exchange);

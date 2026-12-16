@@ -4,141 +4,153 @@ import { createLibrary, defineComponent } from "@openuidev/lang-core";
 import { reactive } from "@openuidev/lang-core/runtime";
 import { z } from "zod";
 
-import type { SilanPrimaryCardKind } from "../types.ts";
+import type { SilanStreamBlockKind } from "../types.ts";
 
-export const SILAN_PRIMARY_CARD_PRIORITY: Readonly<Record<SilanPrimaryCardKind, number>> = {
-  ProjectPulseSlip: 3,
-  ManuscriptFolioCard: 2,
-  EditorialShift: 1,
+// Field order is positional wire format and must match SILAN_STREAM_COMPONENT_FIELDS
+// in @t3tools/contracts/silan/streamBlocks; apps/web tests the two stay in step.
+
+export const SILAN_STREAM_BLOCK_PRIORITY: Readonly<Record<SilanStreamBlockKind, number>> = {
+  PromptCard: 5,
+  CompareTable: 4,
+  ReentryBriefCard: 3,
+  ArtifactCard: 2,
+  InlineActionRow: 1,
 };
 
 const noopRender = () => null;
+const text = z.string().max(2_000);
+const id = z.string().max(64);
 
-const HeadlessProse = defineComponent({
-  name: "Prose",
-  description: "人文无衬线自然正文段落，直接说人话，无机器计时前缀。",
-  props: z.object({
-    text: z.string(),
-  }),
+const Variant = defineComponent({
+  name: "Variant",
+  description: "One local preview a PromptCard can switch to without asking the model again.",
+  props: z.object({ id, label: text, preview: text }),
   component: noopRender,
 });
 
-const HeadlessLinkBookmark = defineComponent({
-  name: "LinkBookmark",
-  description: "裸链接温润白底书签卡（衬线首字母字标 + 标题 + 域名）。",
-  props: z.object({
-    title: z.string(),
-    domain: z.string(),
-    monogram: z.string().optional(),
-    url: z.string().optional(),
-  }),
+const Choice = defineComponent({
+  name: "Choice",
+  description: "One answer of a single-choice PromptCard.",
+  props: z.object({ id, label: text, detail: text.optional() }),
   component: noopRender,
 });
 
-const HeadlessEditorialShift = defineComponent({
-  name: "EditorialShift",
-  description: "杂志级口径反转数据卡（衬线大字新旧对比 + 苔绿徽标 + 三段矿物比例条与图例）。",
-  props: z.object({
-    currentValue: z.string(),
-    previousValue: z.string(),
-    badge: z.string(),
-    segments: z.array(z.number()),
-    legends: z.array(z.string()).optional(),
-  }),
-  component: noopRender,
-});
-
-const HeadlessPulseTile = defineComponent({
-  name: "PulseTile",
-  description: "脉搏信笺卡上半部的款项或事项态势单元。",
-  props: z.object({
-    label: z.string(),
-    value: z.string(),
-    status: z.string(),
-    tone: z.enum(["ok", "warn", "neutral"]).optional(),
-  }),
-  component: noopRender,
-});
-
-const HeadlessProjectPulseSlip = defineComponent({
-  name: "ProjectPulseSlip",
+const CompareOption = defineComponent({
+  name: "CompareOption",
   description:
-    "Muse Spaces 式脉搏信笺一体卡（上半三格态势网格 + 下半亚麻拟稿区 + 0ms 语气切换 + 回执丸坍缩）。",
+    "One column of a CompareTable; preferenceSummary is saved to Space memory when picked.",
   props: z.object({
-    tiles: z.array(HeadlessPulseTile.ref),
-    draftTitle: z.string().optional(),
-    calmDraft: z.string().optional(),
-    softDraft: z.string().optional(),
-    actionLabel: z.string().optional(),
-    receiptText: z.string().optional(),
-    footnote: z.string().optional(),
-    tone: reactive(z.string().optional()),
-    slipId: z.string().optional(),
+    id,
+    label: text,
+    cells: z.array(text),
+    preferenceSummary: text.optional(),
   }),
   component: noopRender,
 });
 
-const HeadlessManuscriptFolioCard = defineComponent({
-  name: "ManuscriptFolioCard",
-  description: "带微倾斜实体叠页缩略图与矿物赭高亮行的作品修订卡，整卡点击推开右侧实体稿纸画布。",
+const PromptCard = defineComponent({
+  name: "PromptCard",
+  description:
+    "Decision, single choice, or last-step confirmation before an outward or irreversible action.",
   props: z.object({
-    title: z.string(),
-    kicker: z.string(),
-    excerpt: z.string(),
-    folioId: z.string().optional(),
-    revertedKicker: z.string().optional(),
-    revertedExcerpt: z.string().optional(),
+    question: text,
+    summary: text.optional(),
+    variants: z.array(Variant.ref).max(3).optional(),
+    variant: reactive(id.optional()),
+    choices: z.array(Choice.ref).max(4).optional(),
+    confirmLabel: text.optional(),
+    cancelLabel: text.optional(),
   }),
   component: noopRender,
 });
 
-const HeadlessSourcePills = defineComponent({
-  name: "SourcePills",
-  description: "回合底部轻巧出处丸，点按渐进展开或收起原始核查摘录。",
+const CompareTable = defineComponent({
+  name: "CompareTable",
+  description: "Borderless 2–4 column comparison along one axis; the user picks one column.",
   props: z.object({
-    pills: z.array(z.string()),
-    excerpts: z.array(z.string()).optional(),
-    sourceGroupId: z.string().optional(),
+    title: text,
+    axis: text,
+    rowLabels: z.array(text).min(1).max(6),
+    options: z.array(CompareOption.ref).min(2).max(4),
+    selectable: z.boolean().optional(),
   }),
   component: noopRender,
 });
 
-const HeadlessTurn = defineComponent({
-  name: "Turn",
-  description: "回合根容器（自然正文起手 + 单轮最多 1 张护栏主实体卡 + 回合底部渐进出处丸）。",
+const InlineActionRow = defineComponent({
+  name: "InlineActionRow",
+  description: "One-line toggle or confirm for a single memory, Space rule, note, or reply.",
   props: z.object({
-    items: z.array(
-      z.union([
-        HeadlessProse.ref,
-        HeadlessLinkBookmark.ref,
-        HeadlessEditorialShift.ref,
-        HeadlessProjectPulseSlip.ref,
-        HeadlessManuscriptFolioCard.ref,
-        HeadlessSourcePills.ref,
-      ]),
-    ),
-    timeKicker: z.string().optional(),
+    label: text,
+    actionKind: z.enum(["saveMemory", "toggleRule", "openNote", "reply"]),
+    detail: text.optional(),
+    payload: text.optional(),
+    actionLabel: text.optional(),
+    defaultChecked: z.boolean().optional(),
   }),
   component: noopRender,
 });
 
-export const silanHeadlessOpenUILibrary = createLibrary({
-  id: "silan-stream",
-  root: "Turn",
-  components: [
-    HeadlessTurn,
-    HeadlessProse,
-    HeadlessLinkBookmark,
-    HeadlessEditorialShift,
-    HeadlessPulseTile,
-    HeadlessProjectPulseSlip,
-    HeadlessManuscriptFolioCard,
-    HeadlessSourcePills,
-  ],
+const ArtifactCard = defineComponent({
+  name: "ArtifactCard",
+  description: "Handoff summary for a document, diff, or file longer than 12 lines.",
+  props: z.object({
+    title: text,
+    summary: text,
+    filePath: text.optional(),
+    noteTitle: text.optional(),
+    changeKind: z.enum(["reversibleApplied", "draft", "diff"]).optional(),
+    reversibleNoteRevision: z.number().int().min(1).optional(),
+    lineCount: z.number().int().min(0).optional(),
+  }),
+  component: noopRender,
 });
 
-export const SILAN_LIBRARY_JSON_SCHEMA = silanHeadlessOpenUILibrary.toJSONSchema();
+const ReentryBriefCard = defineComponent({
+  name: "ReentryBriefCard",
+  description: "Three-sentence brief for a user returning after time away.",
+  props: z.object({
+    owed: text,
+    dueOrArrived: text,
+    awaitingDecision: text,
+    primaryActionLabel: text.optional(),
+  }),
+  component: noopRender,
+});
 
-export const SILAN_REGISTERED_COMPONENTS: ReadonlySet<string> = new Set(
-  Object.keys(silanHeadlessOpenUILibrary.components),
-);
+const components = [
+  PromptCard,
+  CompareTable,
+  InlineActionRow,
+  ArtifactCard,
+  ReentryBriefCard,
+  Variant,
+  Choice,
+  CompareOption,
+] as const;
+
+const silanStreamLibrary = createLibrary({
+  id: "silan-stream-v12",
+  root: "PromptCard",
+  components: [...components],
+});
+
+export const SILAN_STREAM_LIBRARY_SCHEMA = silanStreamLibrary.toJSONSchema();
+
+/** Prop schemas of the five primary cards; the parser checks types, these also check counts. */
+export const SILAN_STREAM_PRIMARY_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<
+  SilanStreamBlockKind,
+  z.ZodType
+>([
+  ["PromptCard", PromptCard.props],
+  ["CompareTable", CompareTable.props],
+  ["InlineActionRow", InlineActionRow.props],
+  ["ArtifactCard", ArtifactCard.props],
+  ["ReentryBriefCard", ReentryBriefCard.props],
+]);
+
+/** Positional field order per component, read from the Zod shapes the parser maps arguments with. */
+export const SILAN_STREAM_LIBRARY_FIELDS: Readonly<Record<string, ReadonlyArray<string>>> =
+  Object.fromEntries(
+    components.map((component) => [component.name, Object.keys(component.props.shape)]),
+  );

@@ -912,6 +912,7 @@ it("keeps prefix through history byte-identical across turns and places turn-vol
     '"upcoming"',
     '"upcomingGuidance"',
     '"vagueIntentGuidance"',
+    '"inlineUiGuidance"',
     '"memoryL1"',
     '"attachedTextSnapshots"',
     '"noteReference"',
@@ -1259,6 +1260,20 @@ it("injects vagueIntentGuidance only in turnContextMessage for vague dissatisfac
     expect(parsed.vagueIntentGuidance).toEqual(expect.stringContaining('scope: "space"'));
   }
 
+  // D6 turns also carry the card grammar, only in the turn context, so CompareTable is available.
+  for (const compiled of [draftTurn, clientTurn]) {
+    const messages = compiled!.messages;
+    expect(
+      messages
+        .slice(0, -2)
+        .map((m) => m.content ?? "")
+        .join("\n"),
+    ).not.toContain("inlineUiGuidance");
+    const parsed = JSON.parse(messages.at(-2)?.content ?? "{}") as { inlineUiGuidance?: string };
+    expect(parsed.inlineUiGuidance).toEqual(expect.stringContaining("CompareTable("));
+    expect(parsed.inlineUiGuidance).toEqual(expect.stringContaining("0 cards"));
+  }
+
   // Static prefix through history stays byte-identical between guided and unguided turns.
   expect(JSON.stringify(draftTurn!.messages.slice(0, -2))).toBe(
     JSON.stringify(explicitEditTurn!.messages.slice(0, -2)),
@@ -1268,6 +1283,7 @@ it("injects vagueIntentGuidance only in turnContextMessage for vague dissatisfac
     expect(compiled).toBeDefined();
     const allContent = compiled!.messages.map((m) => m.content ?? "").join("\n");
     expect(allContent).not.toContain("vagueIntentGuidance");
+    expect(allContent).not.toContain("inlineUiGuidance");
   }
 
   // Mid-run steering to a concrete edit clears earlier vague guidance while tool loops keep it.

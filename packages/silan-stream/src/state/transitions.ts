@@ -1,156 +1,97 @@
-import type {
-  SilanHalfStepMarginNote,
-  SilanLinkBookmarkInput,
-  SilanReversibleRevision,
-  SilanToneMode,
-} from "../types.ts";
+import type { SilanCompiledBlock } from "../types.ts";
 
-export interface SilanPulseSlipState {
-  readonly tone: SilanToneMode;
-  readonly sent: boolean;
+/** How long a confirmed card waits, showing its receipt and Undo, before it acts. */
+export const SILAN_RECEIPT_UNDO_WINDOW_MS = 5_000;
+
+/**
+ * - `open`: waiting for the user.
+ * - `grace`: confirmed; the receipt shows Undo and nothing has been dispatched yet.
+ * - `committed`: dispatched; the receipt stays.
+ * - `dismissed`: declined locally; Undo reopens it.
+ */
+export type SilanInlineCardPhase = "open" | "grace" | "committed" | "dismissed";
+
+export interface SilanInlineCardState {
+  /** Local `$variables`; switching them never calls the model. */
+  readonly variables: Readonly<Record<string, unknown>>;
+  readonly selectedId: string | null;
+  readonly phase: SilanInlineCardPhase;
 }
 
-export type SilanPulseSlipAction =
-  | { readonly type: "switchTone"; readonly tone: SilanToneMode }
-  | { readonly type: "send" }
-  | { readonly type: "undo" };
+export type SilanInlineCardAction =
+  | { readonly type: "setVariable"; readonly name: string; readonly value: unknown }
+  | { readonly type: "select"; readonly id: string }
+  | { readonly type: "confirm"; readonly id?: string | undefined }
+  | { readonly type: "dismiss" }
+  | { readonly type: "undo" }
+  | { readonly type: "commit" };
 
-export function createPulseSlipState(defaultTone: SilanToneMode = "calm"): SilanPulseSlipState {
-  return { tone: defaultTone, sent: false };
+export function createInlineCardState(block: SilanCompiledBlock): SilanInlineCardState {
+  return { variables: block.state, selectedId: null, phase: "open" };
 }
 
-export function applyPulseSlipAction(
-  state: SilanPulseSlipState,
-  action: SilanPulseSlipAction,
-): SilanPulseSlipState {
+export function applyInlineCardAction(
+  state: SilanInlineCardState,
+  action: SilanInlineCardAction,
+): SilanInlineCardState {
   switch (action.type) {
-    case "switchTone":
-      return state.tone === action.tone ? state : { ...state, tone: action.tone };
-    case "send":
-      return state.sent ? state : { ...state, sent: true };
+    case "setVariable":
+      if (state.phase !== "open" || state.variables[action.name] === action.value) return state;
+      return { ...state, variables: { ...state.variables, [action.name]: action.value } };
+    case "select":
+      if (state.phase !== "open" || state.selectedId === action.id) return state;
+      return { ...state, selectedId: action.id };
+    case "confirm":
+      if (state.phase !== "open") return state;
+      return { ...state, phase: "grace", selectedId: action.id ?? state.selectedId };
+    case "dismiss":
+      return state.phase === "open" ? { ...state, phase: "dismissed" } : state;
     case "undo":
-      return !state.sent ? state : { ...state, sent: false };
+      return state.phase === "grace" || state.phase === "dismissed"
+        ? { ...state, phase: "open" }
+        : state;
+    case "commit":
+      return state.phase === "grace" ? { ...state, phase: "committed" } : state;
   }
 }
 
-export function resolvePulseDraftText(
-  calmDraft: string,
-  softDraft: string | undefined,
-  tone: SilanToneMode,
-): string {
-  if (tone === "soft" && softDraft && softDraft.trim().length > 0) {
-    return softDraft;
-  }
-  return calmDraft;
+/** A prop's current value: its bound `$variable` when it has one, else the compiled prop. */
+function resolveBoundProp(
+  block: SilanCompiledBlock,
+  variables: Readonly<Record<string, unknown>>,
+  prop: string,
+): unknown {
+  const binding = block.bindings[prop];
+  if (binding !== undefined && variables[binding] !== undefined) return variables[binding];
+  return block.props[prop];
 }
 
-export type SilanReversibleRevisionAction =
-  | { readonly type: "toggleSource" }
-  | { readonly type: "revert" }
-  | { readonly type: "restore" }
-  | { readonly type: "continueEditing" };
-
-export function applyReversibleRevisionAction(
-  revision: SilanReversibleRevision,
-  action: SilanReversibleRevisionAction,
-): SilanReversibleRevision {
-  switch (action.type) {
-    case "toggleSource":
-      if (revision.status === "reverted") return revision;
-      return { ...revision, showSource: !revision.showSource };
-    case "revert":
-      if (revision.status === "reverted") return revision;
-      return {
-        ...revision,
-        status: "reverted",
-        showSource: false,
-        rejectedCount: revision.rejectedCount + 1,
-      };
-    case "restore":
-      if (revision.status !== "reverted") return revision;
-      return {
-        ...revision,
-        status: "applied",
-        showSource: false,
-      };
-    case "continueEditing":
-      if (revision.status !== "applied") return revision;
-      return {
-        ...revision,
-        status: "retained",
-        showSource: false,
-      };
-  }
+export interface SilanPromptVariant {
+  readonly id: string;
+  readonly label: string;
+  readonly preview: string;
 }
 
-export type SilanHalfStepMarginAction =
-  | { readonly type: "keep" }
-  | { readonly type: "revert" }
-  | { readonly type: "passWithoutClick" }
-  | { readonly type: "reopen" };
-
-export function applyHalfStepMarginAction(
-  note: SilanHalfStepMarginNote,
-  action: SilanHalfStepMarginAction,
-): SilanHalfStepMarginNote {
-  switch (action.type) {
-    case "keep":
-      return note.status === "kept" ? note : { ...note, status: "kept" };
-    case "revert":
-      return note.status === "reverted" ? note : { ...note, status: "reverted" };
-    case "passWithoutClick": {
-      if (note.status !== "pending") return note;
-      const nextCount = note.glancePassCount + 1;
-      return {
-        ...note,
-        glancePassCount: nextCount,
-        status: nextCount >= 2 ? "archived" : "pending",
-      };
-    }
-    case "reopen":
-      return {
-        ...note,
-        status: "pending",
-        glancePassCount: 0,
-      };
-  }
+/** The PromptCard variant on screen: the bound selection, else the first variant. */
+export function resolvePromptVariant(
+  block: SilanCompiledBlock,
+  variables: Readonly<Record<string, unknown>>,
+): SilanPromptVariant | null {
+  const raw = block.props["variants"];
+  const variants = Array.isArray(raw)
+    ? raw.filter(
+        (item): item is SilanPromptVariant =>
+          typeof item === "object" &&
+          item !== null &&
+          typeof (item as SilanPromptVariant).id === "string" &&
+          typeof (item as SilanPromptVariant).preview === "string",
+      )
+    : [];
+  const selected = resolveBoundProp(block, variables, "variant");
+  return variants.find((variant) => variant.id === selected) ?? variants[0] ?? null;
 }
 
-const BARE_URL_PATTERN = /^https?:\/\/[^\s<>"]+$/iu;
-
-export function extractBareUrlBookmark(rawText: string): SilanLinkBookmarkInput | null {
-  const trimmed = rawText.trim();
-  if (!BARE_URL_PATTERN.test(trimmed)) return null;
-  try {
-    const parsed = new URL(trimmed);
-    const domain = parsed.hostname.replace(/^www\./iu, "");
-    const segments = parsed.pathname
-      .split("/")
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0);
-    const slug = segments.at(-1);
-    const title = slug
-      ? decodeURIComponent(slug)
-          .replace(/[-_]+/gu, " ")
-          .replace(/\b[a-z]/gu, (ch) => ch.toUpperCase())
-      : domain;
-    const initialSource = domain[0] ?? title[0] ?? "L";
-    return {
-      title,
-      domain,
-      monogram: initialSource.toUpperCase(),
-      url: trimmed,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function resolveInStreamControlReply(input: string): string {
-  const trimmed = input.trim();
-  if (trimmed === "停") return "已停手，当前在途核查与后台动作已冻结。";
-  if (trimmed === "算了") return "好，这件事先放下，不继续往下推了。";
-  if (trimmed.startsWith("别用")) return "记下了，后续不再引用这条材料或口径。";
-  if (trimmed.startsWith("删掉")) return "已替你从当前案头记录里删掉。";
-  return "记下了，照你说的口径办。";
+/** The `$variable` a PromptCard's variant tabs write; null only when it has no variants. */
+export function promptVariantBinding(block: SilanCompiledBlock): string | null {
+  return block.bindings["variant"] ?? null;
 }

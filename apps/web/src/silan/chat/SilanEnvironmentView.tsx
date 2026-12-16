@@ -13,7 +13,6 @@ import {
   type SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
-import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../../lib/utils";
@@ -44,6 +43,7 @@ import {
   emptyRunStream,
 } from "./state";
 import type { EnvironmentSelection, SilanOptimisticUserMessage } from "./types";
+import { SilanFirstRunInlineCard, SilanFolderStarterRow } from "./SilanFirstRunInlineCard";
 import { SilanStatus } from "./SilanStatus";
 import { SilanComposer } from "./composer/SilanComposer";
 import { SilanTimeline } from "./stream/SilanTimeline";
@@ -386,26 +386,11 @@ export function SilanEnvironmentView({
                 {status === "ready" &&
                 selection.status === "ready" &&
                 !selection.modelConfigured ? (
-                  <div
-                    role="status"
-                    data-silan-unconfigured-banner=""
-                    className="mb-3.5 flex w-full items-center justify-between gap-3 rounded-lg bg-silan-mist px-3 py-2 text-xs leading-5 text-muted-foreground"
-                  >
-                    <span className="inline-flex min-w-0 items-center gap-2">
-                      <span data-silan-card-dot="" aria-hidden="true" />
-                      <span className="min-w-0">
-                        <T context="silan unconfigured model banner">No model configured</T>
-                      </span>
-                    </span>
-                    <Link
-                      to="/settings/silan-model"
-                      search={{ machine: environmentId }}
-                      data-silan-artifact-btn="ink"
-                      className="inline-flex shrink-0 items-center whitespace-nowrap"
-                    >
-                      <T context="silan unconfigured model banner">Settings</T>
-                    </Link>
-                  </div>
+                  <SilanFirstRunInlineCard
+                    key={environmentId}
+                    environmentId={environmentId}
+                    explicitEnvironmentId={explicitEnvironmentId}
+                  />
                 ) : null}
                 <SilanComposer
                   environmentId={environmentId}
@@ -446,6 +431,13 @@ export function SilanEnvironmentView({
                     }
                   }}
                 />
+                {showNewTopicStage && status === "ready" && !workspaceRoot ? (
+                  <SilanFolderStarterRow
+                    environmentId={environmentId}
+                    explicitEnvironmentId={explicitEnvironmentId}
+                    draftSpaceId={draftSpaceId}
+                  />
+                ) : null}
                 {showNewTopicStage &&
                 status === "ready" &&
                 selection.status === "ready" &&

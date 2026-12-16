@@ -211,60 +211,8 @@
       "entry": ["graphql.config.ts", "scripts/measure-pr-preview.ts"],
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
     },
-    "packages/silan-drivers": {
-      "includeEntryExports": true,
-      // The driver module namespaces form the package's public surface; parts of it
-      // are staged ahead of their first consumers.
-      "ignoreIssues": {
-        "src/AnthropicMessagesDriver.ts": ["exports"],
-        "src/ControlledOutlet.ts": ["exports"],
-        "src/IsolatedHarnessHome.ts": ["exports"],
-        "src/MetacogPreflight.ts": ["exports"],
-        "src/OpenAICompatibleDriver.ts": ["exports"],
-        "src/ProcessTreeSupervisor.ts": ["exports"],
-        "src/SessionBackends.ts": ["exports"],
-        "src/WarmSessionPool.ts": ["exports"],
-        "src/WarmTensionPrompt.ts": ["exports"],
-      },
-    },
-    "packages/silan-mind": {
-      "includeEntryExports": true,
-      // Public store helpers and domain namespaces are staged ahead of consumers.
-      "ignoreIssues": {
-        "src/database.ts": ["exports"],
-        "src/errors.ts": ["exports"],
-        "src/index.ts": ["exports"],
-        "src/planning.ts": ["exports"],
-        "src/tensions.ts": ["exports"],
-      },
-    },
-    "packages/silan-runtime": {
-      "includeEntryExports": true,
-      // Public runtime surfaces are staged ahead of consumers.
-      "ignoreIssues": {
-        "src/ForegroundLoop.ts": ["exports"],
-        "src/HalfStepEngine.ts": ["exports"],
-        "src/NativeToolLoop.ts": ["exports"],
-        "src/RuntimeTypes.ts": ["exports"],
-        "src/UnanchoredRedTeam.ts": ["exports"],
-      },
-    },
     "packages/silan-stream": {
       "includeEntryExports": true,
-      // The OpenUI component library ships as complete registries: agent-generated
-      // markup references components by name through the OpenUI library exports,
-      // so members are kept as cohesive sets even before every name is wired.
-      "ignoreIssues": {
-        "src/compiler/index.ts": ["exports"],
-        "src/components/index.ts": ["exports"],
-        "src/headless.ts": ["exports"],
-        "src/index.ts": ["exports"],
-        "src/library/context.tsx": ["exports"],
-        "src/library/index.ts": ["exports"],
-        "src/library/schemas.ts": ["exports"],
-        "src/library/Turn.tsx": ["exports"],
-        "src/runtime/openuiEnv.ts": ["exports"],
-      },
     },
   },
 }

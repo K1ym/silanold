@@ -167,7 +167,7 @@ export function FirstRunGate({
   // Onboarding opens automatically only from Silan's entry routes; direct links such as
   // Settings always open as asked so onboarding is never a one-way lock.
   const wizardOwnsRoute = isSilanEntryPath(pathname);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redirects Silan entry routes to /welcome when Silan's model is unconfigured
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redirects entry routes to /welcome only when legacy first-run gating selects the wizard
   useEffect(() => {
     if (decision === "wizard" && wizardOwnsRoute) {
       void navigate({ to: "/welcome", replace: true });
@@ -204,7 +204,7 @@ function FirstRunRecovery({
         />
       ) : null}
       <div className="flex max-w-sm flex-col items-center text-center">
-        <h1 className="text-lg font-semibold">
+        <h1 className="text-lg font-medium">
           {settingsReadFailed ? gt("Could not read settings") : gt("Still connecting")}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">

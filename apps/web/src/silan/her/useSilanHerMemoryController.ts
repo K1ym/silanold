@@ -256,7 +256,11 @@ export function useSilanHerMemoryController({
     if (entriesQuery.data === null) return;
     const presentKeys = new Set<string>();
     for (const entry of mergedListEntries) {
-      if (entry.status !== "superseded" && entry.status !== "retracted") {
+      if (
+        entry.status !== "superseded" &&
+        entry.status !== "retracted" &&
+        entry.status !== "invalidated"
+      ) {
         presentKeys.add(memoryEntryKey(entry.id));
       }
     }

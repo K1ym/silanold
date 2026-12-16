@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts/silan/domain";
 import {
   deriveSilanMemorySensitivity,
+  deriveSilanMemoryTier,
   summarizeSilanMemoryBody,
   type SilanMemoryEntry,
   type SilanMemoryScope,
@@ -82,7 +83,7 @@ export function makeMemoryStoreWorkingRules(
   { sql, random }: SilanMemoryStoreDeps,
   shared: SilanMemoryStoreShared,
 ) {
-  const { columns, scoped, insertEntryRow } = shared;
+  const { columns, scoped, insertEntryRow, insertEdgeRow, cascadeInvalidateDownstream } = shared;
 
   const readEpoch = Effect.fnUntraced(function* (owner: SilanMemoryOwner) {
     const [row] = yield* sql<{ readonly epoch: number }>`
@@ -373,6 +374,7 @@ export function makeMemoryStoreWorkingRules(
       origin: input.origin,
       author: { kind: "silan" },
       status: "active",
+      tier: "inferred",
       sensitivity: deriveSilanMemorySensitivity({ kind: "workingRule", origin: input.origin }),
       confirmed: false,
       pinned: false,
@@ -402,6 +404,12 @@ export function makeMemoryStoreWorkingRules(
 
     yield* insertEntryRow(entry);
     if (previous) {
+      yield* insertEdgeRow(owner, {
+        childId: id,
+        parentId: SilanMemoryId.make(previous.id),
+        relation: "derivedFrom",
+        createdAt: now,
+      });
       yield* sql`
         UPDATE silan_memory_entries
         SET status = 'superseded', superseded_by = ${id}, valid_until = ${now}, updated_at = ${now}, pinned = 0
@@ -410,6 +418,11 @@ export function makeMemoryStoreWorkingRules(
     }
     const scopeContextEpoch = yield* advanceEpoch(owner, now);
     if (previous) {
+      yield* cascadeInvalidateDownstream(owner, [previous.id], {
+        now,
+        causeMemoryId: SilanMemoryId.make(previous.id),
+        excludeIds: [id],
+      });
       yield* invalidateInference(
         owner,
         scopeKind === "global" ? "" : input.conversationId,
@@ -538,6 +551,11 @@ export function makeMemoryStoreWorkingRules(
       id,
       lineageId,
       revision,
+      tier: deriveSilanMemoryTier({
+        origin: latestEntry.origin,
+        authorKind: latestEntry.author.kind,
+        confirmed: latestEntry.confirmed,
+      }),
       scope: { kind: "global" },
       contextUse: "privateDefault",
       expiresAt,
@@ -550,6 +568,12 @@ export function makeMemoryStoreWorkingRules(
     });
     yield* insertEntryRow(merged);
     if (previous) {
+      yield* insertEdgeRow(owner, {
+        childId: id,
+        parentId: SilanMemoryId.make(previous.id),
+        relation: "derivedFrom",
+        createdAt: now,
+      });
       yield* sql`
         UPDATE silan_memory_entries
         SET status = 'superseded', superseded_by = ${id}, valid_until = ${now}, updated_at = ${now}, pinned = 0
@@ -557,7 +581,14 @@ export function makeMemoryStoreWorkingRules(
       `.pipe(Effect.orDie);
     }
     const epoch = yield* advanceEpoch(owner, now);
-    if (previous) yield* invalidateInference(owner, "", epoch);
+    if (previous) {
+      yield* cascadeInvalidateDownstream(owner, [previous.id], {
+        now,
+        causeMemoryId: SilanMemoryId.make(previous.id),
+        excludeIds: [id],
+      });
+      yield* invalidateInference(owner, "", epoch);
+    }
     return true;
   });
 

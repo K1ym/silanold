@@ -20,31 +20,27 @@ import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, PauseIcon, RotateCcwIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { silanTopicPanelRef, type SilanWorkSubtab } from "../../../rightPanelStore";
 import { silanHomeSearch } from "../../shell/silanSearch";
 import { rememberSilanRouteSelection } from "../../shell/silanShellState";
 import { InChatBotDraftCard } from "../../bots/InChatBotDraftCard";
 import { serverEnvironment } from "../../../state/server";
 import { silan } from "../../../state/silan";
-import ChatMarkdown from "../../../components/ChatMarkdown";
-import { Button, InlineButton } from "../../../components/ui/button";
+import { InlineButton } from "../../../components/ui/button";
 import {
   CodingProviderSetupCard,
   extractCodingProviderSetupCard,
   type CodingProviderSetupReadyItem,
 } from "../../../components/silan/CodingProviderSetupCard";
-import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import { formatSilanComposerModelLabel } from "../../../components/silan/silanComposerPill.logic";
 import {
   describeSilanRunFailure,
   filterSilanTraceCoveredCitations,
   groupSilanTurnCitations,
-  runWriteReplyToNote,
   type SilanCitationActionKind,
   type SilanRunFailureAction,
   type SilanRunFailureDescription,
-  type WriteReplyToNoteState,
 } from "../../../components/silan/SilanConversation.logic";
 import {
   SilanEntityChip,
@@ -54,16 +50,15 @@ import {
 import { SilanTurnTrace } from "../thinking/SilanTurnTrace";
 import { useSilanStreamBuffer } from "../stream/useSilanStreamBuffer";
 import { SilanRecoveryCard } from "../thinking/WorkApproval";
-import { SILAN_CREDENTIAL_REMARK_PLUGINS } from "../credentials/remarkCredentialReferences";
-import { SilanCredentialRefChip } from "../credentials/SilanCredentialRefChip";
 import { emptyActiveTools, emptyLiveReasoning, emptyRunText } from "../state";
 import {
   CITATION_GROUP_COLLAPSE_LIMIT,
   partitionCitationGroupEntities,
   resolveTurnCitations,
 } from "./citations.logic";
-import { CopyMessageButton } from "./CopyMessageButton";
 import { ForkMessage } from "./ForkMessage";
+import { SilanResponseText } from "./SilanResponseText";
+import { SilanOpenUiActionsProvider } from "../inlineBlocks/SilanOpenUiBlocks";
 import { buildInterleavedReplySegments } from "./interleavedSegments.logic";
 import { resolveSilanFailureActionTarget } from "./runRecovery.logic";
 
@@ -104,6 +99,7 @@ export function SilanResponse({
   onOpenModelPicker,
   followEnd,
   canFork,
+  onSendInlineReply,
 }: {
   readonly environmentId: EnvironmentId;
   readonly explicitEnvironmentId?: EnvironmentId | undefined;
@@ -150,6 +146,7 @@ export function SilanResponse({
   ) => void;
   readonly onOpenModelPicker?: (() => void) | undefined;
   readonly followEnd: (countAsUpdate?: boolean) => void;
+  readonly onSendInlineReply?: ((text: string) => Promise<boolean>) | undefined;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -299,228 +296,243 @@ export function SilanResponse({
       </div>
     ) : null;
 
+  const openUiActions = {
+    environmentId,
+    conversationId,
+    spaceId: conversations.find((item) => item.id === conversationId)?.spaceId ?? null,
+    memories,
+    notes,
+    works: anchoredWorks ?? [],
+    canMutateMemory: canPauseMemory,
+    onSendReply: isLatest && canSubmit && !busy ? (onSendInlineReply ?? null) : null,
+    onOpenNotes,
+    onOpenWorkInPanel,
+  };
+
   return (
-    <article className="group/silan-reply flex min-w-0 flex-col gap-2.5" aria-label="Silan">
-      {run.materialNames.length ? (
-        <p className="text-xs text-muted-foreground">
-          <T>Saved text attachments</T>
-          {" · "}
-          {run.materialNames.join(", ")}
-        </p>
-      ) : null}
-      {!interleavedPlan.isInterleaved ? (
-        <>
-          <SilanTurnTrace
-            hostRef={hostRef}
-            explicitEnvironmentId={explicitEnvironmentId}
-            run={run}
-            hasVisibleText={displayedText.length > 0}
-            bufferDraining={isDraining}
-            hideBudgetOutcome={run.status === "failed" && run.failure === "budgetExceeded"}
-            conversationId={conversationId}
-            conversations={conversations}
-            messageCreatedAt={message.createdAt}
-            nextMessageCreatedAt={nextMessageCreatedAt}
-            combinedText={`${message.content}\n${text}`}
-            notes={notes}
-            memories={memories}
-            bots={bots}
-            anchoredWorks={anchoredWorks}
-            conversationTitles={conversationTitles}
-            spacesById={spacesById}
-            fileAttachments={fileAttachments}
-            canPauseMemory={canPauseMemory}
-            retainedPausedEntityKeys={retainedPausedEntityKeys}
-            getEntityPauseState={getEntityPauseState}
-            onOpenNotes={onOpenNotes}
-            onOpenWorkInPanel={(work) => onOpenWorkInPanel(work)}
-            onOpenEntity={onOpenEntity}
-            onPauseEntity={onPauseEntity}
-            reasoningText={liveReasoning?.text}
-            liveReasoningRound={liveReasoning?.round}
-            liveTools={liveTools}
-            onSelectTopic={handleSelectTopic}
-          />
-          {displayedText ? (
-            <SilanResponseText
-              text={displayedText}
-              cwd={effectiveCwd}
+    <SilanOpenUiActionsProvider value={openUiActions}>
+      <article className="group/silan-reply flex min-w-0 flex-col gap-2.5" aria-label="Silan">
+        {run.materialNames.length ? (
+          <p className="text-xs text-muted-foreground">
+            <T>Saved text attachments</T>
+            {" · "}
+            {run.materialNames.join(", ")}
+          </p>
+        ) : null}
+        {!interleavedPlan.isInterleaved ? (
+          <>
+            <SilanTurnTrace
               hostRef={hostRef}
-              environmentId={environmentId}
-              streaming={runActive || isDraining}
-              interrupted={run.status === "interrupted"}
-              credentials={credentials}
+              explicitEnvironmentId={explicitEnvironmentId}
+              run={run}
+              hasVisibleText={displayedText.length > 0}
+              bufferDraining={isDraining}
+              hideBudgetOutcome={run.status === "failed" && run.failure === "budgetExceeded"}
+              conversationId={conversationId}
+              conversations={conversations}
+              messageCreatedAt={message.createdAt}
+              nextMessageCreatedAt={nextMessageCreatedAt}
+              combinedText={`${message.content}\n${text}`}
+              notes={notes}
+              memories={memories}
+              bots={bots}
+              anchoredWorks={anchoredWorks}
+              conversationTitles={conversationTitles}
               spacesById={spacesById}
-              onWriteReplyToNote={onWriteReplyToNote}
-              modelId={run.model}
-              modelBadge={resolvedModelBadge}
-              fork={resolvedFork}
+              fileAttachments={fileAttachments}
+              canPauseMemory={canPauseMemory}
+              retainedPausedEntityKeys={retainedPausedEntityKeys}
+              getEntityPauseState={getEntityPauseState}
+              onOpenNotes={onOpenNotes}
+              onOpenWorkInPanel={(work) => onOpenWorkInPanel(work)}
+              onOpenEntity={onOpenEntity}
+              onPauseEntity={onPauseEntity}
+              reasoningText={liveReasoning?.text}
+              liveReasoningRound={liveReasoning?.round}
+              liveTools={liveTools}
+              onSelectTopic={handleSelectTopic}
             />
-          ) : null}
-          {citationRow}
-        </>
-      ) : (
-        <>
-          {interleavedPlan.segments.map((segment) => {
-            if (segment.kind === "trace") {
-              const { usage: _runUsage, ...runWithoutUsage } = run;
-              const segmentRun: SilanRunSummary = {
-                ...runWithoutUsage,
-                activity: segment.activity,
-              };
-              return (
-                <SilanTurnTrace
-                  key={segment.key}
-                  hostRef={hostRef}
-                  explicitEnvironmentId={explicitEnvironmentId}
-                  run={segmentRun}
-                  forceSettled={!segment.isActiveTail}
-                  hasVisibleText={segment.hasVisibleTextAfter}
-                  bufferDraining={segment.isActiveTail ? isDraining : false}
-                  hideBudgetOutcome={run.status === "failed" && run.failure === "budgetExceeded"}
-                  conversationId={conversationId}
-                  conversations={conversations}
-                  messageCreatedAt={message.createdAt}
-                  nextMessageCreatedAt={nextMessageCreatedAt}
-                  combinedText={`${message.content}\n${text}`}
-                  notes={notes}
-                  memories={memories}
-                  bots={bots}
-                  anchoredWorks={anchoredWorks}
-                  conversationTitles={conversationTitles}
-                  spacesById={spacesById}
-                  fileAttachments={fileAttachments}
-                  canPauseMemory={canPauseMemory}
-                  retainedPausedEntityKeys={retainedPausedEntityKeys}
-                  getEntityPauseState={getEntityPauseState}
-                  onOpenNotes={onOpenNotes}
-                  onOpenWorkInPanel={(work) => onOpenWorkInPanel(work)}
-                  onOpenEntity={onOpenEntity}
-                  onPauseEntity={onPauseEntity}
-                  reasoningText={segment.liveReasoning?.text}
-                  liveReasoningRound={segment.liveReasoning?.round}
-                  liveTools={segment.liveTools}
-                  onSelectTopic={handleSelectTopic}
-                />
-              );
-            }
-            return (
+            {displayedText ? (
               <SilanResponseText
-                key={segment.key}
-                text={segment.text}
-                fullText={displayedText}
+                text={displayedText}
                 cwd={effectiveCwd}
                 hostRef={hostRef}
                 environmentId={environmentId}
-                streaming={segment.isLast && (runActive || isDraining)}
-                interrupted={segment.isLast && run.status === "interrupted"}
-                showFooter={segment.isLast}
+                streaming={runActive || isDraining}
+                interrupted={run.status === "interrupted"}
                 credentials={credentials}
                 spacesById={spacesById}
-                onWriteReplyToNote={segment.isLast ? onWriteReplyToNote : undefined}
-                modelId={segment.isLast ? run.model : undefined}
-                modelBadge={segment.isLast ? resolvedModelBadge : undefined}
-                fork={segment.isLast ? resolvedFork : undefined}
+                onWriteReplyToNote={onWriteReplyToNote}
+                modelId={run.model}
+                modelBadge={resolvedModelBadge}
+                fork={resolvedFork}
               />
-            );
-          })}
-          {citationRow}
-        </>
-      )}
-      {providerSetupCard ? (
-        <CodingProviderSetupCard
-          environmentId={environmentId}
-          variant="chat"
-          card={providerSetupCard}
-          onContinue={
-            isLatest && canSubmit && !busy
-              ? (readyProviders) =>
-                  onContinueAfterProviderReady(run.id, providerSetupCard, readyProviders)
-              : undefined
+            ) : null}
+            {citationRow}
+          </>
+        ) : (
+          <>
+            {interleavedPlan.segments.map((segment) => {
+              if (segment.kind === "trace") {
+                const { usage: _runUsage, ...runWithoutUsage } = run;
+                const segmentRun: SilanRunSummary = {
+                  ...runWithoutUsage,
+                  activity: segment.activity,
+                };
+                return (
+                  <SilanTurnTrace
+                    key={segment.key}
+                    hostRef={hostRef}
+                    explicitEnvironmentId={explicitEnvironmentId}
+                    run={segmentRun}
+                    forceSettled={!segment.isActiveTail}
+                    hasVisibleText={segment.hasVisibleTextAfter}
+                    bufferDraining={segment.isActiveTail ? isDraining : false}
+                    hideBudgetOutcome={run.status === "failed" && run.failure === "budgetExceeded"}
+                    conversationId={conversationId}
+                    conversations={conversations}
+                    messageCreatedAt={message.createdAt}
+                    nextMessageCreatedAt={nextMessageCreatedAt}
+                    combinedText={`${message.content}\n${text}`}
+                    notes={notes}
+                    memories={memories}
+                    bots={bots}
+                    anchoredWorks={anchoredWorks}
+                    conversationTitles={conversationTitles}
+                    spacesById={spacesById}
+                    fileAttachments={fileAttachments}
+                    canPauseMemory={canPauseMemory}
+                    retainedPausedEntityKeys={retainedPausedEntityKeys}
+                    getEntityPauseState={getEntityPauseState}
+                    onOpenNotes={onOpenNotes}
+                    onOpenWorkInPanel={(work) => onOpenWorkInPanel(work)}
+                    onOpenEntity={onOpenEntity}
+                    onPauseEntity={onPauseEntity}
+                    reasoningText={segment.liveReasoning?.text}
+                    liveReasoningRound={segment.liveReasoning?.round}
+                    liveTools={segment.liveTools}
+                    onSelectTopic={handleSelectTopic}
+                  />
+                );
+              }
+              return (
+                <SilanResponseText
+                  key={segment.key}
+                  text={segment.text}
+                  fullText={displayedText}
+                  cwd={effectiveCwd}
+                  hostRef={hostRef}
+                  environmentId={environmentId}
+                  streaming={segment.isLast && (runActive || isDraining)}
+                  interrupted={segment.isLast && run.status === "interrupted"}
+                  showFooter={segment.isLast}
+                  credentials={credentials}
+                  spacesById={spacesById}
+                  onWriteReplyToNote={segment.isLast ? onWriteReplyToNote : undefined}
+                  modelId={segment.isLast ? run.model : undefined}
+                  modelBadge={segment.isLast ? resolvedModelBadge : undefined}
+                  fork={segment.isLast ? resolvedFork : undefined}
+                />
+              );
+            })}
+            {citationRow}
+          </>
+        )}
+        {providerSetupCard ? (
+          <CodingProviderSetupCard
+            environmentId={environmentId}
+            variant="chat"
+            card={providerSetupCard}
+            onContinue={
+              isLatest && canSubmit && !busy
+                ? (readyProviders) =>
+                    onContinueAfterProviderReady(run.id, providerSetupCard, readyProviders)
+                : undefined
+            }
+          />
+        ) : null}
+        {(() => {
+          const draftByBotId = new Map<
+            SilanBotId,
+            {
+              readonly bot: (typeof bots)[number] | null;
+              readonly draft: Extract<
+                NonNullable<SilanRunSummary["activity"]>[number],
+                { kind: "bot"; action: "propose" }
+              >["draft"];
+            }
+          >();
+          for (const entry of run.activity ?? []) {
+            if (entry.kind === "bot" && entry.action === "propose") {
+              const matchedBot = bots.find((b) => b.id === entry.botId) ?? null;
+              if (matchedBot && matchedBot.lifecycle === "archived") continue;
+              draftByBotId.set(entry.botId, {
+                bot: matchedBot,
+                draft: entry.draft,
+              });
+            }
           }
-        />
-      ) : null}
-      {(() => {
-        const draftByBotId = new Map<
-          SilanBotId,
-          {
-            readonly bot: (typeof bots)[number] | null;
-            readonly draft: Extract<
-              NonNullable<SilanRunSummary["activity"]>[number],
-              { kind: "bot"; action: "propose" }
-            >["draft"];
-          }
-        >();
-        for (const entry of run.activity ?? []) {
-          if (entry.kind === "bot" && entry.action === "propose") {
-            const matchedBot = bots.find((b) => b.id === entry.botId) ?? null;
-            if (matchedBot && matchedBot.lifecycle === "archived") continue;
-            draftByBotId.set(entry.botId, {
-              bot: matchedBot,
-              draft: entry.draft,
+          for (const bot of bots) {
+            const matchesRun =
+              bot.proposal?.sourceRunId === run.id ||
+              (isLatest &&
+                bot.proposal?.sourceConversationId === conversationId &&
+                bot.proposal.sourceRunId === undefined);
+            if (!matchesRun) continue;
+            if (
+              bot.lifecycle !== "proposed" &&
+              !(bot.lifecycle === "active" && bot.proposal?.decision === "accepted")
+            ) {
+              continue;
+            }
+            const existing = draftByBotId.get(bot.id);
+            draftByBotId.set(bot.id, {
+              bot,
+              draft: existing?.draft,
             });
           }
-        }
-        for (const bot of bots) {
-          const matchesRun =
-            bot.proposal?.sourceRunId === run.id ||
-            (isLatest &&
-              bot.proposal?.sourceConversationId === conversationId &&
-              bot.proposal.sourceRunId === undefined);
-          if (!matchesRun) continue;
-          if (
-            bot.lifecycle !== "proposed" &&
-            !(bot.lifecycle === "active" && bot.proposal?.decision === "accepted")
-          ) {
-            continue;
-          }
-          const existing = draftByBotId.get(bot.id);
-          draftByBotId.set(bot.id, {
-            bot,
-            draft: existing?.draft,
-          });
-        }
-        return [...draftByBotId.entries()]
-          .filter(([, item]) => item.bot !== null || item.draft !== undefined)
-          .map(([botId, item]) => (
-            <InChatBotDraftCard
-              key={botId}
-              environmentId={environmentId}
-              bot={item.bot}
-              draft={item.draft ?? null}
-            />
-          ));
-      })()}
-      {failure ? (
-        <SilanRunFailureNotice
-          failure={failure}
-          explicitEnvironmentId={explicitEnvironmentId}
-          busy={busy}
-          canResendVision={
-            failure.kind === "visionUnsupported" &&
-            isLatest &&
-            !busy &&
-            modelConfigured &&
-            canSubmit
-          }
-          onOpenModelPicker={onOpenModelPicker}
-          onAction={(action) => {
-            if (action === "retry" || action === "retryLater" || action === "continue") {
-              onRecover(run.id, "continue");
-            } else if (action === "continueNewTurn") {
-              onRecover(run.id, "continueNewTurn");
-            } else if (action === "resend") {
-              onRecover(run.id, "resend");
+          return [...draftByBotId.entries()]
+            .filter(([, item]) => item.bot !== null || item.draft !== undefined)
+            .map(([botId, item]) => (
+              <InChatBotDraftCard
+                key={botId}
+                environmentId={environmentId}
+                bot={item.bot}
+                draft={item.draft ?? null}
+              />
+            ));
+        })()}
+        {failure ? (
+          <SilanRunFailureNotice
+            failure={failure}
+            explicitEnvironmentId={explicitEnvironmentId}
+            busy={busy}
+            canResendVision={
+              failure.kind === "visionUnsupported" &&
+              isLatest &&
+              !busy &&
+              modelConfigured &&
+              canSubmit
             }
-          }}
-        />
-      ) : null}
-      {recoveryError ? (
-        <p role="alert" className="text-xs text-destructive">
-          {recoveryError}
-        </p>
-      ) : null}
-    </article>
+            onOpenModelPicker={onOpenModelPicker}
+            onAction={(action) => {
+              if (action === "retry" || action === "retryLater" || action === "continue") {
+                onRecover(run.id, "continue");
+              } else if (action === "continueNewTurn") {
+                onRecover(run.id, "continueNewTurn");
+              } else if (action === "resend") {
+                onRecover(run.id, "resend");
+              }
+            }}
+          />
+        ) : null}
+        {recoveryError ? (
+          <p role="alert" className="text-xs text-destructive">
+            {recoveryError}
+          </p>
+        ) : null}
+      </article>
+    </SilanOpenUiActionsProvider>
   );
 }
 function SilanRunFailureNotice({
@@ -723,121 +735,6 @@ function SilanRunFailureNotice({
     />
   );
 }
-function SilanResponseText({
-  text,
-  fullText,
-  cwd,
-  hostRef,
-  environmentId,
-  streaming,
-  interrupted = false,
-  showFooter = true,
-  credentials,
-  spacesById,
-  onWriteReplyToNote,
-  modelId,
-  modelBadge,
-  fork,
-}: {
-  readonly text: string;
-  readonly fullText?: string | undefined;
-  readonly cwd?: string | undefined;
-  readonly hostRef: ReturnType<typeof silanTopicPanelRef>;
-  readonly environmentId: EnvironmentId;
-  readonly streaming: boolean;
-  readonly interrupted?: boolean | undefined;
-  readonly showFooter?: boolean | undefined;
-  readonly credentials?: ReadonlyArray<SilanCredentialSummary> | undefined;
-  readonly spacesById?: ReadonlyMap<SilanSpaceId, { readonly title: string }> | undefined;
-  readonly onWriteReplyToNote?: ((markdown: string) => Promise<boolean>) | undefined;
-  readonly modelId?: string | undefined;
-  readonly modelBadge?: string | undefined;
-  readonly fork?: ReactNode;
-}) {
-  const gt = useGT();
-  const [writeState, setWriteState] = useState<WriteReplyToNoteState>("idle");
-  const isWriteDisabled = writeState === "writing" || writeState === "written";
-  const replyPayload = fullText ?? text;
-
-  return (
-    <div data-silan-reply="" data-interrupted={interrupted ? "true" : undefined}>
-      <ChatMarkdown
-        text={text}
-        cwd={cwd}
-        threadRef={hostRef}
-        environmentId={environmentId}
-        isStreaming={streaming}
-        parseRawHtml={false}
-        embedMedia={false}
-        headingLevelOffset={3}
-        extraRemarkPlugins={SILAN_CREDENTIAL_REMARK_PLUGINS}
-        renderContextReference={(reference) =>
-          reference.kind === "credential" ? (
-            <SilanCredentialRefChip
-              slug={reference.contextId}
-              credentials={credentials}
-              spacesById={spacesById}
-            />
-          ) : (
-            <span>{reference.label}</span>
-          )
-        }
-      />
-      {showFooter && onWriteReplyToNote && !streaming && replyPayload.trim().length > 0 ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="xs"
-            variant={writeState === "written" ? "secondary" : "default"}
-            disabled={isWriteDisabled}
-            aria-busy={writeState === "writing" || undefined}
-            data-silan-write-to-note=""
-            onClick={() => {
-              void runWriteReplyToNote({
-                currentState: writeState,
-                markdown: replyPayload,
-                write: onWriteReplyToNote,
-                setState: setWriteState,
-              });
-            }}
-          >
-            {writeState === "writing"
-              ? gt("Writing…", { $context: "silan side chat writing reply to note" })
-              : writeState === "written"
-                ? gt("Written to note", {
-                    $context: "silan side chat written to note confirmation",
-                  })
-                : writeState === "failed"
-                  ? gt("Write failed · Try again", {
-                      $context: "silan side chat write reply to note failed retry",
-                    })
-                  : gt("Write to this note", { $context: "silan side chat write reply to note" })}
-          </Button>
-        </div>
-      ) : null}
-      {showFooter && (modelBadge || fork || replyPayload.trim().length > 0) ? (
-        <div className="mt-1 flex min-h-7 items-center gap-2">
-          {modelBadge ? (
-            <span
-              data-silan-mono=""
-              className="inline-flex items-center gap-1 text-2xs text-muted-foreground/80"
-            >
-              {modelId ? <ModelVendorIcon modelId={modelId} className="size-3" /> : null}
-              <span>{modelBadge}</span>
-            </span>
-          ) : null}
-          {replyPayload.trim().length > 0 || fork ? (
-            <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity duration-(--silan-dur-press,120ms) ease-out motion-reduce:transition-none group-hover/silan-reply:opacity-100 group-focus-within/silan-reply:opacity-100">
-              {replyPayload.trim().length > 0 ? <CopyMessageButton text={replyPayload} /> : null}
-              {fork}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function CitationGroupRow({
   label,
   entities,

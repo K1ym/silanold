@@ -101,6 +101,7 @@ export interface SilanTimelineMessageRowProps {
   readonly onOpenNotes: (pageId?: SilanWorkObjectId, title?: string) => void;
   readonly onOpenWorkInPanel: (work: SilanWork, subtab?: SilanWorkSubtab) => void;
   readonly onWriteReplyToNote?: ((markdown: string) => Promise<boolean>) | undefined;
+  readonly onSendInlineReply?: ((text: string) => Promise<boolean>) | undefined;
   readonly onOpenEntity: (entity: SilanCitationEntity) => void;
   readonly onClearNoteReference: () => void;
   readonly onPauseEntity: (entity: SilanCitationEntity, action: "pause" | "resume") => void;
@@ -176,6 +177,7 @@ export function SilanTimelineMessageRow({
   onOpenNotes,
   onOpenWorkInPanel,
   onWriteReplyToNote,
+  onSendInlineReply,
   onOpenEntity,
   onClearNoteReference,
   onPauseEntity,
@@ -383,6 +385,7 @@ export function SilanTimelineMessageRow({
         onOpenModelPicker={onOpenModelPicker}
         followEnd={followEnd}
         canFork={canFork}
+        onSendInlineReply={onSendInlineReply}
       />
     </div>
   ) : null;

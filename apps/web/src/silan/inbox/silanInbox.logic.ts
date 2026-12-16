@@ -24,13 +24,13 @@ import { workAskKeyboardAction } from "../chat/thinking/WorkApproval.logic";
 import {
   CATEGORY_URGENCY_RANK,
   parseSilanInboxSpaceFilter,
-  validateSilanInboxSearch as validateBaseSilanInboxSearch,
+  validateSilanInboxSearch,
   type SilanInboxActionMutation,
   type SilanInboxCard,
   type SilanInboxCardButton,
   type SilanInboxCategory,
   type SilanInboxProjectedView,
-  type SilanInboxSearch as BaseSilanInboxSearch,
+  type SilanInboxSearch,
   type SilanInboxSourceLink,
   type SilanInboxSpaceBadge,
   type SilanInboxSpaceChip,
@@ -47,22 +47,15 @@ import {
 } from "./silanInboxProjectors.logic";
 import { projectWorkCards } from "./silanInboxWorkProjector.logic";
 
-export interface SilanInboxSearch extends BaseSilanInboxSearch {
-  readonly legacy?: "1";
-}
-
-export function validateSilanInboxSearch(search: Record<string, unknown>): SilanInboxSearch {
-  const base = validateBaseSilanInboxSearch(search);
-  return search.legacy === "1" || search.legacy === 1 ? { ...base, legacy: "1" } : base;
-}
-
 export {
   parseSilanInboxSpaceFilter,
+  validateSilanInboxSearch,
   type SilanInboxActionMutation,
   type SilanInboxCard,
   type SilanInboxCardButton,
   type SilanInboxCategory,
   type SilanInboxProjectedView,
+  type SilanInboxSearch,
   type SilanInboxSourceLink,
   type SilanInboxSpaceBadge,
   type SilanInboxSpaceChip,

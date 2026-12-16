@@ -20,6 +20,7 @@ import { makeMemoryStoreDisclosure } from "./store/disclosure.ts";
 import { makeMemoryStoreGrants } from "./store/grants.ts";
 import { makeMemoryStoreMutations } from "./store/mutations.ts";
 import { makeMemoryStoreQueries } from "./store/queries.ts";
+import { makeMemoryStoreRemovals } from "./store/removals.ts";
 import { makeMemoryStoreShared } from "./store/shared.ts";
 import { makeMemoryStoreWorkingRules } from "./store/workingRules.ts";
 import {
@@ -109,6 +110,13 @@ const make = Effect.gen(function* () {
       }
     },
   });
+  const removals = makeMemoryStoreRemovals(deps, shared, {
+    onPreRemoval: (event) => {
+      for (const listener of preRemovalListeners) {
+        listener(event);
+      }
+    },
+  });
   const observePreRemovals = (listener: SilanMemoryPreRemovalListener) => {
     preRemovalListeners.add(listener);
     return () => {
@@ -151,6 +159,7 @@ const make = Effect.gen(function* () {
     ...queries,
     ...disclosure,
     ...mutations,
+    ...removals,
     ...audit,
     ...grants,
     ...botRead,

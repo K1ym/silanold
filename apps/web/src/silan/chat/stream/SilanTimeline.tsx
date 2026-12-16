@@ -27,6 +27,7 @@ import { T, useGT } from "gt-react";
 import { useContext, useState, type CSSProperties } from "react";
 import { isElectron } from "../../../env";
 import { useNowSecond } from "../../../hooks/useNowSecond";
+import { useStableCallback } from "../../../hooks/useStableCallback";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { randomUUID } from "../../../lib/utils";
 import { workspaceAreaProps } from "../../../lib/workspaceFocus";
@@ -393,6 +394,32 @@ export function SilanTimeline({
     }
   }
 
+  // Inline cards answer through the conversation's normal send path; the stable callback reads
+  // the latest revision when a card's undo window ends.
+  const sendInlineReply = useStableCallback(async (content: string): Promise<boolean> => {
+    if (!conversation || !canSave || !canAppend) return false;
+    const timeZone = resolveSilanClientTimeZone();
+    const result = await appendUserMessage({
+      environmentId,
+      input: {
+        commandId: CommandId.make(randomUUID()),
+        conversationId: conversation.id,
+        expectedRevision: conversation.revision,
+        content,
+        clientMetadata: {
+          surface: isElectron ? "desktop" : "web",
+          ...(timeZone === undefined ? {} : { timeZone }),
+        },
+        runRequest: { materials: [] },
+      },
+    });
+    if (result._tag === "Success") return true;
+    const failure = squashAtomCommandFailure(result);
+    if (isSilanAccessDenied(failure)) onDenied();
+    else if (hasSilanErrorTag(failure, "SilanRevisionConflictError")) onConflict();
+    return false;
+  });
+
   const timelineQueueScopeKey = conversationId ? `conv:${environmentId}:${conversationId}` : null;
   const lastLandedContent = useSilanQueueStore((s) =>
     timelineQueueScopeKey ? (s.lastLandedContentByScope[timelineQueueScopeKey] ?? null) : null,
@@ -514,6 +541,7 @@ export function SilanTimeline({
                   onOpenNotes={onOpenNotes}
                   onOpenWorkInPanel={onOpenWorkInPanel}
                   onWriteReplyToNote={onWriteReplyToNote}
+                  onSendInlineReply={sendInlineReply}
                   onOpenEntity={handleOpenEntity}
                   onClearNoteReference={handleClearNoteReference}
                   onPauseEntity={(entity, action) => void handlePauseEntity(entity, action)}

@@ -7,7 +7,7 @@ import {
   type SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import { SilanBotError } from "@t3tools/contracts/silan/bots";
-import type { SilanMemoryScope } from "@t3tools/contracts/silan/memory";
+import { SilanMemoryEntryError, type SilanMemoryScope } from "@t3tools/contracts/silan/memory";
 import { SilanAccessDeniedError, SilanValidationError } from "@t3tools/contracts/silan/protocol";
 import { SilanWorkError } from "@t3tools/contracts/silan/work";
 import * as DateTime from "effect/DateTime";
@@ -31,6 +31,7 @@ import type * as SilanRunControl from "./SilanRunControl.ts";
 import type * as SilanService from "./SilanService.ts";
 import type { BotMemoryActor, RunActorBotProfile } from "./SilanForegroundContext.ts";
 import { runtimeEncoder, type RunExchange } from "./SilanStreamRound.ts";
+import { isSilentUseUtterance } from "./SilanMetacogPreflight.ts";
 import { type executeSilanTool, type SilanSaveMemoryActionResult } from "./SilanTools.ts";
 import { toTemporalInput } from "./silanTemporalTools.ts";
 import {
@@ -292,13 +293,17 @@ export function buildForegroundToolActions(
       markHasCreatedNote,
     }),
     proposeWorkingRule: (proposal) =>
-      service.proposeRunWorkingRule(job, run, { proposal }).pipe(
-        Effect.tap((result) =>
-          Effect.sync(() => {
-            advanceNextEpoch(Math.max(run.epoch, result.scopeContextEpoch));
-          }),
-        ),
-      ),
+      // Emergency/silent-use utterances ("先这样", "急用", "ok") must never
+      // auto-promote a candidate working rule (Wave 2D preference guard).
+      isSilentUseUtterance(steered.length ? steered.at(-1)!.input : contextBasisInput)
+        ? Effect.fail(new SilanMemoryEntryError({ reason: "invalidChange" }))
+        : service.proposeRunWorkingRule(job, run, { proposal }).pipe(
+            Effect.tap((result) =>
+              Effect.sync(() => {
+                advanceNextEpoch(Math.max(run.epoch, result.scopeContextEpoch));
+              }),
+            ),
+          ),
     findConversations: (input) =>
       outbox
         .transaction(
@@ -493,6 +498,17 @@ export function buildForegroundToolActions(
               ? steered.at(-1)!.inputMessageId
               : run.inputMessageId;
             const currentTurnUserText = steered.length ? steered.at(-1)!.input : contextBasisInput;
+            // Silent-use / emergency utterances must never promote a global
+            // preference (Wave 2D preference guard).
+            if (
+              isSilentUseUtterance(currentTurnUserText) &&
+              input.action === "record" &&
+              input.kind === "preference"
+            ) {
+              return yield* new UnifiedMemoryStore.SilanMemoryStoreError({
+                reason: "invalidChange",
+              });
+            }
             const deterministicId = SilanMemoryId.make(
               `mem-${(yield* digest.digestHex(
                 Digest.sha256,

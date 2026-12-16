@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off
-// Launches a packaged desktop app against a seeded database, completes first-run onboarding, and
-// checks that the live Silan shell renders. Release jobs run it so a build whose backend, DB
-// migration, or bundle cannot start fails before it is published.
+// Launches a packaged desktop app against a seeded database and verifies that the live Silan shell
+// renders directly. Release jobs run it so a build whose backend, DB migration, or bundle cannot
+// start fails before it is published.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -54,26 +54,31 @@ try {
     timeout: STEP_TIMEOUT_MS,
   });
   // A backend that never starts or fails DB migration leaves no window, the startup error window,
-  // or FirstRunRecovery — FirstRunGate only enters onboarding once serverConfig and the live shell
-  // arrive, and SilanShell only renders data-silan-sidebar-list once the local environment is live.
+  // or FirstRunRecovery — FirstRunGate only enters the main shell once serverConfig and the live
+  // shell arrive, and SilanShell only renders data-silan-sidebar-list once the local environment
+  // is live.
   step = "waiting for the first window";
   const page = await app.firstWindow({ timeout: STEP_TIMEOUT_MS });
   try {
-    step = "waiting for the Silan onboarding cover";
-    await page.locator('main[data-silan-onboarding="cover"]').waitFor({ timeout: STEP_TIMEOUT_MS });
-    step = "advancing past the Silan onboarding cover";
-    await page.locator("[data-silan-onboarding-start]").click({ timeout: STEP_TIMEOUT_MS });
-    await page.locator('[data-silan-onboarding="setup"]').waitFor({ timeout: STEP_TIMEOUT_MS });
-    step = "entering the Silan main shell from onboarding";
-    await page.locator("[data-silan-onboarding-browse]").click({ timeout: STEP_TIMEOUT_MS });
+    step = "waiting for the Silan shell or onboarding cover";
+    await page
+      .locator('[data-silan-sidebar], nav[data-silan-rail], main[data-silan-onboarding="cover"]')
+      .first()
+      .waitFor({ timeout: STEP_TIMEOUT_MS });
+    if (await page.locator("[data-silan-onboarding-start]").isVisible()) {
+      step = "advancing past the Silan onboarding cover";
+      await page.locator("[data-silan-onboarding-start]").click({ timeout: STEP_TIMEOUT_MS });
+      await page.locator('[data-silan-onboarding="setup"]').waitFor({ timeout: STEP_TIMEOUT_MS });
+      step = "entering the Silan main shell from onboarding";
+      await page.locator("[data-silan-onboarding-browse]").click({ timeout: STEP_TIMEOUT_MS });
+    }
     step = "waiting for the Silan navigation sidebar or collapsed rail";
     await page
       .locator("[data-silan-sidebar], nav[data-silan-rail]")
+      .first()
       .waitFor({ timeout: STEP_TIMEOUT_MS });
-    step = "waiting for the live Silan desk or sidebar";
-    await page
-      .locator("[data-silan-desk-app], div[data-silan-sidebar-list]")
-      .waitFor({ timeout: STEP_TIMEOUT_MS });
+    step = "waiting for the live Silan sidebar list";
+    await page.locator("div[data-silan-sidebar-list]").waitFor({ timeout: STEP_TIMEOUT_MS });
   } catch (error) {
     NodeFS.mkdirSync(artifactsDir, { recursive: true });
     await page

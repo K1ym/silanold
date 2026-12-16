@@ -36,7 +36,6 @@ export interface SilanHerSearch {
   readonly tab?: SilanHerTab | "done" | "matters" | "upcoming";
   readonly space?: string;
   readonly focus?: string;
-  readonly legacy?: "1";
 }
 
 export function validateSilanHerSearch(search: Record<string, unknown>): SilanHerSearch {
@@ -60,14 +59,12 @@ export function validateSilanHerSearch(search: Record<string, unknown>): SilanHe
     typeof search.focus === "string" && search.focus.trim().length > 0
       ? search.focus.trim()
       : undefined;
-  const legacy = search.legacy === "1" || search.legacy === 1 ? ("1" as const) : undefined;
 
   return {
     ...(environmentId === undefined ? {} : { environmentId }),
     ...(tab === undefined ? {} : { tab }),
     ...(space === undefined ? {} : { space }),
     ...(focus === undefined ? {} : { focus }),
-    ...(legacy === undefined ? {} : { legacy }),
   };
 }
 
@@ -321,7 +318,12 @@ export function projectSilanHerConsoleView(input: {
   let computedWaiting = 0;
 
   for (const entry of input.entries) {
-    if (entry.status === "superseded" || entry.status === "retracted") continue;
+    if (
+      entry.status === "superseded" ||
+      entry.status === "retracted" ||
+      entry.status === "invalidated"
+    )
+      continue;
     entryById.set(entry.id, entry);
     const key = memoryEntryKey(entry.id);
     const isHidden = hiddenKeys?.has(key) ?? false;

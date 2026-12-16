@@ -16,7 +16,6 @@ import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react";
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
-import { isSilanDeskFullscreenLocation } from "../silan/desk";
 import { silanAppShell } from "../silan/shell/SilanShell";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
@@ -58,7 +57,6 @@ import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
-import { useEnvironments } from "../state/environments";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { readProject } from "../state/entities";
 
@@ -150,26 +148,7 @@ function RootRouteView() {
 
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const hasExplicitEnvironment = useLocation({
-    select: (location) => {
-      const query = location.searchStr.startsWith("?")
-        ? location.searchStr.slice(1)
-        : location.searchStr;
-      return Boolean(new URLSearchParams(query).get("environmentId")?.trim());
-    },
-  });
-  const isDeskRoute = useLocation({
-    select: (location) =>
-      isSilanDeskFullscreenLocation(location.pathname, location.searchStr, location.search),
-  });
   const { authGateState } = Route.useRouteContext();
-  const { environments, isReady: environmentsReady } = useEnvironments();
-  const isHostedUnconnected =
-    authGateState.status === "hosted-static" &&
-    !hasExplicitEnvironment &&
-    environmentsReady &&
-    environments.length === 0;
-  const isDeskFullscreen = Boolean(silanAppShell) && isDeskRoute && !isHostedUnconnected;
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
@@ -227,7 +206,7 @@ function RootRouteBranch() {
   const appShell = (
     <CommandPalette>
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
-      <AppSidebarLayout showSidebar={!isWelcome && !isDeskFullscreen} shell={silanAppShell}>
+      <AppSidebarLayout showSidebar={!isWelcome} shell={silanAppShell}>
         <Outlet />
       </AppSidebarLayout>
     </CommandPalette>

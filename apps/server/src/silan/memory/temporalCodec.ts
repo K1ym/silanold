@@ -250,6 +250,7 @@ export function makeTemporalSqlColumns(sql: SqlClient.SqlClient) {
     e.author_id AS authorId,
     e.author_thread_id AS authorThreadId,
     e.status,
+    e.tier,
     e.sensitivity,
     e.confirmed,
     e.pinned,

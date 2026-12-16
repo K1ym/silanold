@@ -940,7 +940,7 @@ export const runSample = Effect.fn("SilanContinuity.runSample")(function* (
                 : entry.origin === "userStated"
                   ? "userStated"
                   : "silanInferred",
-            status: entry.status,
+            status: entry.status === "invalidated" ? "retracted" : entry.status,
             supersededBy: entry.supersededBy ? SilanUnderstandingId.make(entry.supersededBy) : null,
             text: entry.body,
             scope: entry.scope.kind === "conversation" ? "conversation" : "owner",
@@ -971,7 +971,10 @@ export const runSample = Effect.fn("SilanContinuity.runSample")(function* (
                 ? "witness"
                 : "practical",
           origin: entry.origin === "userStated" ? "userStated" : "silanInferred",
-          status: entry.status === "retracted" ? "superseded" : entry.status,
+          status:
+            entry.status === "retracted" || entry.status === "invalidated"
+              ? "superseded"
+              : entry.status,
           reference:
             entry.reference && entry.reference.kind !== "note"
               ? {

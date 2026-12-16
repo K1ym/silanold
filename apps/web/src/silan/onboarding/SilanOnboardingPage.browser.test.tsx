@@ -232,8 +232,11 @@ it("walks from cover to setup, enforces initial state, and connects & auto-saves
   await expect.element(screen.getByText("Enter a key to continue")).toBeInTheDocument();
   await expect.element(screen.getByLabelText("API key")).toHaveFocus();
 
-  // Coding tools are collapsed by default on first-run setup.
-  await expect.element(screen.getByText("Claude Code")).not.toBeInTheDocument();
+  // Detected coding CLIs are shown unfolded up front rather than buried under a collapsed disclosure.
+  await expect
+    .element(screen.getByRole("button", { name: "Hide tools" }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByText("Codex")).toBeInTheDocument();
 
   await connectAnthropicInSetup(screen, ANTHROPIC_KEY);
   await vi.waitFor(() => expect(state.listSilanModels).toHaveBeenCalledOnce());

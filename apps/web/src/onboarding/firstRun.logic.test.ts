@@ -96,7 +96,17 @@ describe("resolveFirstRunDecision", () => {
     });
   });
 
-  it("opens Silan onboarding when Silan's model is unconfigured even with existing projects", () => {
+  it("enters the main Silan shell directly once live even when Silan's model is unconfigured", () => {
+    expect(
+      resolveFirstRunDecision({
+        ...freshWorkspace,
+        silanModelConfigured: false,
+      }),
+    ).toEqual({
+      decision: "app",
+      persistCompletion: true,
+    });
+
     expect(
       resolveFirstRunDecision({
         ...freshWorkspace,
@@ -105,7 +115,18 @@ describe("resolveFirstRunDecision", () => {
         silanModelConfigured: false,
       }),
     ).toEqual({
-      decision: "wizard",
+      decision: "app",
+      persistCompletion: true,
+    });
+
+    expect(
+      resolveFirstRunDecision({
+        ...freshWorkspace,
+        bootstrapped: false,
+        silanModelConfigured: false,
+      }),
+    ).toEqual({
+      decision: "app",
       persistCompletion: false,
     });
 
@@ -113,6 +134,28 @@ describe("resolveFirstRunDecision", () => {
       resolveFirstRunDecision({
         ...freshWorkspace,
         authoritative: false,
+        silanModelConfigured: false,
+      }),
+    ).toEqual({
+      decision: "pending",
+      persistCompletion: false,
+    });
+
+    expect(
+      resolveFirstRunDecision({
+        ...freshWorkspace,
+        catalogReady: false,
+        silanModelConfigured: false,
+      }),
+    ).toEqual({
+      decision: "pending",
+      persistCompletion: false,
+    });
+
+    expect(
+      resolveFirstRunDecision({
+        ...freshWorkspace,
+        serverConfigAvailable: false,
         silanModelConfigured: false,
       }),
     ).toEqual({

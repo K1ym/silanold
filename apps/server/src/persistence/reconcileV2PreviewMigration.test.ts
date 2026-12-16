@@ -126,6 +126,7 @@ describe("V2 preview upgrade", () => {
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -306,6 +307,7 @@ describe("V2 preview upgrade", () => {
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -437,6 +439,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
       assert.deepEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name IN ('silan_matters', 'silan_matter_fts')`,
@@ -499,6 +502,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
 
       assert.deepEqual(
@@ -573,6 +577,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -679,6 +684,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1143,6 +1149,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1295,6 +1302,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1315,7 +1323,7 @@ it.effect(
           environment_id, owner_scope, memory_id, lineage_id, revision,
           scope_kind, space_id, conversation_id, bot_id,
           kind, origin, author_kind, author_id, author_thread_id,
-          status, sensitivity, confirmed, pinned,
+          status, tier, sensitivity, confirmed, pinned,
           summary, body, tags_json, rule_key, rule_value, context_use, inference_category,
           source_kind, source_id, source_revision, supporting_source_json, evidence_quote,
           reference_kind, reference_id, reference_revision,
@@ -1326,7 +1334,7 @@ it.effect(
           'env', 'owner', 'mem-v2', 'mem-v1', 2,
           'global', NULL, NULL, NULL,
           'preference', 'userStated', 'user', 'owner', NULL,
-          'active', 'standard', 1, 0,
+          'active', 'stated', 'standard', 1, 0,
           '最近开始能吃点辣了', '最近开始能吃点辣了', NULL, NULL, NULL, NULL, NULL,
           NULL, NULL, NULL, NULL, '最近开始能吃点辣了，在四川待了半年',
           NULL, NULL, NULL,
@@ -1456,6 +1464,7 @@ it.effect(
       assert.deepEqual(yield* runMigrations(), [
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanMemoryProvenanceTiers"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 

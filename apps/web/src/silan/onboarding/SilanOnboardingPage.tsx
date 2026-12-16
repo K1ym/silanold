@@ -6,13 +6,7 @@ import {
   type SilanModelSettingsWrite,
 } from "@t3tools/contracts";
 import { T, useGT, useLocale } from "gt-react";
-import {
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  LaptopIcon,
-  ShieldIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { AddEnvironmentDialog } from "../../components/settings/AddEnvironmentDialog";
@@ -20,17 +14,31 @@ import { CodingProviderSetupCard } from "../../components/silan/CodingProviderSe
 import { buildCodingProviderSetupRows } from "../../components/silan/CodingProviderSetupCard.logic";
 import { Button } from "../../components/ui/button";
 import { ScrollArea } from "../../components/ui/scroll-area";
+import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import { isElectron } from "../../env";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
-import { cn, isMacPlatform } from "../../lib/utils";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { SilanCoverFlower, SilanSpineFlower, SilanWordmark } from "./SilanBrandMarks";
+import {
+  buildLocalEngineModelWrite,
+  isLoopbackBrowserLocation,
+  probeLocalOpenAiEngines,
+  shouldProbeLocalEngines,
+  type DetectedLocalEngine,
+} from "../chat/silanFirstRunInlineCard.logic";
 import { SilanModelCard } from "./SilanModelCard";
 import {
+  SilanDetectedLocalEnginesStrip,
+  SilanLanguageSwitch,
+  SilanOnboardingConnectStrip,
+  SilanOnboardingCover,
+  SilanOnboardingSpine,
+} from "./SilanOnboardingCoverAndSpine";
+import {
   createInitialSilanModelDraft,
+  detectSilanModelPreset,
   resolveSilanModelDraft,
   type SilanModelDraft,
   type SilanModelValidationError,
@@ -43,92 +51,6 @@ import {
   syncSilanOnboardingDraftFromServer,
 } from "./silanOnboarding.logic";
 import "./silanOnboarding.css";
-
-function SilanLanguageSwitch({
-  isChinese,
-  variant,
-  onSwitch,
-}: {
-  readonly isChinese: boolean;
-  readonly variant: "cover" | "surface";
-  readonly onSwitch: (locale: "zh" | "en") => void;
-}) {
-  const gt = useGT();
-  if (variant === "cover") {
-    return (
-      <div
-        role="group"
-        aria-label={gt("Language")}
-        className="inline-flex items-center gap-3.5 text-sm"
-      >
-        <button
-          type="button"
-          data-silan-cover-lang=""
-          aria-pressed={isChinese}
-          onClick={() => onSwitch("zh")}
-          className={cn(
-            "cursor-pointer pb-0.5 transition-opacity focus-visible:outline-2 focus-visible:outline-(--silan-cover-fg)",
-            isChinese
-              ? "font-medium text-(--silan-cover-fg)"
-              : "text-(--silan-cover-faint) hover:text-(--silan-cover-muted)",
-          )}
-        >
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- native language toggle */}
-          中文
-        </button>
-        <button
-          type="button"
-          data-silan-cover-lang=""
-          aria-pressed={!isChinese}
-          onClick={() => onSwitch("en")}
-          className={cn(
-            "cursor-pointer pb-0.5 transition-opacity focus-visible:outline-2 focus-visible:outline-(--silan-cover-fg)",
-            !isChinese
-              ? "font-medium text-(--silan-cover-fg)"
-              : "text-(--silan-cover-faint) hover:text-(--silan-cover-muted)",
-          )}
-        >
-          EN
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      role="group"
-      aria-label={gt("Language")}
-      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
-    >
-      <button
-        type="button"
-        aria-pressed={isChinese}
-        onClick={() => onSwitch("zh")}
-        className={cn(
-          "cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-          isChinese ? "font-medium text-foreground" : "hover:text-foreground",
-        )}
-      >
-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- native language toggle */}
-        中文
-      </button>
-      <span aria-hidden="true" className="text-muted-foreground/55">
-        /
-      </span>
-      <button
-        type="button"
-        aria-pressed={!isChinese}
-        onClick={() => onSwitch("en")}
-        className={cn(
-          "cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-          !isChinese ? "font-medium text-foreground" : "hover:text-foreground",
-        )}
-      >
-        EN
-      </button>
-    </div>
-  );
-}
 
 export function SilanOnboardingPage({
   environmentId,
@@ -170,7 +92,6 @@ export function SilanOnboardingPage({
     return onDone();
   };
 
-  // Allow Escape to return to the originating Settings page (or chat) when already configured.
   const handleEscapeKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
     const targetInsideOverlay =
       event.target instanceof Element &&
@@ -213,71 +134,14 @@ export function SilanOnboardingPage({
   return (
     <>
       {step === "cover" ? (
-        <main
-          data-silan-onboarding="cover"
-          data-silan-stage-fade=""
-          className={cn(
-            "relative flex h-dvh min-h-0 w-full flex-col justify-between overflow-hidden bg-(--silan-cover-bg) px-6 pt-8 pb-11 text-(--silan-cover-fg) ring-1 ring-inset ring-(--silan-cover-border) sm:px-14 sm:pt-12 sm:pb-16 lg:px-24 lg:pt-13.5 lg:pb-21.5",
-            isElectron && isMacPlatform(navigator.platform) && "pt-14 sm:pt-14 lg:pt-14",
-          )}
-        >
-          {isElectron ? (
-            <div aria-hidden="true" className="drag-region absolute inset-x-0 top-0 h-10" />
-          ) : null}
-
-          <div
-            className={cn(
-              "relative z-10 flex items-center justify-between gap-3",
-              isElectron && "wco:pr-(--workspace-native-controls-inset)",
-            )}
-          >
-            <SilanLanguageSwitch isChinese={isChinese} variant="cover" onSwitch={switchLanguage} />
-            {returnTarget.showReturnToSettings ? (
-              <button
-                type="button"
-                data-silan-onboarding-back-to-settings=""
-                onClick={() => void handleExit()}
-                className="inline-flex h-7 cursor-pointer items-center gap-1.25 rounded-lg bg-(--silan-cover-back-bg) px-2.5 text-xs font-medium text-(--silan-cover-muted) transition-[background-color,color,transform] duration-(--silan-dur-press,120ms) ease-out hover:bg-(--silan-cover-back-hover-bg) hover:text-(--silan-cover-fg) focus-visible:outline-2 focus-visible:outline-(--silan-cover-fg) active:scale-[0.97]"
-              >
-                <ChevronLeftIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  <T>Back to Settings</T>
-                </span>
-              </button>
-            ) : null}
-          </div>
-
-          <div className="relative z-10 max-w-140">
-            <div className="sm:hidden">
-              <SilanWordmark height={40} className="text-(--silan-cover-fg)" />
-            </div>
-            <div className="hidden sm:block">
-              <SilanWordmark height={68} className="text-(--silan-cover-fg)" />
-            </div>
-            <p className="mt-2.5 text-base leading-6 font-normal tracking-wide text-(--silan-cover-muted) sm:mt-4.5 sm:text-xl sm:leading-7.5">
-              <T>For now, that's your name</T>
-            </p>
-            <div className="mt-6 flex flex-col gap-3 sm:mt-10.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
-              <button
-                type="button"
-                data-silan-onboarding-start=""
-                onClick={() => setStep("setup")}
-                className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-lg bg-(--silan-cover-fg) px-7 text-sm font-medium text-(--silan-cover-bg) transition-opacity hover:opacity-92 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--silan-protagonist-border) sm:w-auto"
-              >
-                <T>Get started</T>
-              </button>
-              <button
-                type="button"
-                onClick={openConnectComputers}
-                className="cursor-pointer text-center text-sm text-(--silan-cover-subtle) underline-offset-4 hover:text-(--silan-cover-fg) hover:underline focus-visible:outline-2 focus-visible:outline-(--silan-cover-fg) sm:text-left"
-              >
-                <T>Sign in or connect a device</T>
-              </button>
-            </div>
-          </div>
-
-          <SilanCoverFlower className="absolute -top-22 -right-22 size-56 text-(--silan-cover-fg) opacity-92 sm:-top-65 sm:-right-65 sm:size-155 sm:opacity-96" />
-        </main>
+        <SilanOnboardingCover
+          isChinese={isChinese}
+          showReturnToSettings={returnTarget.showReturnToSettings}
+          onSwitchLanguage={switchLanguage}
+          onStart={() => setStep("setup")}
+          onOpenConnectComputers={openConnectComputers}
+          onExit={() => void handleExit()}
+        />
       ) : (
         <SilanOnboardingSetupStep
           key={environmentId}
@@ -350,6 +214,40 @@ function SilanOnboardingSetupStep({
   }, [environmentId, refreshProviders]);
 
   const savedModel = serverConfig?.settings.silanModel ?? null;
+  const activeEnvironment = environments.find((env) => env.environmentId === environmentId);
+  const isLocalEnvironment =
+    activeEnvironment === undefined
+      ? false
+      : !activeEnvironment.relayManaged &&
+        (activeEnvironment.entry?.target?._tag === "PrimaryConnectionTarget" ||
+          (activeEnvironment.entry?.target !== undefined &&
+            isDesktopLocalConnectionTarget(activeEnvironment.entry.target)));
+  const canProbeLocal = shouldProbeLocalEngines({
+    modelConfigured: savedModel !== null,
+    isLocalEnvironment,
+    isLoopbackOrigin: isLoopbackBrowserLocation(
+      typeof window !== "undefined" ? window.location : null,
+      isElectron,
+    ),
+  });
+  const [detectedLocalEngines, setDetectedLocalEngines] = useState<
+    ReadonlyArray<DetectedLocalEngine>
+  >([]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes local Ollama and LM Studio endpoints once when opening setup without a saved model
+  useEffect(() => {
+    if (!canProbeLocal) return;
+    const controller = new AbortController();
+    let active = true;
+    void probeLocalOpenAiEngines({ signal: controller.signal }).then((found) => {
+      if (active) setDetectedLocalEngines(found);
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [canProbeLocal]);
+
   const serializedSavedModel = JSON.stringify(savedModel);
   const [prevSerializedSavedModel, setPrevSerializedSavedModel] = useState(serializedSavedModel);
   const [hasLocalEdits, setHasLocalEdits] = useState(false);
@@ -360,7 +258,7 @@ function SilanOnboardingSetupStep({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [autoSavedModel, setAutoSavedModel] = useState<boolean>(false);
-  const [toolsExpanded, setToolsExpanded] = useState(false);
+  const [toolsToggleOverride, setToolsToggleOverride] = useState<boolean | null>(null);
   const finishingRef = useRef(false);
   const modelCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -395,6 +293,7 @@ function SilanOnboardingSetupStep({
     serverConfig,
     policy: serverConfig?.managedPolicy,
   });
+  const toolsExpanded = toolsToggleOverride ?? availableCount > 0;
 
   const handleAutoSaveModel = async (value: SilanModelSettingsWrite): Promise<boolean> => {
     if (!canSaveModel || serverConfig?.silanModelSettings !== true) return false;
@@ -411,6 +310,24 @@ function SilanOnboardingSetupStep({
     }
     setSaveError(gt("Could not save the Silan model settings."));
     return false;
+  };
+
+  const handleConnectLocalEngine = async (engine: DetectedLocalEngine) => {
+    const payload = buildLocalEngineModelWrite(engine);
+    if (!payload) return;
+    setValidationError(null);
+    setHasLocalEdits(true);
+    setDraft((current) => ({
+      ...current,
+      preset: detectSilanModelPreset(engine.baseUrl),
+      protocol: "chatCompletions",
+      baseUrl: engine.baseUrl,
+      model: engine.modelId,
+      models: engine.models,
+      keyDraft: "",
+      clearKey: true,
+    }));
+    await handleAutoSaveModel(payload);
   };
 
   const completeAndExit = async () => {
@@ -473,7 +390,6 @@ function SilanOnboardingSetupStep({
       return;
     }
 
-    // If auto-save already persisted this exact config and the user hasn't typed a new key, exit immediately.
     if (autoSavedModel && draft.keyDraft.trim() === "" && !draft.clearKey && savedModel !== null) {
       await completeAndExit();
       return;
@@ -512,122 +428,14 @@ function SilanOnboardingSetupStep({
       data-silan-stage-fade=""
       className="flex h-dvh min-h-0 w-full flex-col overflow-hidden text-foreground lg:flex-row"
     >
-      {/* Left 320px Nested Rounded Spine (Desktop >= 1024px) */}
-      <aside
-        data-silan-onboard-spine=""
-        className={cn(
-          "relative hidden h-full w-80 shrink-0 flex-col justify-between overflow-hidden px-7 pt-8.5 pb-6.5 lg:flex",
-          isElectron && isMacPlatform(navigator.platform) && "lg:pt-11",
-        )}
-      >
-        {isElectron ? (
-          <div aria-hidden="true" className="drag-region absolute inset-x-0 top-0 z-20 h-11" />
-        ) : null}
-        <SilanSpineFlower className="absolute -top-17.5 -right-17.5 size-37.5 text-(--silan-onboard-idle-flower)" />
+      <SilanOnboardingSpine
+        isChinese={isChinese}
+        spineModel={setupState.spineModel}
+        connectedOtherComputers={setupState.connectedOtherComputers}
+        onSwitchLanguage={onSwitchLanguage}
+        onBack={onBack}
+      />
 
-        <div className="relative z-10">
-          <div className="flex items-center justify-between gap-3">
-            <SilanWordmark height={24} className="text-foreground" />
-            <SilanLanguageSwitch
-              isChinese={isChinese}
-              variant="surface"
-              onSwitch={onSwitchLanguage}
-            />
-          </div>
-
-          <div className="mt-8.5 flex flex-col gap-5">
-            <div className="min-w-0">
-              <div className="text-xs text-muted-foreground">
-                <T>Silan model</T>
-              </div>
-              {setupState.spineModel.ready ? (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm font-medium text-foreground">
-                  <span
-                    className="size-1.75 shrink-0 rounded-full bg-silan-ok"
-                    aria-hidden="true"
-                  />
-                  <span data-silan-mono="" className="min-w-0 truncate text-xs text-foreground">
-                    {setupState.spineModel.model}
-                  </span>
-                  {setupState.spineModel.importedCount > 1 ? (
-                    <span className="text-2xs font-normal text-muted-foreground">
-                      {gt("({count} imported)", { count: setupState.spineModel.importedCount })}
-                    </span>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="mt-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <span
-                    className="size-1.75 shrink-0 rounded-full bg-silan-ochre"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    <T>Not configured yet</T>
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="min-w-0">
-              <div className="text-xs text-muted-foreground">
-                <T>Other computers (optional)</T>
-              </div>
-              {setupState.connectedOtherComputers > 0 ? (
-                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-foreground">
-                  <span
-                    className="size-1.75 shrink-0 rounded-full bg-silan-ok"
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">
-                    {gt(
-                      "{count, plural, one {Connected {count} other computer} other {Connected {count} other computers}}",
-                      { count: setupState.connectedOtherComputers },
-                    )}
-                  </span>
-                </div>
-              ) : (
-                <div className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                  <T>Current device connected</T>
-                </div>
-              )}
-            </div>
-
-            <div className="min-w-0">
-              <div className="text-xs text-muted-foreground">
-                <T>Language</T>
-              </div>
-              <div className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- native language display name */}
-                {isChinese ? "简体中文" : "English"}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 flex flex-col gap-3.5">
-          <div className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
-            <ShieldIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <p>
-              <T>
-                API keys are stored on the connected device. Anonymous usage and error reports never
-                include message contents and can be turned off in Settings.
-              </T>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex w-fit cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <ChevronLeftIcon className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              <T>Back to cover</T>
-            </span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Right Nested Rounded Paper Panel (Full-bleed on narrow < 1024px) */}
       <main
         data-silan-onboard-main=""
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
@@ -639,7 +447,6 @@ function SilanOnboardingSetupStep({
           />
         ) : null}
 
-        {/* Narrow (< 1024px) top bar replacing the 320px spine */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-4 py-2.5 sm:px-8 lg:hidden">
           <button
             type="button"
@@ -691,7 +498,15 @@ function SilanOnboardingSetupStep({
                 ) : null}
               </div>
 
-              {/* Protagonist Card: Her Model (reuses W-19 SilanModelCard picker mode) */}
+              {savedModel === null ? (
+                <SilanDetectedLocalEnginesStrip
+                  engines={detectedLocalEngines}
+                  canSave={canSaveModel && serverConfig?.silanModelSettings === true}
+                  saving={saving}
+                  onConnect={(engine) => void handleConnectLocalEngine(engine)}
+                />
+              ) : null}
+
               <div ref={modelCardRef} data-silan-onboarding-model-slot="" className="space-y-2.5">
                 {serverConfig === null ? (
                   <p className="py-4 text-sm text-muted-foreground" role="status">
@@ -720,34 +535,8 @@ function SilanOnboardingSetupStep({
                 )}
               </div>
 
-              {/* Middle Optional Strip: Connect Your Other Computers (No Login Wall) */}
-              <div
-                data-silan-onboarding-connect=""
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-silan-mist px-3.5 py-3 ring-1 ring-inset ring-border"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-background text-primary ring-1 ring-inset ring-border">
-                    <LaptopIcon className="size-4" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm leading-5 font-medium text-foreground">
-                      <T>Connect your other computers (optional)</T>
-                    </div>
-                    <p className="text-xs leading-4.5 text-muted-foreground">
-                      <T>Sign in with the same account to find other devices.</T>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenConnectComputers}
-                  className="inline-flex h-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-silan-row px-3 text-xs font-medium whitespace-nowrap text-foreground transition-colors hover:bg-silan-row-on focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <T>Sign in or pair…</T>
-                </button>
-              </div>
+              <SilanOnboardingConnectStrip onOpenConnectComputers={onOpenConnectComputers} />
 
-              {/* Bottom Optional Collapsible Strip: Coding Providers (Prototype 06) */}
               <div
                 data-silan-onboarding-tools=""
                 className="overflow-hidden rounded-xl bg-background ring-1 ring-inset ring-border"
@@ -758,7 +547,7 @@ function SilanOnboardingSetupStep({
                       <T>Coding & task tools (optional)</T>
                     </div>
                     {!toolsExpanded ? (
-                      <p className="text-xs leading-4.5 text-muted-foreground">
+                      <p className="text-xs leading-4.5 text-muted-foreground tabular-nums">
                         {providers == null
                           ? gt("Scanning…")
                           : availableCount > 0
@@ -770,7 +559,7 @@ function SilanOnboardingSetupStep({
                   <button
                     type="button"
                     aria-expanded={toolsExpanded}
-                    onClick={() => setToolsExpanded((open) => !open)}
+                    onClick={() => setToolsToggleOverride(!toolsExpanded)}
                     className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <span>
@@ -803,7 +592,6 @@ function SilanOnboardingSetupStep({
             </div>
           </ScrollArea>
 
-          {/* Sticky Unblocked Dual-Path Footer */}
           <footer className="flex shrink-0 flex-col gap-2 border-t border-border bg-(--silan-paper) px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:h-16 lg:px-14.5">
             <div className="min-w-0">
               {primaryHintText ? (

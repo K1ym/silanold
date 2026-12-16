@@ -1,14 +1,18 @@
 import { IsoDateTime } from "@t3tools/contracts";
-import { SilanConversationId, SilanMemoryId, SilanRevision } from "@t3tools/contracts/silan/domain";
+import {
+  SilanConversationId,
+  SilanMemoryId,
+  SilanRevision,
+  SilanSpaceId,
+} from "@t3tools/contracts/silan/domain";
 import {
   SILAN_MEMORY_BODY_MAX_LENGTH,
   SILAN_MEMORY_PINNED_LIMIT,
   deriveSilanMemorySensitivity,
+  deriveSilanMemoryTier,
   summarizeSilanMemoryBody,
-  type SilanMemoryEntry,
   type SilanMemoryScope,
   type SilanMemoryStatus,
-  type SilanMemorySuppressionScopeKind,
 } from "@t3tools/contracts/silan/memory";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,7 +21,6 @@ import type { SilanMemoryStoreShared } from "./shared.ts";
 import {
   SilanMemoryStoreError,
   decodeEntry,
-  decodeSuppression,
   decodeTransition,
   decomposeScope,
   entryFromRow,
@@ -32,8 +35,6 @@ import {
   type SilanMemoryStoreDeps,
   type SilanRecordMemoryEntryInput,
   type SilanReviseMemoryEntryInput,
-  type SilanUpsertSuppressionInput,
-  type SuppressionRow,
 } from "./types.ts";
 
 export function makeMemoryStoreMutations(
@@ -46,15 +47,15 @@ export function makeMemoryStoreMutations(
     status === "active" || status === "paused" || status === "candidate";
   const {
     columns,
-    scoped,
     upsertFts,
     removeFts,
     countPinnedInBucket,
     insertEntryRow,
+    insertEdgeRow,
+    cascadeInvalidateDownstream,
     insertTransitionRow,
     loadCurrentRow,
     requireMutableRow,
-    deleteLineageRows,
   } = shared;
 
   const record = Effect.fn("SilanMemoryStore.record")(
@@ -96,6 +97,13 @@ export function makeMemoryStoreMutations(
       const status: SilanMemoryStatus =
         input.status ??
         (input.origin === "userStated" || input.origin === "consolidated" ? "active" : "candidate");
+      // Runtime machine provenance can never record a confirmed write: only a
+      // user-authored userStated origin may carry confirmed=1 (which then
+      // tiers as stated). Everything else starts unconfirmed and inferred.
+      const confirmed =
+        input.origin === "userStated" && input.author.kind === "user"
+          ? (input.confirmed ?? true)
+          : false;
       const conversationId =
         input.scope.kind === "conversation"
           ? input.scope.conversationId
@@ -138,10 +146,41 @@ export function makeMemoryStoreMutations(
       let replacedRow: EntryRow | undefined;
       if (input.replacesMemoryId !== undefined) {
         replacedRow = yield* loadCurrentRow(owner, input.replacesMemoryId);
-        if (!replacedRow || replacedRow.status !== "retracted") {
+        if (
+          !replacedRow ||
+          (replacedRow.status !== "retracted" && replacedRow.status !== "invalidated")
+        ) {
           return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
         }
       }
+
+      // Spoken/conversational corrections never silently escalate to global:
+      // an unpinned machine-authored correction stays at the conversation (or
+      // the replaced memory's own narrower scope) when scope resolved global.
+      let scope = input.scope;
+      if (
+        replacedRow !== undefined &&
+        input.author.kind !== "user" &&
+        !pinned &&
+        scope.kind === "global"
+      ) {
+        if (conversationId !== null) {
+          scope = {
+            kind: "conversation",
+            conversationId,
+            ...(replacedRow.spaceId !== null
+              ? { spaceId: SilanSpaceId.make(replacedRow.spaceId) }
+              : {}),
+          };
+        } else {
+          const replacedScope = scopeFromRow(replacedRow);
+          if (replacedScope.kind === "space" || replacedScope.kind === "conversation") {
+            scope = replacedScope;
+          }
+        }
+      }
+      const entryConversationId =
+        scope.kind === "conversation" ? scope.conversationId : conversationId;
 
       const summary = summarizeSilanMemoryBody(input.summary ?? body);
       const entry = decodeEntry({
@@ -150,14 +189,19 @@ export function makeMemoryStoreMutations(
         environmentId: owner.environmentId,
         ownerScope: owner.ownerScope,
         revision: SilanRevision.make(1),
-        scope: input.scope,
-        conversationId,
+        scope,
+        conversationId: entryConversationId,
         kind: input.kind,
         origin: input.origin,
         author: input.author,
         status,
+        tier: deriveSilanMemoryTier({
+          origin: input.origin,
+          authorKind: input.author.kind,
+          confirmed,
+        }),
         sensitivity,
-        confirmed: input.confirmed ?? input.origin === "userStated",
+        confirmed,
         pinned,
         summary,
         body,
@@ -187,7 +231,21 @@ export function makeMemoryStoreMutations(
       });
 
       yield* insertEntryRow(entry);
+      for (const parentId of input.parentMemoryIds ?? []) {
+        yield* insertEdgeRow(owner, {
+          childId: entry.id,
+          parentId,
+          relation: input.parentRelation ?? "derivedFrom",
+          createdAt: now,
+        });
+      }
       if (replacedRow !== undefined) {
+        yield* insertEdgeRow(owner, {
+          childId: entry.id,
+          parentId: SilanMemoryId.make(replacedRow.id),
+          relation: "derivedFrom",
+          createdAt: now,
+        });
         const userSaid = normalizeTransitionUserSaid(input.transitionUserSaid);
         yield* insertTransitionRow(
           owner,
@@ -209,7 +267,7 @@ export function makeMemoryStoreMutations(
   const revise = Effect.fn("SilanMemoryStore.revise")(
     function* (owner: SilanMemoryOwner, input: SilanReviseMemoryEntryInput) {
       const previousRow = yield* requireMutableRow(owner, input.memoryId, input.expectedRevision);
-      if (previousRow.status === "retracted") {
+      if (previousRow.status === "retracted" || previousRow.status === "invalidated") {
         return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
       }
       const previous = entryFromRow(previousRow);
@@ -267,6 +325,11 @@ export function makeMemoryStoreMutations(
             : [...input.supportingSources];
       const nextContextUse =
         input.contextUse === undefined ? previous.contextUse : (input.contextUse ?? undefined);
+      const nextAuthor = input.author ?? previous.author;
+      // Non-user revisions can never carry confirmed=1 — the tier downgrade
+      // trigger additionally forbids inferring over stated/claimed rows.
+      const nextConfirmed =
+        nextAuthor.kind === "user" ? (input.confirmed ?? previous.confirmed) : false;
       const nextEntry = decodeEntry({
         id: nextId,
         lineageId: previous.lineageId,
@@ -278,10 +341,15 @@ export function makeMemoryStoreMutations(
           nextScope.kind === "conversation" ? nextScope.conversationId : previous.conversationId,
         kind: nextKind,
         origin: nextOrigin,
-        author: input.author ?? previous.author,
+        author: nextAuthor,
         status: nextStatus,
+        tier: deriveSilanMemoryTier({
+          origin: nextOrigin,
+          authorKind: nextAuthor.kind,
+          confirmed: nextConfirmed,
+        }),
         sensitivity: nextSensitivity,
-        confirmed: input.confirmed ?? previous.confirmed,
+        confirmed: nextConfirmed,
         pinned: nextPinned,
         summary: summarizeSilanMemoryBody(input.summary ?? body),
         body,
@@ -322,6 +390,12 @@ export function makeMemoryStoreMutations(
         onPreRemoval?.({ kind: "entry", owner, action: "supersede", row: previousRow });
       }
       yield* insertEntryRow(nextEntry);
+      yield* insertEdgeRow(owner, {
+        childId: nextId,
+        parentId: previous.id,
+        relation: "derivedFrom",
+        createdAt: now,
+      });
       const userSaid = normalizeTransitionUserSaid(input.transitionUserSaid);
       yield* insertTransitionRow(
         owner,
@@ -342,6 +416,13 @@ export function makeMemoryStoreMutations(
       if (previousRow.status === "active") {
         yield* removeFts(previousRow.position);
       }
+      // A superseded-by-correction kills everything inferred from the old
+      // version — except the successor that supersedes it.
+      yield* cascadeInvalidateDownstream(owner, [previous.id], {
+        now,
+        causeMemoryId: previous.id,
+        excludeIds: [nextId],
+      });
       return nextEntry;
     },
     (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
@@ -370,15 +451,24 @@ export function makeMemoryStoreMutations(
       const nextRevision = SilanRevision.make(row.revision + 1);
       const nextContextUse = confirmableWorkingRule ? "privateDefault" : row.contextUse;
       const nextExpiresAt = confirmableWorkingRule ? null : row.expiresAt;
+      // User confirmation promotes the row to claimed (or stated when the row
+      // is already user-authored userStated).
+      const nextTier = deriveSilanMemoryTier({
+        origin: row.origin,
+        authorKind: row.authorKind,
+        confirmed: true,
+      });
       yield* sql`
         UPDATE silan_memory_entries
-        SET status = 'active', confirmed = 1, context_use = ${nextContextUse},
+        SET status = 'active', confirmed = 1, tier = ${nextTier},
+          context_use = ${nextContextUse},
           expires_at = ${nextExpiresAt}, revision = ${nextRevision}, updated_at = ${now}
         WHERE position = ${row.position}
       `.pipe(Effect.orDie);
       const updated = entryFromRow({
         ...row,
         status: "active",
+        tier: nextTier,
         confirmed: 1,
         contextUse: nextContextUse,
         expiresAt: nextExpiresAt,
@@ -450,98 +540,6 @@ export function makeMemoryStoreMutations(
       });
       yield* upsertFts(row.position, updated);
       return updated;
-    },
-    (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
-  );
-
-  const retract = Effect.fn("SilanMemoryStore.retract")(
-    function* (
-      owner: SilanMemoryOwner,
-      input: {
-        readonly memoryId: SilanMemoryId;
-        readonly expectedRevision: SilanRevision;
-        readonly now?: string | undefined;
-      },
-    ) {
-      const row = yield* requireMutableRow(owner, input.memoryId, input.expectedRevision);
-      if (row.status === "retracted") {
-        return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
-      }
-      if (isLivingStatus(row.status)) {
-        onPreRemoval?.({ kind: "entry", owner, action: "retract", row });
-      }
-      const now = input.now ?? DateTime.formatIso(yield* DateTime.now);
-      const nextRevision = SilanRevision.make(row.revision + 1);
-      yield* sql`
-        UPDATE silan_memory_entries
-        SET status = 'retracted', pinned = 0, valid_until = ${now}, revision = ${nextRevision}, updated_at = ${now}
-        WHERE position = ${row.position}
-      `.pipe(Effect.orDie);
-      yield* removeFts(row.position);
-      return entryFromRow({
-        ...row,
-        status: "retracted",
-        pinned: 0,
-        validUntil: now,
-        revision: nextRevision,
-        updatedAt: now,
-      });
-    },
-    (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
-  );
-
-  const retractByRuleKey = Effect.fn("SilanMemoryStore.retractByRuleKey")(
-    function* (
-      owner: SilanMemoryOwner,
-      input: {
-        readonly scopeKind: SilanMemorySuppressionScopeKind;
-        readonly scopeId: string;
-        readonly ruleKey: string;
-        readonly excludeMemoryId?: SilanMemoryId | undefined;
-        readonly now?: string | undefined;
-      },
-    ) {
-      const scopeFilter =
-        input.scopeKind === "global"
-          ? sql``
-          : input.scopeKind === "space"
-            ? sql`AND e.space_id = ${input.scopeId}`
-            : sql`AND e.scope_kind = 'conversation' AND e.conversation_id = ${input.scopeId}`;
-      const rows = yield* sql<EntryRow>`
-        SELECT ${columns}
-        FROM silan_memory_entries AS e
-        WHERE e.environment_id = ${owner.environmentId}
-          AND e.owner_scope = ${owner.ownerScope}
-          AND e.status IN ('active', 'paused', 'candidate')
-          AND coalesce(e.rule_key, 'inference:' || e.inference_category) = ${input.ruleKey}
-          ${input.excludeMemoryId === undefined ? sql`` : sql`AND e.memory_id <> ${input.excludeMemoryId}`}
-          ${scopeFilter}
-        ORDER BY e.position ASC
-      `.pipe(Effect.orDie);
-      if (rows.length === 0) return [] as ReadonlyArray<SilanMemoryEntry>;
-      const now = input.now ?? DateTime.formatIso(yield* DateTime.now);
-      const retracted: Array<SilanMemoryEntry> = [];
-      for (const row of rows) {
-        onPreRemoval?.({ kind: "entry", owner, action: "retract", row });
-        const nextRevision = SilanRevision.make(row.revision + 1);
-        yield* sql`
-          UPDATE silan_memory_entries
-          SET status = 'retracted', pinned = 0, valid_until = ${now}, revision = ${nextRevision}, updated_at = ${now}
-          WHERE position = ${row.position}
-        `.pipe(Effect.orDie);
-        yield* removeFts(row.position);
-        retracted.push(
-          entryFromRow({
-            ...row,
-            status: "retracted",
-            pinned: 0,
-            validUntil: now,
-            revision: nextRevision,
-            updatedAt: now,
-          }),
-        );
-      }
-      return retracted as ReadonlyArray<SilanMemoryEntry>;
     },
     (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
   );
@@ -644,126 +642,13 @@ export function makeMemoryStoreMutations(
     (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
   );
 
-  const forget = Effect.fn("SilanMemoryStore.forget")(
-    function* (
-      owner: SilanMemoryOwner,
-      input: {
-        readonly memoryId: SilanMemoryId;
-        readonly expectedRevision?: SilanRevision | undefined;
-      },
-    ) {
-      const row =
-        input.expectedRevision !== undefined
-          ? yield* requireMutableRow(owner, input.memoryId, input.expectedRevision)
-          : yield* loadCurrentRow(owner, input.memoryId);
-      if (!row) return yield* new SilanMemoryStoreError({ reason: "notFound" });
-      if (isLivingStatus(row.status)) {
-        onPreRemoval?.({ kind: "entry", owner, action: "delete", row });
-      }
-      const lineageId = SilanMemoryId.make(row.lineageId);
-      const [pragma] = yield* sql<{ secure_delete: number }>`PRAGMA secure_delete`.pipe(
-        Effect.orDie,
-      );
-      const deletedCount = yield* Effect.acquireUseRelease(
-        sql`PRAGMA secure_delete = ON`.pipe(Effect.orDie),
-        () => deleteLineageRows(owner, lineageId),
-        () =>
-          pragma?.secure_delete === 1
-            ? Effect.void
-            : (pragma?.secure_delete === 2
-                ? sql`PRAGMA secure_delete = FAST`
-                : sql`PRAGMA secure_delete = OFF`
-              ).pipe(Effect.orDie),
-      );
-      return { lineageId, deletedCount };
-    },
-    (effect) => sql.withTransaction(effect).pipe(Effect.catchTags({ SqlError: Effect.die })),
-  );
-
-  const upsertSuppression = Effect.fn("SilanMemoryStore.upsertSuppression")(function* (
-    owner: SilanMemoryOwner,
-    input: SilanUpsertSuppressionInput,
-  ) {
-    const now = input.now ?? DateTime.formatIso(yield* DateTime.now);
-    if (input.mode === "block") {
-      onPreRemoval?.({
-        kind: "blockSuppression",
-        owner,
-        scopeKind: input.scopeKind,
-        scopeId: input.scopeId,
-        ruleKey: input.ruleKey,
-      });
-    }
-    yield* sql`
-      INSERT INTO silan_memory_suppressions (
-        environment_id, owner_scope, scope_kind, scope_id, rule_key,
-        mode, evidence_cutoff_sequence, created_at, updated_at
-      ) VALUES (
-        ${owner.environmentId}, ${owner.ownerScope}, ${input.scopeKind}, ${input.scopeId},
-        ${input.ruleKey}, ${input.mode}, ${input.evidenceCutoffSequence}, ${now}, ${now}
-      )
-      ON CONFLICT DO UPDATE SET
-        mode = CASE WHEN mode = 'block' THEN mode ELSE excluded.mode END,
-        evidence_cutoff_sequence = max(evidence_cutoff_sequence, excluded.evidence_cutoff_sequence),
-        updated_at = excluded.updated_at
-    `.pipe(Effect.orDie);
-    const [row] = yield* sql<SuppressionRow>`
-      SELECT
-        environment_id AS environmentId,
-        owner_scope AS ownerScope,
-        scope_kind AS scopeKind,
-        scope_id AS scopeId,
-        rule_key AS ruleKey,
-        mode,
-        evidence_cutoff_sequence AS evidenceCutoffSequence,
-        created_at AS createdAt,
-        updated_at AS updatedAt
-      FROM silan_memory_suppressions
-      WHERE ${scoped(owner)}
-        AND scope_kind = ${input.scopeKind}
-        AND scope_id = ${input.scopeId}
-        AND rule_key = ${input.ruleKey}
-    `.pipe(Effect.orDie);
-    if (!row) return yield* Effect.die("Silan memory suppression upsert returned no row.");
-    return decodeSuppression(row);
-  });
-
-  const unblockSuppression = Effect.fn("SilanMemoryStore.unblockSuppression")(function* (
-    owner: SilanMemoryOwner,
-    input: {
-      readonly scopeKind: SilanMemorySuppressionScopeKind;
-      readonly scopeId: string;
-      readonly ruleKey: string;
-      readonly evidenceCutoffSequence: number;
-      readonly now?: string | undefined;
-    },
-  ) {
-    const now = input.now ?? DateTime.formatIso(yield* DateTime.now);
-    const changed = yield* sql`
-      UPDATE silan_memory_suppressions
-      SET mode = 'ignoreEarlier', evidence_cutoff_sequence = ${input.evidenceCutoffSequence}, updated_at = ${now}
-      WHERE ${scoped(owner)}
-        AND scope_kind = ${input.scopeKind}
-        AND scope_id = ${input.scopeId}
-        AND rule_key = ${input.ruleKey}
-        AND mode = 'block'
-      RETURNING rule_key
-    `.pipe(Effect.orDie);
-    return changed.length > 0;
-  });
-
   return {
     record,
     revise,
     confirm,
     pause,
     resume,
-    retract,
-    retractByRuleKey,
     setPinned,
     setScope,
-    forget,
-    upsertSuppression,
-    unblockSuppression,
   };
 }

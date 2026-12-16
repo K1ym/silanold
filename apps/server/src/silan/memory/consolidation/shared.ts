@@ -45,7 +45,15 @@ const SerializedEntryRowSchema = Schema.Struct({
   authorKind: Schema.Literals(["user", "silan", "bot", "system"]),
   authorId: Schema.NullOr(Schema.String),
   authorThreadId: Schema.NullOr(Schema.String),
-  status: Schema.Literals(["candidate", "active", "paused", "superseded", "retracted"]),
+  status: Schema.Literals([
+    "candidate",
+    "active",
+    "paused",
+    "superseded",
+    "retracted",
+    "invalidated",
+  ]),
+  tier: Schema.optionalKey(Schema.Literals(["stated", "claimed", "inferred"])),
   sensitivity: Schema.Literals(["standard", "sensitive", "commemorative"]),
   confirmed: Schema.Number,
   pinned: Schema.Number,
@@ -173,6 +181,7 @@ export function rowMatchesSnapshot(current: EntryRow, expected: SerializedEntryR
     current.kind === expected.kind &&
     current.origin === expected.origin &&
     current.status === expected.status &&
+    (expected.tier === undefined || current.tier === expected.tier) &&
     current.sensitivity === expected.sensitivity &&
     current.confirmed === expected.confirmed &&
     current.pinned === expected.pinned &&

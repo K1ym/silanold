@@ -1,0 +1,210 @@
+/* V12 inline OpenUI cards: monochrome, 1px hairlines, weights 400/500, no idle motion. */
+
+[data-silan-oui-slot] {
+  contain: layout;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-silan-oui-pending] {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+[data-silan-oui-card="prompt"],
+[data-silan-oui-card="compare"],
+[data-silan-oui-card="reentry"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--silan-paper);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+[data-silan-oui-card="compare"] {
+  padding: 2px 0 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-silan-oui-card="reentry"] p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--foreground);
+}
+
+[data-silan-oui-title] {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+[data-silan-oui-summary],
+[data-silan-oui-muted] {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+[data-silan-oui-tabs] {
+  display: flex;
+  gap: 2px;
+}
+
+[data-silan-oui-tabs] > button,
+[data-silan-oui-choices] > button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  outline: none;
+}
+
+[data-silan-oui-tabs] > button {
+  padding: 3px 10px;
+}
+
+[data-silan-oui-tabs] > button:hover,
+[data-silan-oui-choices] > button:hover {
+  background: var(--color-silan-row);
+  color: var(--foreground);
+}
+
+[data-silan-oui-tabs] > button[aria-selected="true"],
+[data-silan-oui-choices] > button[aria-checked="true"] {
+  background: var(--color-silan-row-on);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+[data-silan-oui-tabs] > button:focus-visible,
+[data-silan-oui-choices] > button:focus-visible {
+  outline: 1.5px solid var(--silan-link);
+  outline-offset: 1px;
+}
+
+[data-silan-oui-preview] {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-silan-mist);
+  font-size: 14px;
+  line-height: 24px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+}
+
+[data-silan-oui-choices] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+[data-silan-oui-choices] > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 7px 10px;
+  text-align: start;
+}
+
+[data-silan-oui-actions] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+[data-silan-oui-picks] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+[data-silan-oui-table-scroll] {
+  overflow-x: auto;
+}
+
+[data-silan-oui-table] {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-silan-oui-table] th,
+[data-silan-oui-table] td {
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  font-weight: 400;
+  color: var(--foreground);
+}
+
+[data-silan-oui-table] thead th {
+  font-weight: 500;
+}
+
+[data-silan-oui-table] tbody th {
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+[data-silan-oui-table] [data-picked] {
+  background: var(--color-silan-row);
+}
+
+[data-silan-oui-card="row"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 42px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+[data-silan-oui-row-label] {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+[data-silan-oui-receipt],
+[data-silan-oui-applied] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+}
+
+[data-silan-oui-applied] {
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--border);
+}

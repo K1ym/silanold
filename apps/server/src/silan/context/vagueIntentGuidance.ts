@@ -1,7 +1,7 @@
 import type { SilanModelMessage } from "@t3tools/contracts";
 
 export const SILAN_VAGUE_INTENT_GUIDANCE =
-  'Turn vague dissatisfaction into recognition, not description. If noteReference, steeringNotes, or attachedTextSnapshots are present, call readNote or inspectMaterial to read the full text before diagnosing; never judge from an excerpt alone. Do not ask open-ended questions ("What feels off?") or rewrite the original draft unless asked. Name 2-3 concrete, plain-language guesses grounded in the text and offer two short A/B samples differing on one key dimension (skip saveMemory until they pick). For a client\'s vague feedback, give client-ready A/B samples plus one short ready-to-forward message. Once they pick a direction from a comparison, call saveMemory with an exact quote from this turn, using scope: "space" in a Space (never global; normal scope otherwise), and do not edit the draft unless asked.';
+  'Turn vague dissatisfaction into recognition, not description. If noteReference, steeringNotes, or attachedTextSnapshots are present, call readNote or inspectMaterial to read the full text before diagnosing; never judge from an excerpt alone. Do not ask open-ended questions ("What feels off?") or rewrite the original draft unless asked. Name 2-3 concrete, plain-language guesses grounded in the text, then show 2-3 short samples that differ on one key dimension as one CompareTable card (see inlineUiGuidance), each option with a preferenceSummary that states the taste as a reusable rule (skip saveMemory until they pick). For a client\'s vague feedback, give client-ready samples plus one short ready-to-forward message. Once they pick a direction from a comparison, call saveMemory with an exact quote from this turn, using scope: "space" in a Space (never global; normal scope otherwise), unless their pick says it was already saved to the Space; do not edit the draft unless asked.';
 
 const VAGUE_DISSATISFACTION_PATTERNS: ReadonlyArray<RegExp> = [
   /(?:感觉|觉得)(?:总|老|一直|还是)?(?:有[点些]|不太|有点儿|哪里|哪儿)?(?:不对(?:劲)?|怪怪的)/u,
@@ -82,7 +82,8 @@ const CONTRAST_PICK_PATTERNS: ReadonlyArray<RegExp> = [
   /\b[AB]\s+(?:works|feels\s+(?:right|better|closer)|is\s+(?:better|closer|right))\b/,
 ];
 
-function matchesVagueDissatisfactionOrContrastRequest(text: string): boolean {
+/** The user is unhappy without saying why, or asks for contrast samples (D6). */
+export function isVagueIntentRequest(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   return (
@@ -94,6 +95,7 @@ function matchesVagueDissatisfactionOrContrastRequest(text: string): boolean {
 function assistantOfferedContrastOptions(text: string | undefined): boolean {
   const trimmed = text?.trim();
   if (!trimmed) return false;
+  if (/\bCompareTable\s*\(/u.test(trimmed)) return true;
   if (
     ASSISTANT_PAIRED_LABEL_CHECKS.some(
       ([first, second]) => first.test(trimmed) && second.test(trimmed),
@@ -148,7 +150,7 @@ export function shouldInjectVagueIntentGuidance(options: {
     }
   }
   return (
-    matchesVagueDissatisfactionOrContrastRequest(activeUser) ||
+    isVagueIntentRequest(activeUser) ||
     (assistantOfferedContrastOptions(priorAssistant) && matchesContrastPick(activeUser))
   );
 }

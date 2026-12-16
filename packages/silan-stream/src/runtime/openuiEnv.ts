@@ -1,6 +1,6 @@
 const DEVTOOLS_AUTO_MOUNT_KEY = Symbol.for("openui.devtools.autoMount");
 
-export function ensureOpenUIHeadlessQuietEnv(): void {
+function ensureOpenUIHeadlessQuietEnv(): void {
   const host = globalThis as Record<PropertyKey, unknown>;
   host[DEVTOOLS_AUTO_MOUNT_KEY] = true;
 

@@ -8,6 +8,7 @@
     "mcp-tool-use:regrade": "node mcp-tool-use/regrade.ts",
     "thread-titles": "node --env-file-if-exists=../.env thread-titles/run.ts",
     "silan-continuity": "node --env-file-if-exists=../.env silan-continuity/run.ts",
+    "inline-ui-restraint": "node --env-file-if-exists=../.env inline-ui-restraint/run.ts",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../vite.config.ts --dir ."
   },

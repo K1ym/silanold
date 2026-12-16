@@ -24,10 +24,12 @@ import {
   summarizeSilanMemoryBody,
   type SilanMemoryAuthor,
   type SilanMemoryContextUse,
+  type SilanMemoryDependencyRelation,
   type SilanMemoryEntryKind,
   type SilanMemoryEntryOrigin,
   type SilanMemoryEntryReference,
   type SilanMemoryNoteRole,
+  type SilanMemoryProvenanceTier,
   type SilanMemoryScope,
   type SilanMemoryScopeKind,
   type SilanMemorySensitivity,
@@ -125,6 +127,9 @@ export interface SilanRecordMemoryEntryInput {
   readonly consolidationBatchId?: string | null | undefined;
   readonly replacesMemoryId?: SilanMemoryId | undefined;
   readonly transitionUserSaid?: string | null | undefined;
+  /** Provenance parents this entry is derived from or supported by. */
+  readonly parentMemoryIds?: ReadonlyArray<SilanMemoryId> | undefined;
+  readonly parentRelation?: SilanMemoryDependencyRelation | undefined;
   readonly now?: string | undefined;
 }
 
@@ -136,7 +141,9 @@ export interface SilanReviseMemoryEntryInput {
   readonly kind?: SilanMemoryEntryKind | undefined;
   readonly origin?: SilanMemoryEntryOrigin | undefined;
   readonly author?: SilanMemoryAuthor | undefined;
-  readonly status?: Exclude<SilanMemoryStatus, "superseded" | "retracted"> | undefined;
+  readonly status?:
+    | Exclude<SilanMemoryStatus, "superseded" | "retracted" | "invalidated">
+    | undefined;
   readonly sensitivity?: SilanMemorySensitivity | undefined;
   readonly confirmed?: boolean | undefined;
   readonly pinned?: boolean | undefined;
@@ -280,6 +287,7 @@ export interface EntryRow {
   readonly authorId: string | null;
   readonly authorThreadId: string | null;
   readonly status: SilanMemoryStatus;
+  readonly tier: SilanMemoryProvenanceTier;
   readonly sensitivity: SilanMemorySensitivity;
   readonly confirmed: number;
   readonly pinned: number;
@@ -463,6 +471,7 @@ export function entryFromRow(row: EntryRow): SilanMemoryEntry {
     origin: row.origin,
     author: authorFromRow(row),
     status: row.status,
+    tier: row.tier,
     sensitivity: row.sensitivity,
     confirmed: row.confirmed === 1,
     pinned: row.pinned === 1,

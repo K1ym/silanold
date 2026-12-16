@@ -111,8 +111,41 @@ export const SilanMemoryStatus = Schema.Literals([
   "paused",
   "superseded",
   "retracted",
+  "invalidated",
 ]);
 export type SilanMemoryStatus = typeof SilanMemoryStatus.Type;
+
+export const SilanMemoryProvenanceTier = Schema.Literals(["stated", "claimed", "inferred"]);
+export type SilanMemoryProvenanceTier = typeof SilanMemoryProvenanceTier.Type;
+
+export const SilanMemoryDependencyRelation = Schema.Literals([
+  "derivedFrom",
+  "supports",
+  "consolidatedFrom",
+]);
+export type SilanMemoryDependencyRelation = typeof SilanMemoryDependencyRelation.Type;
+
+export const SilanMemoryDependencyEdge = Schema.Struct({
+  childId: SilanMemoryId,
+  parentId: SilanMemoryId,
+  relation: SilanMemoryDependencyRelation,
+  createdAt: IsoDateTime,
+});
+export type SilanMemoryDependencyEdge = typeof SilanMemoryDependencyEdge.Type;
+
+/**
+ * The single authority for a memory's provenance tier: derived purely from
+ * (origin, authorKind, confirmed) so `tier` can never drift from its sources.
+ */
+export function deriveSilanMemoryTier(input: {
+  readonly origin: SilanMemoryEntryOrigin;
+  readonly authorKind: SilanMemoryAuthorKind;
+  readonly confirmed: boolean;
+}): SilanMemoryProvenanceTier {
+  if (input.origin === "userStated" && input.authorKind === "user") return "stated";
+  if (input.confirmed) return "claimed";
+  return "inferred";
+}
 
 export const SilanMemoryContextUse = Schema.Literals(["onRequest", "privateDefault"]);
 export type SilanMemoryContextUse = typeof SilanMemoryContextUse.Type;
@@ -223,6 +256,8 @@ export const SilanMemoryEntry = Schema.Struct({
   origin: SilanMemoryEntryOrigin,
   author: SilanMemoryAuthor,
   status: SilanMemoryStatus,
+  // Optional for legacy payloads; the store always derives and persists it.
+  tier: Schema.optionalKey(SilanMemoryProvenanceTier),
   sensitivity: SilanMemorySensitivity,
   confirmed: Schema.Boolean,
   pinned: Schema.Boolean,

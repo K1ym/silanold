@@ -1,445 +1,361 @@
 import "../runtime/openuiEnv.ts";
 
-import {
-  createParser,
-  createStreamingParser,
-  isElementNode,
-  type ElementNode,
-  type ParseResult,
-  type StreamParser,
-} from "@openuidev/lang-core";
+import { createParser, isElementNode } from "@openuidev/lang-core";
 
 import {
-  SILAN_LIBRARY_JSON_SCHEMA,
-  SILAN_PRIMARY_CARD_PRIORITY,
-  SILAN_REGISTERED_COMPONENTS,
+  SILAN_STREAM_BLOCK_PRIORITY,
+  SILAN_STREAM_LIBRARY_SCHEMA,
+  SILAN_STREAM_PRIMARY_SCHEMAS,
 } from "../library/schemas.ts";
 import type {
-  SilanCandidateCardInput,
-  SilanCompiledTurnOutput,
-  SilanPrimaryCardKind,
-  SilanTurnCompileInput,
+  SilanCompiledBlock,
+  SilanCompiledReply,
+  SilanOpenUiSegment,
+  SilanStreamBlockKind,
 } from "../types.ts";
 
-const LEADING_MACHINE_TIMING_LINE =
-  /^\s*(?:(?:\u2728|⏱|⏳|>|›|\*|-)+\s*)?(?:(?:thought|thinking|reasoned|worked|ran|analyzed)\s+for\s+\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds|m|min)?|(?:思考了?|思考耗时|推理耗时|耗时|用时)\s*\d+(?:\.\d+)?\s*(?:毫秒|秒|ms|s))\s*(?:[›>»·:：\-|]+)?\s*/imu;
+const parser = createParser(SILAN_STREAM_LIBRARY_SCHEMA, "PromptCard");
 
-const INLINE_LEADING_TIMING_PREFIX =
-  /^(?:\[\s*(?:耗时|thought|time)?\s*\d+(?:\.\d+)?\s*(?:ms|s|秒)\s*\]\s*)+/iu;
+const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*openui[ \t]*$/iu;
+const ANY_FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+const OPEN_TAG = /^\s*<openui>\s*$/iu;
+const CLOSE_TAG = /^\s*<\/openui>\s*$/iu;
+const LOCAL_VARIANT = "$variant";
+const ROOT_KIND = /^\s*root\s*=\s*([A-Za-z]+)\s*\(/mu;
+const OPENER_PREFIXES = ["```openui", "~~~openui", "<openui>"];
 
-const SPARKLE_GLYPH = /\u2728/gu;
+/**
+ * Cheap gate so replies without OpenUI skip the compiler entirely. While streaming it
+ * also catches a half-typed opener on the last line so it never flashes as a code block.
+ */
+export function hasOpenUiMarker(text: string, streaming = false): boolean {
+  if (/openui>|(?:`{3,}|~{3,})[ \t]*openui/iu.test(text)) return true;
+  if (!streaming) return false;
+  return isPartialOpener(text.slice(text.lastIndexOf("\n") + 1));
+}
 
-export interface SanitizedProseResult {
+function isPartialOpener(line: string): boolean {
+  const trimmed = line.trim().toLowerCase();
+  if (trimmed.length === 0) return false;
+  return OPENER_PREFIXES.some((prefix) => prefix.startsWith(trimmed));
+}
+
+interface RawSegment {
+  readonly kind: "prose" | "fence";
   readonly text: string;
-  readonly strippedMachineHeader: boolean;
+  readonly closed: boolean;
 }
 
-export function stripMachineTimingHeaders(raw: string): SanitizedProseResult {
-  let current = raw.replace(/\r\n/gu, "\n");
-  let stripped = false;
+function splitFences(markdown: string, streaming: boolean): RawSegment[] {
+  const lines = markdown.replace(/\r\n/gu, "\n").split("\n");
+  if (streaming && isPartialOpener(lines.at(-1) ?? "")) lines.pop();
+  const segments: RawSegment[] = [];
+  let prose: string[] = [];
+  let fence: { readonly close: (line: string) => boolean; body: string[] } | null = null;
+  let foreignFence: string | null = null;
 
-  const lines = current.split("\n");
-  const cleanedLines: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (i === 0 || cleanedLines.length === 0) {
-      const withoutLineTiming = line
-        .replace(LEADING_MACHINE_TIMING_LINE, "")
-        .replace(INLINE_LEADING_TIMING_PREFIX, "");
-      if (withoutLineTiming !== line) {
-        stripped = true;
-      }
-      if (withoutLineTiming.trim().length === 0 && line.trim().length > 0) {
-        stripped = true;
-        continue;
-      }
-      cleanedLines.push(withoutLineTiming);
-    } else {
-      cleanedLines.push(line);
-    }
-  }
-
-  current = cleanedLines.join("\n");
-  if (SPARKLE_GLYPH.test(current)) {
-    current = current.replace(SPARKLE_GLYPH, "");
-    stripped = true;
-  }
-
-  return {
-    text: current.trim(),
-    strippedMachineHeader: stripped,
-  };
-}
-
-function encodeLangString(value: string): string {
-  return JSON.stringify(value.replace(SPARKLE_GLYPH, ""));
-}
-
-function encodeLangStringArray(values: readonly string[]): string {
-  return `[${values.map((item) => encodeLangString(item)).join(", ")}]`;
-}
-
-function encodeLangNumberArray(values: readonly number[]): string {
-  return `[${values.map((num) => (Number.isFinite(num) ? String(num) : "0")).join(", ")}]`;
-}
-
-function collectCandidateCards(input: SilanTurnCompileInput): SilanCandidateCardInput[] {
-  const candidates: SilanCandidateCardInput[] = [];
-  if (input.cards) {
-    for (const card of input.cards) {
-      candidates.push(card);
-    }
-  }
-  if (input.pulseSlip) {
-    candidates.push({ ...input.pulseSlip, kind: "ProjectPulseSlip" });
-  }
-  if (input.manuscriptFolio) {
-    candidates.push({ ...input.manuscriptFolio, kind: "ManuscriptFolioCard" });
-  }
-  if (input.editorialShift) {
-    candidates.push({ ...input.editorialShift, kind: "EditorialShift" });
-  }
-  return candidates;
-}
-
-function normalizeProseList(
-  prose: string | readonly string[] | undefined,
-  leadingHeader: string | undefined,
-): { paragraphs: string[]; strippedMachineHeader: boolean } {
-  let stripped = false;
-
-  if (leadingHeader && leadingHeader.trim().length > 0) {
-    const headerCheck = stripMachineTimingHeaders(leadingHeader);
-    if (headerCheck.strippedMachineHeader || headerCheck.text.length === 0) {
-      stripped = true;
-    }
-  }
-
-  const rawList = typeof prose === "string" ? [prose] : prose ? [...prose] : [];
-  const paragraphs: string[] = [];
-
-  for (const item of rawList) {
-    const cleaned = stripMachineTimingHeaders(item);
-    if (cleaned.strippedMachineHeader) stripped = true;
-    if (cleaned.text.length > 0) {
-      paragraphs.push(cleaned.text);
-    }
-  }
-
-  return { paragraphs, strippedMachineHeader: stripped };
-}
-
-export function compileTurnDetailed(turnInput: SilanTurnCompileInput): SilanCompiledTurnOutput {
-  const { paragraphs, strippedMachineHeader } = normalizeProseList(
-    turnInput.prose,
-    turnInput.leadingHeader,
-  );
-  const candidates = collectCandidateCards(turnInput);
-
-  let winningIdx = -1;
-  let winningPriority = 0;
-  candidates.forEach((candidate, idx) => {
-    const priority = SILAN_PRIMARY_CARD_PRIORITY[candidate.kind];
-    if (priority > winningPriority) {
-      winningPriority = priority;
-      winningIdx = idx;
-    }
-  });
-
-  const winningCard = winningIdx >= 0 ? candidates[winningIdx] : undefined;
-  const downgradedCardKinds: SilanPrimaryCardKind[] = [];
-
-  const mergedPills: string[] = [...(turnInput.sources?.pills ?? [])];
-  const mergedExcerpts: string[] = [...(turnInput.sources?.excerpts ?? [])];
-
-  const pushUnique = (target: string[], item: string | undefined) => {
-    const clean = item ? stripMachineTimingHeaders(item).text : "";
-    if (clean.length > 0 && !target.includes(clean)) {
-      target.push(clean);
-    }
+  const flushProse = () => {
+    if (prose.length > 0) segments.push({ kind: "prose", text: prose.join("\n"), closed: true });
+    prose = [];
   };
 
-  candidates.forEach((candidate, idx) => {
-    if (idx === winningIdx) return;
-    downgradedCardKinds.push(candidate.kind);
-    if (candidate.kind === "EditorialShift") {
-      const badge = stripMachineTimingHeaders(candidate.badge).text;
-      paragraphs.push(
-        `${badge}：重算后为 ${candidate.currentValue}（原口径 ${candidate.previousValue}）。`,
-      );
-      pushUnique(mergedPills, candidate.sourcePill);
-      pushUnique(mergedExcerpts, candidate.sourceExcerpt);
-    } else if (candidate.kind === "ManuscriptFolioCard") {
-      const title = stripMachineTimingHeaders(candidate.title).text;
-      const kicker = stripMachineTimingHeaders(candidate.kicker).text;
-      paragraphs.push(`另已在《${title}》同步留痕（${kicker}）。`);
-      pushUnique(mergedPills, candidate.sourcePill ?? title);
-    } else {
-      const title = stripMachineTimingHeaders(candidate.draftTitle).text;
-      const draft = stripMachineTimingHeaders(candidate.calmDraft).text;
-      paragraphs.push(`${title}：${draft}`);
-    }
-  });
-
-  const rootRefs: string[] = [];
-  const statements: string[] = [];
-  const stateDecls: string[] = [];
-
-  const bookmarks = turnInput.bookmarks ?? [];
-  bookmarks.forEach((bm, idx) => {
-    const ref = `bm${idx + 1}`;
-    rootRefs.push(ref);
-    const title = stripMachineTimingHeaders(bm.title).text;
-    const domain = stripMachineTimingHeaders(bm.domain).text;
-    const args = [encodeLangString(title), encodeLangString(domain)];
-    if (bm.monogram !== undefined || bm.url !== undefined) {
-      args.push(encodeLangString(bm.monogram ?? ""));
-    }
-    if (bm.url !== undefined) {
-      args.push(encodeLangString(bm.url));
-    }
-    statements.push(`${ref} = LinkBookmark(${args.join(", ")})`);
-  });
-
-  if (paragraphs.length === 0 && !winningCard && bookmarks.length === 0) {
-    paragraphs.push("已核对妥当。");
-  }
-
-  paragraphs.forEach((para, idx) => {
-    const ref = `p${idx + 1}`;
-    rootRefs.push(ref);
-    statements.push(`${ref} = Prose(${encodeLangString(para)})`);
-  });
-
-  if (winningCard) {
-    const cardRef = "card";
-    rootRefs.push(cardRef);
-
-    if (winningCard.kind === "EditorialShift") {
-      const args = [
-        encodeLangString(stripMachineTimingHeaders(winningCard.currentValue).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.previousValue).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.badge).text),
-        encodeLangNumberArray(winningCard.segments),
-      ];
-      if (winningCard.legends && winningCard.legends.length > 0) {
-        args.push(
-          encodeLangStringArray(
-            winningCard.legends.map((item) => stripMachineTimingHeaders(item).text),
-          ),
-        );
+  for (const line of lines) {
+    if (fence) {
+      if (fence.close(line)) {
+        segments.push({ kind: "fence", text: fence.body.join("\n"), closed: true });
+        fence = null;
+      } else {
+        fence.body.push(line);
       }
-      statements.push(`${cardRef} = EditorialShift(${args.join(", ")})`);
-      pushUnique(mergedPills, winningCard.sourcePill);
-      pushUnique(mergedExcerpts, winningCard.sourceExcerpt);
-    } else if (winningCard.kind === "ManuscriptFolioCard") {
-      const args = [
-        encodeLangString(stripMachineTimingHeaders(winningCard.title).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.kicker).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.excerpt).text),
-      ];
-      if (
-        winningCard.folioId !== undefined ||
-        winningCard.revertedKicker !== undefined ||
-        winningCard.revertedExcerpt !== undefined
-      ) {
-        args.push(encodeLangString(winningCard.folioId ?? "folio-main"));
+      continue;
+    }
+    if (foreignFence !== null) {
+      prose.push(line);
+      if (line.trim().startsWith(foreignFence) && line.trim().replace(/[`~]/gu, "") === "") {
+        foreignFence = null;
       }
-      if (winningCard.revertedKicker !== undefined || winningCard.revertedExcerpt !== undefined) {
-        args.push(encodeLangString(winningCard.revertedKicker ?? "已恢复原句"));
-      }
-      if (winningCard.revertedExcerpt !== undefined) {
-        args.push(encodeLangString(winningCard.revertedExcerpt));
-      }
-      statements.push(`${cardRef} = ManuscriptFolioCard(${args.join(", ")})`);
-      pushUnique(mergedPills, winningCard.sourcePill);
-    } else {
-      const defaultTone = winningCard.defaultTone ?? "calm";
-      stateDecls.push(`$tone = ${encodeLangString(defaultTone)}`);
-      const tileRefs: string[] = [];
-      winningCard.tiles.forEach((tile, idx) => {
-        const tRef = `tile${idx + 1}`;
-        tileRefs.push(tRef);
-        statements.push(
-          `${tRef} = PulseTile(${encodeLangString(tile.label)}, ${encodeLangString(tile.value)}, ${encodeLangString(tile.status)}, ${encodeLangString(tile.tone ?? "neutral")})`,
-        );
-      });
-      const slipArgs = [
-        `[${tileRefs.join(", ")}]`,
-        encodeLangString(stripMachineTimingHeaders(winningCard.draftTitle).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.calmDraft).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.softDraft).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.actionLabel).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.receiptText).text),
-        encodeLangString(stripMachineTimingHeaders(winningCard.footnote ?? "").text),
-        "$tone",
-        encodeLangString(winningCard.slipId ?? "slip-main"),
-      ];
-      statements.push(`${cardRef} = ProjectPulseSlip(${slipArgs.join(", ")})`);
+      continue;
     }
+    const opener = OPEN_FENCE.exec(line);
+    if (opener) {
+      const marker = opener[1] ?? "```";
+      flushProse();
+      fence = {
+        close: (candidate) => {
+          const trimmed = candidate.trim();
+          return trimmed.startsWith(marker) && trimmed.replace(/[`~]/gu, "") === "";
+        },
+        body: [],
+      };
+      continue;
+    }
+    if (OPEN_TAG.test(line)) {
+      flushProse();
+      fence = { close: (candidate) => CLOSE_TAG.test(candidate), body: [] };
+      continue;
+    }
+    const other = ANY_FENCE.exec(line);
+    if (other) foreignFence = other[1] ?? null;
+    prose.push(line);
   }
-
-  if (mergedPills.length > 0) {
-    const srcRef = "sources";
-    rootRefs.push(srcRef);
-    const srcArgs = [encodeLangStringArray(mergedPills)];
-    if (mergedExcerpts.length > 0 || turnInput.sources?.sourceGroupId !== undefined) {
-      srcArgs.push(encodeLangStringArray(mergedExcerpts));
-    }
-    if (turnInput.sources?.sourceGroupId !== undefined) {
-      srcArgs.push(encodeLangString(turnInput.sources.sourceGroupId));
-    }
-    statements.push(`${srcRef} = SourcePills(${srcArgs.join(", ")})`);
-  }
-
-  const rootArgs = [`[${rootRefs.join(", ")}]`];
-  if (turnInput.timeKicker) {
-    const cleanTime = stripMachineTimingHeaders(turnInput.timeKicker).text;
-    if (cleanTime.length > 0) {
-      rootArgs.push(encodeLangString(cleanTime));
-    }
-  }
-  const rootLine = `root = Turn(${rootArgs.join(", ")})`;
-
-  const openuiLang = [...stateDecls, rootLine, ...statements].join("\n");
-
-  return {
-    openuiLang,
-    selectedCardKind: winningCard?.kind ?? null,
-    downgradedCardKinds,
-    strippedMachineHeader,
-  };
+  flushProse();
+  if (fence) segments.push({ kind: "fence", text: fence.body.join("\n"), closed: false });
+  return segments;
 }
 
-export function compileTurnToOpenUILang(turnInput: SilanTurnCompileInput): string {
-  return compileTurnDetailed(turnInput).openuiLang;
-}
-
-const SILAN_STATIC_PARSER = createParser(SILAN_LIBRARY_JSON_SCHEMA, "Turn");
-
-export function createSilanStreamParser(): StreamParser {
-  return createStreamingParser(SILAN_LIBRARY_JSON_SCHEMA, "Turn");
-}
-
-function elementHasRenderableContent(root: ElementNode | null): boolean {
-  if (!root) return false;
-  if (root.typeName !== "Turn") {
-    return SILAN_REGISTERED_COMPONENTS.has(root.typeName);
-  }
-  const items = root.props["items"];
-  if (!Array.isArray(items)) return false;
-  return items.some(
-    (child) => isElementNode(child) && SILAN_REGISTERED_COMPONENTS.has(child.typeName),
+function isStateRef(value: unknown): value is { readonly k: "StateRef"; readonly n: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { k?: unknown }).k === "StateRef" &&
+    typeof (value as { n?: unknown }).n === "string"
   );
 }
 
-export function extractPlainTextFallback(rawInput: string): string {
-  const trimmed = rawInput.trim();
-  if (trimmed.length === 0) return "";
-
-  const quotedMatches = [...trimmed.matchAll(/"((?:\\.|[^"\\])*)"/gu)]
-    .map((m) => {
-      try {
-        return JSON.parse(`"${m[1] ?? ""}"`) as string;
-      } catch {
-        return m[1] ?? "";
-      }
-    })
-    .map((s) => stripMachineTimingHeaders(s).text)
-    .filter((s) => s.length > 0 && !/^(?:calm|soft|ok|warn|neutral|folio-|slip-)/u.test(s));
-
-  const nonDslLines = trimmed
-    .split(/\r?\n/gu)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .filter((line) => !/^(?:\$[a-zA-Z_]\w*|[a-zA-Z_]\w*)\s*=\s*[A-Z$[]/u.test(line))
-    .map((line) =>
-      line
-        .replace(/^[a-zA-Z_$][\w$]*\s*=\s*[A-Za-z_]\w*\s*\(/u, "")
-        .replace(/[)\]]+$/u, "")
-        .replace(/^["']|["']$/gu, "")
-        .trim(),
-    )
-    .map((line) => stripMachineTimingHeaders(line).text)
-    .filter((line) => line.length > 0);
-
-  if (nonDslLines.length > 0) {
-    return nonDslLines.join("\n\n");
+function normalizeValue(value: unknown, state: Readonly<Record<string, unknown>>): unknown {
+  if (isElementNode(value)) return normalizeProps(value.props, state).props;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => normalizeValue(item, state))
+      .filter((item) => item !== null && item !== undefined);
   }
-  if (quotedMatches.length > 0) {
-    return quotedMatches.join("\n\n");
-  }
-  return stripMachineTimingHeaders(trimmed).text;
+  if (isStateRef(value)) return state[value.n];
+  return value;
 }
 
-export interface SafeOpenUIParseSummary {
-  readonly parseResult: ParseResult | null;
-  readonly canRenderOpenUI: boolean;
-  readonly fallbackPlainText: string;
+function normalizeProps(
+  props: Readonly<Record<string, unknown>>,
+  state: Readonly<Record<string, unknown>>,
+): { props: Record<string, unknown>; bindings: Record<string, string> } {
+  const normalized: Record<string, unknown> = {};
+  const bindings: Record<string, string> = {};
+  for (const [key, value] of Object.entries(props)) {
+    if (isStateRef(value)) bindings[key] = value.n;
+    const next = normalizeValue(value, state);
+    if (next !== null && next !== undefined) normalized[key] = next;
+  }
+  return { props: normalized, bindings };
 }
 
-export function parseOpenUILangSafely(
-  rawInput: string,
-  options?: {
-    readonly isStreaming?: boolean | undefined;
-    readonly streamParser?: StreamParser | undefined;
-  },
-): SafeOpenUIParseSummary {
-  const source = rawInput.trim();
-  if (source.length === 0) {
-    return {
-      parseResult: null,
-      canRenderOpenUI: false,
-      fallbackPlainText: "",
-    };
-  }
+export type SilanBlockCompileResult =
+  | { readonly ok: true; readonly block: SilanCompiledBlock }
+  | { readonly ok: false; readonly fallback: string };
 
+/** Compiles one complete fence body. Anything short of a valid primary card falls back to prose. */
+export function compileOpenUiBlock(source: string): SilanBlockCompileResult {
+  if (source.trim().length === 0) return { ok: false, fallback: "" };
   try {
-    const isStreaming = options?.isStreaming === true;
-    const result = options?.streamParser
-      ? options.streamParser.set(rawInput, !isStreaming)
-      : isStreaming
-        ? createSilanStreamParser().set(rawInput, false)
-        : SILAN_STATIC_PARSER.parse(rawInput);
-
-    const hasRoot = elementHasRenderableContent(result.root);
-    if (hasRoot) {
-      return {
-        parseResult: result,
-        canRenderOpenUI: true,
-        fallbackPlainText: "",
-      };
+    const result = parser.parse(source);
+    const root = result.root;
+    const schema = root ? SILAN_STREAM_PRIMARY_SCHEMAS.get(root.typeName) : undefined;
+    if (!root || !schema || root.partial || result.meta.unresolved.length > 0) {
+      return { ok: false, fallback: extractPlainTextFallback(source) };
     }
-
-    if (isStreaming && result.root?.typeName === "Turn") {
-      return {
-        parseResult: result,
-        canRenderOpenUI: false,
-        fallbackPlainText: "",
-      };
+    const state: Record<string, unknown> = { ...result.stateDeclarations };
+    const { props, bindings } = normalizeProps(root.props, state);
+    if (!schema.safeParse(props).success) {
+      return { ok: false, fallback: extractPlainTextFallback(source) };
     }
-
+    const variants = props["variants"];
+    if (root.typeName === "PromptCard" && Array.isArray(variants) && !bindings["variant"]) {
+      // Variants stay switchable even when the model forgot the `$variable`.
+      bindings["variant"] = LOCAL_VARIANT;
+      state[LOCAL_VARIANT] = props["variant"] ?? (variants[0] as { id?: unknown } | undefined)?.id;
+    }
     return {
-      parseResult: result,
-      canRenderOpenUI: false,
-      fallbackPlainText: extractPlainTextFallback(rawInput),
+      ok: true,
+      block: { kind: root.typeName as SilanStreamBlockKind, props, bindings, state },
     };
   } catch {
-    return {
-      parseResult: null,
-      canRenderOpenUI: false,
-      fallbackPlainText: extractPlainTextFallback(rawInput),
-    };
+    return { ok: false, fallback: extractPlainTextFallback(source) };
   }
 }
 
-export function sliceOpenUILangByLines(openuiLang: string): readonly string[] {
-  const lines = openuiLang.split(/\r?\n/gu).filter((line) => line.trim().length > 0);
-  const cumulative: string[] = [];
-  let acc = "";
-  for (const line of lines) {
-    acc = acc.length === 0 ? line : `${acc}\n${line}`;
-    cumulative.push(acc);
+const IDENTIFIER_LITERAL = /^[a-z][\w-]*$/u;
+
+/** Readable text from broken DSL: its human strings only, never identifiers or syntax. */
+export function extractPlainTextFallback(source: string): string {
+  const strings: string[] = [];
+  for (const match of source.matchAll(/"((?:\\.|[^"\\])*)"/gu)) {
+    let value = match[1] ?? "";
+    try {
+      value = JSON.parse(`"${value}"`) as string;
+    } catch {
+      // Keep the raw escape sequence; it is still better than dropping the sentence.
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 0 && !IDENTIFIER_LITERAL.test(trimmed)) strings.push(trimmed);
   }
-  return cumulative;
+  return strings.join("\n\n");
+}
+
+const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+const list = (value: unknown): ReadonlyArray<Record<string, unknown>> =>
+  Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> => typeof item === "object")
+    : [];
+
+/** Markdown stand-in for a card: used when the one-card guardrail drops it and for copy text. */
+export function blockToProse(block: SilanCompiledBlock): string {
+  const p = block.props;
+  const bullets = (items: ReadonlyArray<string>) =>
+    items.filter((item) => item.length > 0).map((item) => `- ${item}`);
+  const lines: string[] = [];
+  switch (block.kind) {
+    case "PromptCard": {
+      lines.push(`**${str(p["question"])}**`);
+      if (str(p["summary"])) lines.push("", str(p["summary"]));
+      const items = [
+        ...list(p["variants"]).map((v) => `${str(v["label"])}: ${str(v["preview"])}`),
+        ...list(p["choices"]).map((c) =>
+          str(c["detail"]) ? `${str(c["label"])}: ${str(c["detail"])}` : str(c["label"]),
+        ),
+      ];
+      if (items.length > 0) lines.push("", ...bullets(items));
+      break;
+    }
+    case "CompareTable": {
+      const rows = Array.isArray(p["rowLabels"]) ? p["rowLabels"].map(str) : [];
+      lines.push(`**${str(p["title"])}**`, "");
+      lines.push(
+        ...bullets(
+          list(p["options"]).map((option) => {
+            const cells = Array.isArray(option["cells"]) ? option["cells"].map(str) : [];
+            const pairs = cells.map((cell, index) =>
+              rows[index] ? `${rows[index]}: ${cell}` : cell,
+            );
+            return `**${str(option["label"])}**: ${pairs.filter(Boolean).join(" · ")}`;
+          }),
+        ),
+      );
+      break;
+    }
+    case "InlineActionRow":
+      lines.push(
+        ...bullets([
+          str(p["detail"]) ? `${str(p["label"])} (${str(p["detail"])})` : str(p["label"]),
+        ]),
+      );
+      break;
+    case "ArtifactCard":
+      lines.push(`**${str(p["title"])}**: ${str(p["summary"])}`);
+      break;
+    case "ReentryBriefCard":
+      lines.push(
+        [str(p["owed"]), str(p["dueOrArrived"]), str(p["awaitingDecision"])]
+          .filter(Boolean)
+          .join(" "),
+      );
+      break;
+  }
+  return lines.join("\n").trim();
+}
+
+function guessKind(source: string): SilanStreamBlockKind | null {
+  const kind = ROOT_KIND.exec(source)?.[1];
+  return kind && SILAN_STREAM_PRIMARY_SCHEMAS.has(kind) ? (kind as SilanStreamBlockKind) : null;
+}
+
+/**
+ * Splits an assistant reply into prose and at most one card. Replies without a marker
+ * come back as a single prose segment untouched. A fence still streaming becomes a
+ * `pending` placeholder; one that fails to compile becomes its readable strings.
+ */
+export function compileAssistantReply(
+  markdown: string,
+  options?: { readonly streaming?: boolean | undefined },
+): SilanCompiledReply {
+  const streaming = options?.streaming === true;
+  if (!hasOpenUiMarker(markdown, streaming)) {
+    return {
+      segments: [{ kind: "prose", text: markdown }],
+      cardKind: null,
+      degradedKinds: [],
+      malformedCount: 0,
+    };
+  }
+
+  type Draft =
+    | SilanOpenUiSegment
+    | { readonly kind: "candidate"; readonly block: SilanCompiledBlock };
+  const drafts: Draft[] = [];
+  let malformedCount = 0;
+  for (const raw of splitFences(markdown, streaming)) {
+    if (raw.kind === "prose") {
+      drafts.push({ kind: "prose", text: raw.text });
+      continue;
+    }
+    if (!raw.closed && streaming) {
+      drafts.push({ kind: "pending", kindHint: guessKind(raw.text) });
+      continue;
+    }
+    const compiled = compileOpenUiBlock(raw.text);
+    if (compiled.ok) {
+      drafts.push({ kind: "candidate", block: compiled.block });
+    } else {
+      malformedCount += 1;
+      if (compiled.fallback.length > 0) drafts.push({ kind: "prose", text: compiled.fallback });
+    }
+  }
+
+  let winner: SilanCompiledBlock | null = null;
+  for (const draft of drafts) {
+    if (draft.kind !== "candidate") continue;
+    if (
+      !winner ||
+      SILAN_STREAM_BLOCK_PRIORITY[draft.block.kind] > SILAN_STREAM_BLOCK_PRIORITY[winner.kind]
+    ) {
+      winner = draft.block;
+    }
+  }
+  // A second fence streaming after a finished card reserves no slot: a reply shows one card.
+  const keepPending = winner === null;
+  const degradedKinds: SilanStreamBlockKind[] = [];
+  const segments: SilanOpenUiSegment[] = [];
+  const pushProse = (text: string) => {
+    const previous = segments.at(-1);
+    if (previous?.kind === "prose") {
+      segments[segments.length - 1] = { kind: "prose", text: `${previous.text}\n\n${text}` };
+    } else {
+      segments.push({ kind: "prose", text });
+    }
+  };
+  for (const draft of drafts) {
+    if (draft.kind === "candidate") {
+      if (draft.block === winner) {
+        segments.push({ kind: "block", block: draft.block });
+      } else {
+        degradedKinds.push(draft.block.kind);
+        pushProse(blockToProse(draft.block));
+      }
+    } else if (draft.kind === "prose") {
+      if (draft.text.trim().length > 0) pushProse(draft.text);
+    } else if (keepPending) {
+      segments.push(draft);
+    }
+  }
+  return { segments, cardKind: winner?.kind ?? null, degradedKinds, malformedCount };
+}
+
+/** The reply as plain markdown, cards replaced by their prose, for copy and write-to-note. */
+export function replyToPlainMarkdown(markdown: string): string {
+  const compiled = compileAssistantReply(markdown);
+  if (
+    compiled.cardKind === null &&
+    compiled.malformedCount === 0 &&
+    compiled.segments.length === 1
+  ) {
+    const only = compiled.segments[0];
+    if (only?.kind === "prose") return only.text;
+  }
+  return compiled.segments
+    .map((segment) =>
+      segment.kind === "prose"
+        ? segment.text
+        : segment.kind === "block"
+          ? blockToProse(segment.block)
+          : "",
+    )
+    .filter((text) => text.trim().length > 0)
+    .join("\n\n");
 }

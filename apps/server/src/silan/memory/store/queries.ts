@@ -344,7 +344,7 @@ export function makeMemoryStoreQueries(
         ${
           statuses && statuses.length > 0
             ? sql`AND e.status IN ${sql.in(statuses)}`
-            : sql`AND e.status NOT IN ('superseded', 'retracted')`
+            : sql`AND e.status NOT IN ('superseded', 'retracted', 'invalidated')`
         }
         ${input.kinds && input.kinds.length > 0 ? sql`AND e.kind IN ${sql.in(input.kinds)}` : sql``}
         ${input.sensitivities && input.sensitivities.length > 0 ? sql`AND e.sensitivity IN ${sql.in(input.sensitivities)}` : sql``}

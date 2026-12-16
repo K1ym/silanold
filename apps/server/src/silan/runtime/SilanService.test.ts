@@ -144,7 +144,7 @@ import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAd
 import * as SilanPrompts from "../context/SilanPrompts.ts";
 import * as SilanWorkerScheduler from "../execution/SilanWorkerScheduler.ts";
 import * as SilanRuntimeModule from "./SilanRuntime.ts";
-import { selectSilanTools } from "./SilanTools.ts";
+import { selectSilanRoundTools } from "./SilanTools.ts";
 import { SilanWorkPolicy } from "../execution/SilanWorkPolicy.ts";
 import { SilanJournalCommand, SilanOutbox } from "../foundation/SilanOutbox.ts";
 import { SilanRunStore } from "../foundation/SilanRunStore.ts";
@@ -1038,7 +1038,7 @@ it.effect(
       const db = path.join(directory, "silan.sqlite");
       const fromDisk = () => silanLayer.pipe(Layer.provide(SqlitePersistence.layerFromPath(db)));
 
-      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 140);
+      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 141);
       const at99 = silanLayer.pipe(
         Layer.provideMerge(
           Layer.effectDiscard(runMigrations({ silanToMigrationInclusive: 99 })).pipe(
@@ -1170,8 +1170,8 @@ it.effect(
         assert.equal(recalled[0]?.id, remembered.entry!.id);
       }).pipe(Effect.provide(fromDisk()));
       assert.deepStrictEqual(recordedSilanMigrations(db)?.at(-1), {
-        id: 140,
-        name: "SilanCoordinatorEvents",
+        id: 141,
+        name: "SilanMemoryProvenanceTiers",
       });
     }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -3865,11 +3865,12 @@ it.effect.each(["timeout", "epoch", "truncated"] as const)(
           Math.ceil(
             estimateSilanInput(
               [SilanPrompts.defaultSilanPrompts.system],
-              selectSilanTools({
-                hasMaterials: false,
+              selectSilanRoundTools({
+                hasMaterials: true,
                 hasCompactedResults: false,
                 hasConversationWork: false,
                 hasEditableNote: false,
+                hasWorkCapability: true,
               }),
             ),
           ) +

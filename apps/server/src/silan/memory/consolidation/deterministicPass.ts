@@ -130,6 +130,19 @@ export function makeDeterministicPass(deps: {
                 updated_at = ${now}
             WHERE position = ${dupRow.position}
           `.pipe(Effect.orDie);
+          // Downstream rows derived from the duplicate now depend on the
+          // surviving entry so a later retraction still cascades to them.
+          yield* sql`
+            INSERT OR IGNORE INTO silan_memory_edges (
+              environment_id, owner_scope, child_id, parent_id, relation, created_at
+            )
+            SELECT environment_id, owner_scope, child_id, ${keep.id}, relation, ${now}
+            FROM silan_memory_edges
+            WHERE environment_id = ${owner.environmentId}
+              AND owner_scope = ${owner.ownerScope}
+              AND parent_id = ${dup.id}
+              AND child_id <> ${keep.id}
+          `.pipe(Effect.orDie);
           yield* shared.removeFts(dupRow.position);
           snapshots.push({
             memoryId: dupRow.id,

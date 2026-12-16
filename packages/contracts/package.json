@@ -59,6 +59,10 @@
       "types": "./src/silan/protocol.ts",
       "import": "./src/silan/protocol.ts"
     },
+    "./silan/streamBlocks": {
+      "types": "./src/silan/streamBlocks.ts",
+      "import": "./src/silan/streamBlocks.ts"
+    },
     "./silan/modelProtocol": {
       "types": "./src/silan/modelProtocol.ts",
       "import": "./src/silan/modelProtocol.ts"

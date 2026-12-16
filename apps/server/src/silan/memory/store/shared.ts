@@ -5,10 +5,12 @@ import {
   SilanRevision,
   SilanSpaceId,
 } from "@t3tools/contracts/silan/domain";
-import type {
-  SilanMemoryEntry,
-  SilanMemoryScope,
-  SilanMemoryTransition,
+import {
+  deriveSilanMemoryTier,
+  type SilanMemoryDependencyRelation,
+  type SilanMemoryEntry,
+  type SilanMemoryScope,
+  type SilanMemoryTransition,
 } from "@t3tools/contracts/silan/memory";
 import * as Effect from "effect/Effect";
 
@@ -48,6 +50,7 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     e.author_id AS authorId,
     e.author_thread_id AS authorThreadId,
     e.status,
+    e.tier,
     e.sensitivity,
     e.confirmed,
     e.pinned,
@@ -258,12 +261,19 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
   const insertEntryRow = Effect.fnUntraced(function* (entry: SilanMemoryEntry) {
     const scopeCols = decomposeScope(entry.scope, entry.conversationId);
     const authorCols = decomposeAuthor(entry.author);
+    const tier =
+      entry.tier ??
+      deriveSilanMemoryTier({
+        origin: entry.origin,
+        authorKind: entry.author.kind,
+        confirmed: entry.confirmed,
+      });
     const [inserted] = yield* sql<{ readonly position: number }>`
       INSERT INTO silan_memory_entries (
         environment_id, owner_scope, memory_id, lineage_id, revision,
         scope_kind, space_id, conversation_id, bot_id,
         kind, origin, author_kind, author_id, author_thread_id,
-        status, sensitivity, confirmed, pinned,
+        status, tier, sensitivity, confirmed, pinned,
         summary, body, tags_json, rule_key, rule_value, context_use, inference_category,
         source_kind, source_id, source_revision, source_block_id, supporting_source_json, evidence_quote,
         reference_kind, reference_id, reference_revision, reference_block_id,
@@ -274,7 +284,7 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
         ${entry.environmentId}, ${entry.ownerScope}, ${entry.id}, ${entry.lineageId}, ${entry.revision},
         ${scopeCols.scopeKind}, ${scopeCols.spaceId}, ${scopeCols.conversationId}, ${scopeCols.botId},
         ${entry.kind}, ${entry.origin}, ${authorCols.authorKind}, ${authorCols.authorId}, ${authorCols.authorThreadId},
-        ${entry.status}, ${entry.sensitivity}, ${Number(entry.confirmed)}, ${Number(entry.pinned)},
+        ${entry.status}, ${tier}, ${entry.sensitivity}, ${Number(entry.confirmed)}, ${Number(entry.pinned)},
         ${entry.summary}, ${entry.body},
         ${entry.tags && entry.tags.length > 0 ? encodeTags(entry.tags) : null},
         ${entry.ruleKey ?? null}, ${entry.ruleValue ?? null}, ${entry.contextUse ?? null},
@@ -293,6 +303,93 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     if (!inserted) return yield* Effect.die("Silan memory entry insert returned no position.");
     yield* upsertFts(inserted.position, entry);
     return inserted.position;
+  });
+
+  const insertEdgeRow = Effect.fnUntraced(function* (
+    owner: SilanMemoryOwner,
+    edge: {
+      readonly childId: SilanMemoryId;
+      readonly parentId: SilanMemoryId;
+      readonly relation: SilanMemoryDependencyRelation;
+      readonly createdAt: string;
+    },
+  ) {
+    if (edge.childId === edge.parentId) return;
+    yield* sql`
+      INSERT OR IGNORE INTO silan_memory_edges (
+        environment_id, owner_scope, child_id, parent_id, relation, created_at
+      ) VALUES (
+        ${owner.environmentId}, ${owner.ownerScope},
+        ${edge.childId}, ${edge.parentId}, ${edge.relation}, ${edge.createdAt}
+      )
+    `.pipe(Effect.orDie);
+  });
+
+  // Every transitive downstream inferred row is invalidated in the same
+  // transaction as the parent removal (v1.2.4 ledger behavior).
+  // User-authoritative tiers (stated/claimed) are never auto-invalidated.
+  const cascadeInvalidateDownstream = Effect.fnUntraced(function* (
+    owner: SilanMemoryOwner,
+    parentMemoryIds: ReadonlyArray<SilanMemoryId | string>,
+    options: {
+      readonly now: string;
+      readonly causeMemoryId?: SilanMemoryId | undefined;
+      readonly excludeIds?: ReadonlyArray<SilanMemoryId | string> | undefined;
+    },
+  ) {
+    const seeds = [...new Set(parentMemoryIds)];
+    if (seeds.length === 0) return [] as ReadonlyArray<SilanMemoryId>;
+    const excluded = new Set<string>(options.excludeIds ?? []);
+    const downstream = yield* sql<{ readonly memoryId: string }>`
+      WITH RECURSIVE downstream(memory_id) AS (
+        SELECT child_id FROM silan_memory_edges
+          WHERE environment_id = ${owner.environmentId}
+            AND owner_scope = ${owner.ownerScope}
+            AND parent_id IN ${sql.in(seeds)}
+        UNION
+        SELECT e.child_id
+          FROM silan_memory_edges e
+          JOIN downstream d ON e.parent_id = d.memory_id
+          WHERE e.environment_id = ${owner.environmentId}
+            AND e.owner_scope = ${owner.ownerScope}
+      )
+      SELECT DISTINCT memory_id AS memoryId FROM downstream
+    `.pipe(Effect.orDie);
+    const targets = downstream.filter(
+      (row) => !excluded.has(row.memoryId) && !seeds.includes(row.memoryId),
+    );
+    const invalidated: SilanMemoryId[] = [];
+    for (const { memoryId } of targets) {
+      const updated = yield* sql<{
+        readonly position: number;
+        readonly lineageId: string;
+        readonly summary: string;
+      }>`
+        UPDATE silan_memory_entries
+        SET status = 'invalidated', pinned = 0, valid_until = ${options.now},
+          revision = revision + 1, updated_at = ${options.now}
+        WHERE environment_id = ${owner.environmentId}
+          AND owner_scope = ${owner.ownerScope}
+          AND memory_id = ${memoryId}
+          AND tier = 'inferred'
+          AND status IN ('active', 'paused', 'candidate')
+        RETURNING position, lineage_id AS lineageId, summary
+      `.pipe(Effect.orDie);
+      const row = updated[0];
+      if (!row) continue;
+      yield* removeFts(row.position);
+      yield* sql`
+        INSERT OR REPLACE INTO silan_memory_transitions (
+          environment_id, owner_scope, memory_id, lineage_id,
+          from_memory_id, from_summary, user_said, changed_at
+        ) VALUES (
+          ${owner.environmentId}, ${owner.ownerScope}, ${memoryId}, ${row.lineageId},
+          ${options.causeMemoryId ?? null}, ${row.summary}, NULL, ${options.now}
+        )
+      `.pipe(Effect.orDie);
+      invalidated.push(SilanMemoryId.make(memoryId));
+    }
+    return invalidated as ReadonlyArray<SilanMemoryId>;
   });
 
   const insertTransitionRow = Effect.fnUntraced(function* (
@@ -539,6 +636,11 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
         WHERE ${scoped(owner)} AND memory_id IN ${sql.in(memoryIds)}
       `;
       yield* sql`
+        DELETE FROM silan_memory_edges
+        WHERE ${scoped(owner)}
+          AND (child_id IN ${sql.in(memoryIds)} OR parent_id IN ${sql.in(memoryIds)})
+      `;
+      yield* sql`
         DELETE FROM silan_memory_grants
         WHERE ${scoped(owner)} AND (lineage_id = ${lineageId} OR memory_id IN ${sql.in(memoryIds)})
       `;
@@ -571,6 +673,10 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
       yield* sql`
         DELETE FROM silan_memory_access_log
         WHERE ${scoped(owner)} AND memory_id = ${lineageId}
+      `;
+      yield* sql`
+        DELETE FROM silan_memory_edges
+        WHERE ${scoped(owner)} AND (child_id = ${lineageId} OR parent_id = ${lineageId})
       `;
       yield* sql`
         DELETE FROM silan_memory_grants
@@ -636,6 +742,8 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     removeFts,
     countPinnedInBucket,
     insertEntryRow,
+    insertEdgeRow,
+    cascadeInvalidateDownstream,
     insertTransitionRow,
     loadLatestTransitionsByLineages,
     loadLatestTransitionDatesByLineages,

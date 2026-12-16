@@ -353,20 +353,22 @@ it.effect(
       assert.notInclude(step0.text, "zebra");
       assert.notInclude(step0.text, memB.id);
 
-      // Step 0 tool pruning: unreachable tools & legacy memory/matter tools are omitted.
+      // Step 0 progressive tool mounting (CD-08): core + memory/notes groups are mounted,
+      // while unreferenced work/credential tools stay deferred behind discoverSilanTools.
       const step0ToolNames = requests[0]!.tools?.map((tool) => tool.name) ?? [];
       assert.includeMembers(step0ToolNames, [
+        "discoverSilanTools",
         "searchMemory",
         "openMemory",
         "readMemoryEvidence",
         "saveMemory",
         "proposeWork",
-        "requestCredential",
         "findNotes",
         "readNote",
         "createNote",
       ]);
       for (const pruned of [
+        "requestCredential",
         "recallToolResult",
         "inspectMaterial",
         "listCredentials",

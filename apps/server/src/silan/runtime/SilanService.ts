@@ -130,7 +130,9 @@ import type {
   SilanAcknowledgeMemoryRestorationResult,
   SilanAppendUserMessageInput,
   SilanAppendUserMessageResult,
+  SilanCommandConflictError,
   SilanConsolidationMutationError,
+  SilanConversationNotFoundError,
   SilanCreateConversationInput,
   SilanCreateConversationResult,
   SilanEditAndResendLastMessageError,
@@ -164,6 +166,7 @@ import type {
   SilanSubscribeRunsInput,
   SilanUndoConsolidationBatchInput,
   SilanUndoConsolidationBatchResult,
+  SilanValidationError,
   SilanWorkingRuleProposal,
 } from "@t3tools/contracts/silan/protocol";
 import type {
@@ -235,6 +238,7 @@ import type {
   SilanProposeWorkingRuleResult,
 } from "../memory/SilanMemoryStore.ts";
 import type * as SilanNotes from "../workspace/SilanNotes.ts";
+import { createSpokenControls, type SilanSpokenControlResolution } from "./SilanSpokenControls.ts";
 import { makeConversationMethods } from "./service/conversationMethods.ts";
 import { makeCredentialMethods } from "./service/credentialMethods.ts";
 import { makeMemoryAndConsolidationMethods } from "./service/memoryAndConsolidationMethods.ts";
@@ -854,6 +858,29 @@ export class SilanService extends Context.Service<
       job: SilanJob,
       run: SilanActionGate.SilanRunAuthority & Pick<SilanRunProjection, "id">,
     ) => Effect.Effect<void>;
+    readonly resolveSpokenControl: (
+      caller: SilanStore.SilanCaller,
+      input: { readonly conversationId: SilanConversationId; readonly text: string },
+    ) => Effect.Effect<
+      SilanSpokenControlResolution | undefined,
+      | SilanAccessDeniedError
+      | SilanCommandConflictError
+      | SilanConversationNotFoundError
+      | SilanValidationError
+      | SqlError.SqlError
+    >;
+    readonly resolveRunSpokenControl: (
+      job: SilanJob,
+      run: NoteRun,
+      input: { readonly text: string },
+    ) => Effect.Effect<
+      SilanSpokenControlResolution | undefined,
+      | SilanAccessDeniedError
+      | SilanCommandConflictError
+      | SilanConversationNotFoundError
+      | SilanValidationError
+      | SqlError.SqlError
+    >;
     readonly modelConfigured: Effect.Effect<boolean>;
     readonly subscribeRuns: (
       caller: SilanStore.SilanCaller,
@@ -877,9 +904,26 @@ const make = Effect.gen(function* () {
   );
   const credentialMethods = makeCredentialMethods(ctx, publishWorkChange);
   const subscriptions = makeSubscriptions(ctx);
+  const spokenControls = createSpokenControls({
+    sql: yield* SqlClient.SqlClient,
+    outbox: ctx.outbox,
+    runs: ctx.runs,
+    store: ctx.store,
+    control: ctx.control,
+    actions: ctx.actions,
+    work: ctx.work,
+    delegation: ctx.delegation,
+    unifiedMemory: ctx.unifiedMemory,
+    memoryTemporal: ctx.memoryTemporal,
+    consolidator: ctx.consolidator,
+    random: ctx.random,
+    publishWorkChange,
+    publishLiveEvent: ctx.publishLiveEvent,
+  });
 
   return SilanService.of({
     ...conversationMethods,
+    ...spokenControls,
     ...memoryMethods,
     ...spacesAndNotesMethods,
     ...workAndBotsMethods,
