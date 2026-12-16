@@ -668,11 +668,7 @@ export function LiveWorkEntryTimelineRow({
               }
             />
           ) : threadLabel ? (
-            <ThreadReadLabel
-              label={threadLabel}
-              environmentId={ctx.activeThreadEnvironmentId}
-              linked={false}
-            />
+            <ThreadReadLabel label={threadLabel} linked={false} />
           ) : (
             label
           )

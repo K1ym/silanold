@@ -1,11 +1,7 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useMatches } from "@tanstack/react-router";
 import { useState } from "react";
 
-import {
-  getAppModalReturnThreadTarget,
-  isAppModalPage,
-} from "../components/sidebar/mainAppLocation";
+import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import {
   validateBotDetailSearch,
   validateBotGroupSearch,
@@ -13,8 +9,6 @@ import {
   type BotGroupSearch,
 } from "../silan/bots/botState.logic";
 import { validateSpaceRouteSearch, type SpaceRouteSearch } from "../silan/spaces/silanSpaces.logic";
-import type { ThreadRouteTarget } from "../threadRoutes";
-import { useThreadRouteTarget } from "./useThreadRouteTarget";
 
 export type SilanKeepAliveRouteTarget =
   | {
@@ -32,11 +26,6 @@ export type SilanKeepAliveRouteTarget =
       readonly spaceId: string;
       readonly search: SpaceRouteSearch;
     };
-
-function threadRouteTargetKey(target: ThreadRouteTarget | null) {
-  if (!target) return null;
-  return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
-}
 
 function resolveSilanKeepAliveRouteTarget(
   match:
@@ -84,21 +73,14 @@ function silanKeepAliveTargetKey(target: SilanKeepAliveRouteTarget | null): stri
   return `${target.kind}:${id}:${JSON.stringify(target.search)}`;
 }
 
-/** Settings and Usage render over the thread or Silan detail page that opened them. */
+/** Settings and Usage render over the Silan detail page that opened them. */
 export function useShownThreadRouteTarget() {
-  const routeTarget = useThreadRouteTarget();
-  // Read matches, not location, so this agrees with the params useThreadRouteTarget reads.
+  // Read matches, not location, so this agrees with the leaf match's params.
   const modalOpen = useMatches({
     select: (matches) => matches.some((match) => isAppModalPage(match.pathname)),
   });
   const leafMatch = useMatches({ select: (matches) => matches.at(-1) });
   const routeSilanTarget = resolveSilanKeepAliveRouteTarget(leafMatch);
-  const [backgroundTarget, setBackgroundTarget] = useState(() =>
-    modalOpen ? getAppModalReturnThreadTarget() : routeTarget,
-  );
-  if (!modalOpen && threadRouteTargetKey(backgroundTarget) !== threadRouteTargetKey(routeTarget)) {
-    setBackgroundTarget(routeTarget);
-  }
   const [backgroundSilanTarget, setBackgroundSilanTarget] =
     useState<SilanKeepAliveRouteTarget | null>(() => (modalOpen ? null : routeSilanTarget));
   if (
@@ -108,7 +90,6 @@ export function useShownThreadRouteTarget() {
     setBackgroundSilanTarget(routeSilanTarget);
   }
   return {
-    shownTarget: modalOpen ? backgroundTarget : routeTarget,
     shownSilanTarget: modalOpen ? backgroundSilanTarget : routeSilanTarget,
     modalOpen,
   };

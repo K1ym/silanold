@@ -52,6 +52,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { suggestAppAccessForRemote } from "../sourceControlAppAccessToast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { placeLinkedPrompt, warnAboutHiddenCharacters } from "./linkedPrompt";
+import { SILAN_SHELL_ROUTE } from "../../threadRoutes";
 
 type LinkState =
   | { readonly status: "opening" }
@@ -336,11 +337,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       case "thread": {
         const threadRef = scopeThreadRef(next.thread.environmentId, next.thread.id);
         if (link.prompt !== null) placeLinkedPrompt(threadRef, link.prompt);
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId: next.thread.environmentId, threadId: next.thread.id },
-          replace: true,
-        });
+        void navigate({ ...SILAN_SHELL_ROUTE, replace: true });
         return;
       }
       case "scratch":

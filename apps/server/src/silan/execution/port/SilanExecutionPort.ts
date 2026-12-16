@@ -12,9 +12,11 @@ import {
   type SilanExecutionProjectCreatePayload,
   type SilanExecutionProjectUpdatePayload,
   type SilanExecutionProviderCapabilities,
+  type SilanExecutionCredentialLeaseEntry,
   type SilanExecutionProviderDriverKind,
   type SilanExecutionProviderInstanceId,
   type SilanExecutionProviderInteractionMode,
+  type SilanExecutionRedactableSecret,
   type SilanExecutionRunId,
   type SilanExecutionRuntimeMode,
   type SilanExecutionRuntimeRequestId,
@@ -35,9 +37,6 @@ import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
-
-import type { RedactableSecret } from "../../../secrets/credentialRedaction.ts";
-import type { RuntimeCredentialLeaseEntry } from "../../../secrets/RuntimeCredentialLease.ts";
 
 export class SilanExecutionError extends Schema.TaggedError<SilanExecutionError>()(
   "SilanExecutionError",
@@ -110,7 +109,7 @@ export interface SilanExecutionLaunchInput extends ProjectCommand {
   readonly createdBy: SilanExecutionActor;
   readonly creationSource: SilanExecutionCreationSource;
   /** Short-lived runtime credentials resolved at launch time; never persisted. */
-  readonly runtimeCredentials?: ReadonlyArray<RuntimeCredentialLeaseEntry>;
+  readonly runtimeCredentials?: ReadonlyArray<SilanExecutionCredentialLeaseEntry>;
 }
 
 export interface SilanExecutionDispatchResult {
@@ -295,7 +294,7 @@ export class SilanExecutionPort extends Context.Service<
     readonly releaseRuntimeCredentials?: (threadId: SilanExecutionThreadId) => Effect.Effect<void>;
     readonly getRuntimeCredentialSecrets?: (
       threadId: SilanExecutionThreadId,
-    ) => Effect.Effect<ReadonlyArray<RedactableSecret>>;
+    ) => Effect.Effect<ReadonlyArray<SilanExecutionRedactableSecret>>;
     readonly answerSecretRequest?: (
       input: SilanSecretRequestAnswerInput,
     ) => Effect.Effect<void, SilanExecutionError>;

@@ -364,7 +364,10 @@ export function SilanTurnTrace({
           className={cn(!expanded && "pointer-events-none")}
         >
           <div className="min-h-0 overflow-hidden">
-            <div data-silan-trace-rail="" className="flex flex-col gap-2">
+            <div
+              data-silan-trace-rail=""
+              className="flex max-h-64 flex-col gap-1.5 overflow-y-auto overscroll-contain pe-1"
+            >
               {trace.items.map((item) => (
                 <SilanTraceExpandedItem
                   key={item.key}

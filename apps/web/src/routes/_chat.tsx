@@ -1,13 +1,9 @@
 import { Outlet, createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 
 import { HostedEmptyState } from "../components/HostedEmptyState";
-import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
-import { isAppModalPage, isSettingsPath } from "../components/sidebar/mainAppLocation";
+import { isSettingsPath } from "../components/sidebar/mainAppLocation";
 import { SidebarInset, SidebarInsetBackgroundContext } from "../components/ui/sidebar";
-import { resolveThreadRouteTarget } from "../threadRoutes";
-import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
-import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import {
   useShownThreadRouteTarget,
   type SilanKeepAliveRouteTarget,
@@ -47,20 +43,15 @@ function SilanKeepAliveRouteView({
 }
 
 function ChatRouteLayout() {
-  // Render thread and Silan detail routes here so draft promotion and Settings overlays keep them mounted.
+  // Render Silan detail routes here so Settings overlays keep them mounted.
   const { authGateState } = Route.useRouteContext();
-  const { shownTarget, shownSilanTarget, modalOpen } = useShownThreadRouteTarget();
+  const { shownSilanTarget, modalOpen } = useShownThreadRouteTarget();
   const isSettingsRoute = useLocation({
     select: (location) => isSettingsPath(location.pathname),
   });
   return (
     <>
-      {shownTarget?.kind === "server" && !modalOpen ? (
-        <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
-      ) : null}
-      {shownTarget ? (
-        <ThreadRouteView target={shownTarget} background={modalOpen} hidden={isSettingsRoute} />
-      ) : shownSilanTarget ? (
+      {shownSilanTarget ? (
         <SidebarInsetBackgroundContext value={{ background: modalOpen, hidden: isSettingsRoute }}>
           <SilanKeepAliveRouteView
             target={shownSilanTarget}
@@ -79,29 +70,13 @@ function ChatRouteLayout() {
 }
 
 export const Route = createFileRoute("/_chat")({
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context }) => {
     if (
       context.authGateState.status !== "authenticated" &&
       context.authGateState.status !== "hosted-static"
     ) {
       throw redirect({ to: "/pair", replace: true });
     }
-    return { appModalPage: isAppModalPage(location.pathname) };
   },
   component: ChatRouteLayout,
-  // Every match carries the whole location's params, so this layout sees the thread route's too.
-  onEnter: ({ context, params }) => retainThreadFindForRouteMatch(context.appModalPage, params),
-  onStay: ({ context, params }) => retainThreadFindForRouteMatch(context.appModalPage, params),
-  onLeave: () => retainThreadFindForRoute({ modalPage: false, threadRef: null }),
 });
-
-function retainThreadFindForRouteMatch(
-  modalPage: boolean,
-  params: Partial<Record<"environmentId" | "threadId", string>>,
-) {
-  const target = resolveThreadRouteTarget(params);
-  retainThreadFindForRoute({
-    modalPage,
-    threadRef: target?.kind === "server" ? target.threadRef : null,
-  });
-}

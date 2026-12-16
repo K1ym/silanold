@@ -5,7 +5,11 @@
  * domain records under Silan-facing names, so `apps/server/src/silan` modules
  * can speak Silan vocabulary without changing anything on the wire.
  */
-export { ChatAttachment as SilanExecutionChatAttachment } from "../chatAttachment.ts";
+export {
+  ChatAttachment as SilanExecutionChatAttachment,
+  isProviderSendTurnSupportedImageMimeType as isSilanExecutionSupportedImageMimeType,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS as SILAN_EXECUTION_MAX_TURN_ATTACHMENTS,
+} from "../chatAttachment.ts";
 export {
   OrchestrationGetTurnDiffInput as SilanGetTurnDiffInput,
   OrchestrationGetTurnDiffResult as SilanGetTurnDiffResult,
@@ -23,6 +27,7 @@ export {
 } from "../providerInstance.ts";
 export {
   ProviderInteractionMode as SilanExecutionProviderInteractionMode,
+  ProviderRequestKind as SilanExecutionProviderRequestKind,
   RuntimeMode as SilanExecutionRuntimeMode,
 } from "../providerPolicy.ts";
 export { SecretRequestAnswerInput as SilanSecretRequestAnswerInput } from "../secretRequest.ts";
@@ -37,7 +42,9 @@ export {
   ProjectId as SilanExecutionWorkspaceId,
   RunId as SilanExecutionRunId,
   RuntimeRequestId as SilanExecutionRuntimeRequestId,
+  RunAttemptId as SilanExecutionRunAttemptId,
   ThreadId as SilanExecutionThreadId,
+  TurnItemId as SilanExecutionTurnItemId,
 } from "../baseSchemas.ts";
 export {
   OrchestrationV2Actor as SilanExecutionActor,
@@ -46,11 +53,36 @@ export {
   OrchestrationV2DomainEvent as SilanExecutionDomainEvent,
   OrchestrationV2ProjectedTurnItem as SilanExecutionProjectedTurnItem,
   OrchestrationV2ProviderCapabilities as SilanExecutionProviderCapabilities,
+  OrchestrationV2ProviderTurn as SilanExecutionProviderTurn,
   OrchestrationV2Run as SilanExecutionRun,
   OrchestrationV2RunStatus as SilanExecutionRunStatus,
   OrchestrationV2StoredEvent as SilanExecutionStoredEvent,
   OrchestrationV2ThreadProjection as SilanExecutionThreadProjection,
   OrchestrationV2TurnItem as SilanExecutionTurnItem,
   OrchestrationV2TurnItemStatus as SilanExecutionTurnItemStatus,
+  latestProviderTurnForAttempt as latestSilanExecutionProviderTurnForAttempt,
+  providerSupportsRuntimeCredentialsEnv as silanExecutionProviderSupportsRuntimeCredentialsEnv,
 } from "../orchestrationV2.ts";
 export type { OrchestrationV2ServerCommand as SilanExecutionServerCommand } from "../orchestrationV2.ts";
+
+/**
+ * Secret material shape the Silan execution port hands to redaction helpers.
+ * Mirrors `apps/server/src/secrets/credentialRedaction.ts` `RedactableSecret`
+ * so `silan/execution/port` needs no `secrets/*` host import.
+ */
+export interface SilanExecutionRedactableSecret {
+  readonly name: string;
+  readonly value: string;
+}
+
+/**
+ * One leased runtime credential injected into a provider process env at launch.
+ * Mirrors `apps/server/src/secrets/RuntimeCredentialLease.ts`
+ * `RuntimeCredentialLeaseEntry`.
+ */
+export interface SilanExecutionCredentialLeaseEntry {
+  readonly credentialId: string;
+  readonly credentialName: string;
+  readonly envVar: string;
+  readonly value: string;
+}

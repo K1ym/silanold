@@ -8,11 +8,6 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import {
-  resetSilanThreadReturnStateForTests,
-  silanThreadReturnByThreadKeyAtom,
-} from "../silan/shell/silanThreadReturn";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
@@ -261,7 +256,6 @@ function setup() {
   state.inApp = false;
   state.settingsListeners.clear();
   state.serverConfigs.clear();
-  resetSilanThreadReturnStateForTests();
   registry.set(environmentIdsAtom, ["one", "two"]);
   state.shells.set("one", shell());
   state.shells.set("two", shell());
@@ -279,7 +273,7 @@ function setup() {
   );
   const routeListeners = new Set<() => void>();
   const route = { params: {} as Record<string, string> };
-  const location = { pathname: "/", search: {} as Record<string, unknown> };
+  const location = { pathname: "/", search: {} };
   const router = {
     state: { matches: [route], location },
     navigate: state.navigate,
@@ -294,10 +288,6 @@ function setup() {
       stack.defer(startThreadNotifications(testRegistry, router));
     },
     setEnvironmentIds: (ids: ReadonlyArray<string>) => testRegistry.set(environmentIdsAtom, ids),
-    setLocation: (pathname: string, search: Record<string, unknown> = {}) => {
-      location.pathname = pathname;
-      location.search = search;
-    },
     openThread: (environmentId: string, threadId: string) => {
       route.params = { environmentId, threadId };
       for (const listener of routeListeners) listener();
@@ -318,10 +308,7 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     expect(state.badge).toHaveBeenLastCalledWith(1);
     const notification = TestNotification.sent[0]!;
     notification.dispatchEvent(new Event("click"));
-    expect(state.navigate).toHaveBeenCalledWith({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
-    });
+    expect(state.navigate).toHaveBeenCalledWith({ to: "/inbox", search: {} });
     state.mode = "sound";
     app.changeSettings();
     expect(state.badge).toHaveBeenLastCalledWith(0);
@@ -568,43 +555,6 @@ it("primes cold remote Silan ownership atoms on click instead of falling back to
     });
   });
 });
-
-it.each([
-  {
-    label: "space page",
-    pathname: "/spaces/space-42",
-    search: { environmentId: "two" },
-    expected: {
-      kind: "space",
-      explicitEnvironmentId: EnvironmentId.make("two"),
-      spaceId: "space-42",
-    },
-  },
-  {
-    label: "inbox page with space filter",
-    pathname: "/inbox",
-    search: { environmentId: "two", space: "space-42" },
-    expected: {
-      kind: "inbox",
-      explicitEnvironmentId: EnvironmentId.make("two"),
-      space: "space-42",
-    },
-  },
-])(
-  "records $label as the thread return origin when opening a raw thread notification",
-  async ({ pathname, search, expected }) => {
-    await using app = setup();
-    app.setLocation(pathname, search);
-    app.start();
-
-    state.shells.set("one", shell({ hasPendingUserInput: true }));
-    TestNotification.sent[0]!.dispatchEvent(new Event("click"));
-
-    expect(appAtomRegistry.get(silanThreadReturnByThreadKeyAtom).get("one:thread")).toEqual(
-      expected,
-    );
-  },
-);
 
 it("suppresses completion notifications and badges for child Bot threads while still alerting on approvals and failures", async () => {
   await using app = setup();

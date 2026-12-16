@@ -5,55 +5,27 @@ import { msg } from "gt-react";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
-import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused } from "../lib/previewFocus";
-import { shouldCreateNewThreadInCurrentProject } from "../components/Sidebar.logic";
-import {
-  createNewThreadHandler,
-  readLastUsedProjectKey,
-  resolveDefaultProjectRef,
-} from "../hooks/useHandleNewThread";
-import { createScratchProjectActions } from "../hooks/useScratchProject";
-import { getClientSettings } from "../hooks/useSettings";
-import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
-import { readProjects, readThreadShell } from "../state/entities";
-import { defaultProjectFallbackReadyAtom } from "../state/projects";
-import { environmentPresentations } from "../state/presentation";
-import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
-import { useUiStateStore } from "../uiStateStore";
 import { type CommandHandler, registerCommands } from "./dispatcher";
 import { isSilanSurfaceRoute, startNewSilanTopic } from "./silanShortcutNavigation";
 
 const CHAT_ROUTE_ID = "/_chat";
 
 /**
- * New-thread and preview commands, live while a chat route is showing and no
+ * New-topic and preview commands, live while a chat route is showing and no
  * modal page (Settings, Usage) covers it. Everything is read at event time, so
  * the scope is registered once instead of re-registering on every store change.
  */
 export function installChatRouteCommands(router: AnyRouter): () => void {
-  const handleNewThread = createNewThreadHandler(router);
-  const scratch = createScratchProjectActions({
-    environments: () =>
-      [...appAtomRegistry.get(environmentPresentations.presentationsAtom)].map(
-        ([environmentId, presentation]) => ({ ...presentation, environmentId }),
-      ),
-    primaryEnvironmentId: () => appAtomRegistry.get(primaryEnvironmentIdAtom),
-    registry: appAtomRegistry,
-    handleNewThread,
-  });
-
   const readRouteTarget = () => resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
   const isSilanSurface = () => isSilanSurfaceRoute(router);
   const readRouteThreadRef = () => {
@@ -75,51 +47,12 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       ? selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, threadRef) === "preview"
       : false;
   };
-  const readThreadContext = () => {
-    const lastUsedProjectKey = readLastUsedProjectKey();
-    const target = readRouteTarget();
-    const drafts = useComposerDraftStore.getState();
-    const activeThread = target?.kind === "server" ? readThreadShell(target.threadRef) : null;
-    const activeDraftThread = target
-      ? target.kind === "server"
-        ? drafts.getDraftThread(target.threadRef)
-        : drafts.getDraftSession(target.draftId)
-      : null;
-    return {
-      activeDraftThread,
-      activeThread: activeThread ?? undefined,
-      defaultProjectRef: resolveDefaultProjectRef(
-        readProjects(),
-        useUiStateStore.getState().projectOrder,
-        lastUsedProjectKey,
-        appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
-      ),
-      handleNewThread,
-    };
-  };
-  // Grouped like the sidebar, so the shortcut and the New thread button agree.
-  const readProjectGroups = () =>
-    buildSidebarProjectSnapshots({
-      projects: readProjects(),
-      groupScratchProjects: true,
-      settings: selectProjectGroupingSettings(getClientSettings()),
-      primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
-      resolveEnvironmentLabel: () => null,
-    });
   const canOperatePreview = (environmentId: EnvironmentId) =>
     readEnvironmentScope(environmentId, AuthPreviewOperateScope);
 
   const claim = (event: KeyboardEvent) => {
     event.preventDefault();
     event.stopPropagation();
-  };
-
-  const startNewLocal: CommandHandler = (event) => {
-    claim(event);
-    // With no current or open project, such as when every project is archived, pick one.
-    void startNewThreadFromContext(readThreadContext()).then((started) => {
-      if (!started) openCommandPalette({ open: "new-thread-in" });
-    });
   };
 
   const previewCommand =
@@ -139,43 +72,12 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
 
   return registerCommands(
     {
-      "chat.newLocal": (event) => {
-        if (isSilanSurface()) return false;
-        return startNewLocal(event);
-      },
-      "chat.newWithoutProject": (event) => {
-        if (isSilanSurface()) return false;
-        const { activeThread, activeDraftThread } = readThreadContext();
-        const environmentId = scratch.scratchEnvironmentId(
-          activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
-        );
-        if (environmentId === null) return;
-        claim(event);
-        void scratch.startScratchThread(environmentId);
-      },
+      // Legacy persisted keybindings.json may still bind mod+n to chat.new without !silanSurface.
       "chat.new": (event) => {
-        if (isSilanSurface()) {
-          // Legacy persisted keybindings.json may still bind mod+n to chat.new without !silanSurface.
-          if (!event.shiftKey && !event.altKey && event.key?.toLowerCase() === "n") {
-            claim(event);
-            if (!event.repeat) startNewSilanTopic(router);
-            return;
-          }
-          return false;
-        }
-        const groups = readProjectGroups();
-        if (
-          !shouldCreateNewThreadInCurrentProject(
-            false,
-            groups.filter((group) => !group.archived).length,
-            groups.length,
-          )
-        ) {
-          claim(event);
-          openCommandPalette({ open: "new-thread-in" });
-          return;
-        }
-        startNewLocal(event);
+        if (!isSilanSurface() || event.shiftKey || event.altKey) return false;
+        if (event.key?.toLowerCase() !== "n") return false;
+        claim(event);
+        if (!event.repeat) startNewSilanTopic(router);
       },
       "preview.toggle": (event) => {
         claim(event);

@@ -181,10 +181,6 @@ describe("command palette shortcuts", () => {
   });
 
   it.each([
-    { label: "/new", path: "/new", returnThread: null },
-    { label: "/issues", path: "/issues", returnThread: null },
-    { label: "/pull-requests", path: "/pull-requests", returnThread: null },
-    { label: "/projects/x", path: "/projects/x", returnThread: null },
     {
       label: "settings opened over a thread",
       path: "/settings/appearance",

@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type EnvironmentId } from "@t3tools/contracts";
 import type {
   SilanBotGroupId,
@@ -17,9 +16,7 @@ import ChatMarkdown from "../../../components/ChatMarkdown";
 import { useEnvironmentSettings } from "../../../hooks/useSettings";
 import { randomUUID } from "../../../lib/utils";
 import { silan } from "../../../state/silan";
-import { buildThreadRouteParams } from "../../../threadRoutes";
 import { formatDayAwareTimestamp } from "../../../timestampFormat";
-import { rememberSilanThreadReturnOrigin } from "../../shell/silanThreadReturn";
 import { stripBotGuidancePrefix } from "../botState.logic";
 import {
   tokenizeGroupMentionText,
@@ -187,7 +184,10 @@ function GroupInlineNoticeRow({
             {roleTag ? (
               <span data-silan-grp-role-tag={roleTag.variant}>{roleTag.label}</span>
             ) : null}
-            <span data-silan-grp-status="wait">{gt("Can't reply")}</span>
+            <span data-silan-grp-status="wait">
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-silan-ochre" />
+              <span>{gt("Can't reply")}</span>
+            </span>
             <span data-silan-mono="" className="text-2xs text-muted-foreground">
               {formatDayAwareTimestamp(notice.createdAt, timestampFormat)}
             </span>
@@ -308,7 +308,12 @@ function GroupSilanAssistantRow({
           ) : null}
           {isRunning ? <span data-silan-grp-status="">{gt("Replying…")}</span> : null}
           {isQueued ? <span data-silan-grp-status="">{gt("Queued")}</span> : null}
-          {failureNote ? <span data-silan-grp-status="wait">{failedStatusLabel}</span> : null}
+          {failureNote ? (
+            <span data-silan-grp-status="wait">
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-silan-ochre" />
+              <span>{failedStatusLabel}</span>
+            </span>
+          ) : null}
           <span data-silan-mono="" className="text-2xs text-muted-foreground">
             {formatDayAwareTimestamp(createdAt, timestampFormat)}
           </span>
@@ -363,7 +368,6 @@ type GroupTurnItemLike =
 
 export function GroupBotStreamEntryView({
   environmentId,
-  groupId,
   assignment,
   turnItems,
   bot,
@@ -375,9 +379,9 @@ export function GroupBotStreamEntryView({
   knownMentionNames,
   silanUserTexts,
   onOpenDiffInPanel,
+  onExpandInPanel,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly groupId: SilanBotGroupId;
   readonly assignment: SilanBotThreadAssignment;
   readonly turnItems: ReadonlyArray<{ readonly item: GroupTurnItemLike }>;
   readonly bot: SilanBotRosterEntry | undefined;
@@ -389,12 +393,11 @@ export function GroupBotStreamEntryView({
   readonly knownMentionNames: ReadonlyArray<string>;
   readonly silanUserTexts: ReadonlySet<string>;
   readonly onOpenDiffInPanel: () => void;
+  readonly onExpandInPanel: () => void;
 }) {
   const gt = useGT();
   const timestampFormat = useEnvironmentSettings(environmentId, (s) => s.timestampFormat);
-  const threadRef = scopeThreadRef(environmentId, assignment.threadId);
   const roleTag = formatGroupRoleTag(assignment.roleInTask, gt);
-  const threadParams = buildThreadRouteParams(threadRef);
   const botName = bot?.name ?? assignment.botId;
 
   const assistantMessages = turnItems.flatMap((projected) =>
@@ -455,7 +458,13 @@ export function GroupBotStreamEntryView({
             <span data-silan-grp-role-tag={roleTag.variant}>{roleTag.label}</span>
             {statusChip ? (
               <span data-silan-grp-status={statusChip.variant === "wait" ? "wait" : ""}>
-                {statusChip.label}
+                {statusChip.variant === "wait" ? (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-silan-ochre"
+                  />
+                ) : null}
+                <span>{statusChip.label}</span>
               </span>
             ) : null}
             <span data-silan-mono="" className="text-2xs text-muted-foreground">
@@ -506,23 +515,16 @@ export function GroupBotStreamEntryView({
                 <button type="button" data-silan-txt-act="" onClick={onOpenDiffInPanel}>
                   {gt("View diff in panel")}
                 </button>
-                <Link
-                  to="/$environmentId/$threadId"
-                  params={threadParams}
+                <button
+                  type="button"
                   data-silan-txt-act=""
                   data-tone="muted"
-                  onClick={() => {
-                    rememberSilanThreadReturnOrigin(threadRef, {
-                      kind: "group",
-                      explicitEnvironmentId: environmentId,
-                      groupId,
-                    });
-                  }}
+                  onClick={onExpandInPanel}
                   className="inline-flex items-center gap-0.5"
                 >
                   <span>{gt("Expand")}</span>
                   <ArrowUpRightIcon className="size-3" />
-                </Link>
+                </button>
               </div>
             </div>
           ) : null}

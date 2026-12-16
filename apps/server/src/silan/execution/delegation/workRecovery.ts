@@ -1,5 +1,5 @@
 import { publishWorkLifecycle } from "../policy/workLifecycle.ts";
-import { latestProviderTurnForAttempt } from "@t3tools/contracts";
+import { latestSilanExecutionProviderTurnForAttempt } from "@t3tools/contracts/silan/execution";
 import { SilanWork, type SilanWorkId } from "@t3tools/contracts/silan/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -105,7 +105,7 @@ export function makeWorkRecovery({
             const turn =
               run &&
               projection &&
-              latestProviderTurnForAttempt(
+              latestSilanExecutionProviderTurnForAttempt(
                 projection.providerTurns.filter(({ nodeId }) => nodeId === run.rootNodeId),
                 run.activeAttemptId,
               );

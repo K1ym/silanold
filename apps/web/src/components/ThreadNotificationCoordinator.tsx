@@ -7,7 +7,6 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -24,11 +23,7 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { silanEnvironmentSearch, silanHomeSearch } from "../silan/shell/silanSearch";
-import { readSilanRouteMemory, rememberSilanRouteSelection } from "../silan/shell/silanShellState";
-import {
-  rememberSilanThreadReturnOrigin,
-  type SilanThreadReturnOrigin,
-} from "../silan/shell/silanThreadReturn";
+import { rememberSilanRouteSelection } from "../silan/shell/silanShellState";
 import { environmentSummaries } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { serverEnvironment } from "../state/server";
@@ -49,7 +44,6 @@ import {
   createThreadNotificationGate,
   isSnoozedForNotification,
   loadThreadNotificationTarget,
-  resolveNotificationReturnOrigin,
   shouldSuppressThreadCompletionNotification,
   type SilanNotificationOwnershipSource,
   type ThreadNotificationDestination,
@@ -259,14 +253,6 @@ export function startThreadNotifications(
     releaseUnusedPrimedOwnership();
   };
 
-  const readCurrentReturnOrigin = (): SilanThreadReturnOrigin =>
-    resolveNotificationReturnOrigin({
-      pathname: router.state.location?.pathname ?? "",
-      search: (router.state.location?.search ?? {}) as Record<string, unknown>,
-      routeMemory: readSilanRouteMemory(),
-      primaryEnvironmentId: registry.get(primaryEnvironmentIdAtom),
-    });
-
   const createOwnershipSource = (
     environmentId: EnvironmentId,
   ): SilanNotificationOwnershipSource => {
@@ -313,7 +299,7 @@ export function startThreadNotifications(
   const navigateToDestination = (
     environmentId: EnvironmentId,
     destination: ThreadNotificationDestination,
-    returnOrigin: SilanThreadReturnOrigin,
+    explicitEnvironmentId: EnvironmentId | undefined,
   ) => {
     switch (destination.kind) {
       case "silan-inbox":
@@ -351,13 +337,10 @@ export function startThreadNotifications(
         });
         return;
       case "thread":
-        rememberSilanThreadReturnOrigin(
-          scopeThreadRef(destination.environmentId, destination.threadId),
-          returnOrigin,
-        );
+        // Thread pages are retired; the inbox is where a thread asks for the user.
         void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId: destination.environmentId, threadId: destination.threadId },
+          to: "/inbox",
+          search: silanEnvironmentSearch(explicitEnvironmentId),
         });
     }
   };
@@ -370,7 +353,6 @@ export function startThreadNotifications(
         : environmentId;
     const serverConfig = registry.get(serverEnvironment.configValueAtom(environmentId));
     const silanEnabled = serverConfig?.silanConversations === true;
-    const returnOrigin = readCurrentReturnOrigin();
     const requestSeq = ++openRequestSeq;
 
     const resolved = loadThreadNotificationTarget({
@@ -385,12 +367,12 @@ export function startThreadNotifications(
     if (resolved instanceof Promise) {
       void resolved.then((destination) => {
         if (disposed || requestSeq !== openRequestSeq) return;
-        navigateToDestination(environmentId, destination, returnOrigin);
+        navigateToDestination(environmentId, destination, explicitEnvironmentId);
       });
       return;
     }
 
-    navigateToDestination(environmentId, resolved, returnOrigin);
+    navigateToDestination(environmentId, resolved, explicitEnvironmentId);
   };
 
   const present = (

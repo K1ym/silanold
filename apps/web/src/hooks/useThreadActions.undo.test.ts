@@ -233,12 +233,7 @@ describe("archive Undo", () => {
       environmentId: target.environmentId,
       input: { threadId: target.threadId },
     });
-    expect(router.navigate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: "/$environmentId/$threadId",
-        params: { environmentId: target.environmentId, threadId: target.threadId },
-      }),
-    );
+    expect(router.navigate).toHaveBeenCalledWith({ to: "/silan" });
   });
 });
 

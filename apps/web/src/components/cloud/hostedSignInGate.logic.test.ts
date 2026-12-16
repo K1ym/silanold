@@ -124,8 +124,8 @@ describe("resolveHostedSignInGate", () => {
     ).toBe("sign-in");
   });
 
-  it("bypasses the gate on guest, pairing, and CLI/agent approval routes", () => {
-    for (const pathname of ["/guest", "/pair", "/connect", "/connect-agent", "/approve-agent"]) {
+  it("bypasses the gate on pairing and CLI/agent approval routes", () => {
+    for (const pathname of ["/pair", "/connect", "/connect-agent", "/approve-agent"]) {
       expect(isHostedSignInBypassPath(pathname)).toBe(true);
       expect(resolveHostedSignInGate(baseInput({ pathname }))).toBe("app");
     }

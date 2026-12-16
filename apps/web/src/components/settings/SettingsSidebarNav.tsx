@@ -202,7 +202,7 @@ function ProviderSidebarBadge() {
       <span
         data-silan-provider-updates-badge=""
         aria-hidden="true"
-        className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded-full bg-(--silan-settings-upd-bg) px-1.75 py-0.5 text-2xs leading-tight font-medium text-(--silan-settings-upd-fg) tabular-nums"
+        className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded-md bg-silan-row px-1.75 py-0.5 text-2xs leading-tight font-medium text-foreground tabular-nums"
       >
         {gt("{count} updates", { count: updateCount })}
       </span>
@@ -226,7 +226,7 @@ function EnvironmentProviderReadinessBadge({
       <span
         data-silan-provider-unconfigured-badge=""
         aria-hidden="true"
-        className="pointer-events-none absolute end-2.5 top-1/2 inline-flex -translate-y-1/2 items-center gap-1.25 text-2xs text-silan-ochre-foreground"
+        className="pointer-events-none absolute end-2.5 top-1/2 inline-flex -translate-y-1/2 items-center gap-1.25 text-2xs text-sidebar-muted-foreground"
       >
         <span className="size-1.5 rounded-full bg-silan-ochre" />
         <span>
@@ -326,9 +326,9 @@ function AboutFooterVersionRow({
         aria-current={active ? "page" : undefined}
         onClick={onClick}
         className={cn(
-          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
           active
-            ? "bg-(--silan-paper) font-medium text-foreground ring-1 ring-inset ring-border"
+            ? "bg-silan-row-on font-medium text-foreground"
             : "text-sidebar-muted-foreground hover:bg-silan-row hover:text-sidebar-foreground",
         )}
       >
@@ -558,7 +558,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
             </button>
 
             {/* Search settings */}
-            <div className="flex h-8.5 items-center gap-2 rounded-lg bg-(--silan-paper) px-2.5 text-xs text-sidebar-muted-foreground ring-1 ring-inset ring-border focus-within:ring-ring">
+            <div className="flex h-8 items-center gap-2 rounded-md bg-silan-mist px-2.5 text-xs text-sidebar-muted-foreground ring-1 ring-inset ring-border/60 transition-colors focus-within:bg-(--silan-paper) focus-within:ring-ring">
               <SearchIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground/80" />
               {/* Native search inputs clear on Escape even during IME composition. */}
               <SidebarInput
@@ -639,7 +639,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       >
                         <SettingsSectionIcon to={item.to} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-sidebar-foreground">
+                          <span
+                            data-silan-settings-search-title=""
+                            className="block truncate font-medium text-sidebar-foreground"
+                          >
                             {m(item.title)}
                           </span>
                           <span className="block truncate text-2xs text-sidebar-muted-foreground/75">

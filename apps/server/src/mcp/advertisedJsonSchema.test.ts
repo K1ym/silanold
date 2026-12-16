@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
-import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
@@ -46,6 +45,11 @@ it("drops JSON noise, merges tagged unions, and keeps null where it is required"
 });
 
 it("advertises only string enum values, which Gemini requires", () => {
+  const tool = Tool.make("example", {
+    parameters: Schema.Struct({
+      appearance: Schema.optionalKey(Schema.Literals(["light", "dark", "system"])),
+    }),
+  });
   const enumValues: Array<unknown> = [];
   const collect = (node: unknown): void => {
     if (Array.isArray(node)) return node.forEach(collect);
@@ -55,7 +59,7 @@ it("advertises only string enum values, which Gemini requires", () => {
       else collect(value);
     }
   };
-  collect(advertisedJsonSchema(ThemeToolkit.tools.t3_theme_set));
+  collect(advertisedJsonSchema(tool));
 
   expect(enumValues.filter((value) => typeof value !== "string")).toEqual([]);
 });

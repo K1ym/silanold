@@ -14,6 +14,8 @@ import {
   composerVisibleModelLimit,
   findFallbackVisionModel,
   formatComposerFileSize,
+  formatSilanComposerModelLabel,
+  formatSilanModelDisplayLabel,
   hasBlockingComposerAttachments,
   isKnownNonVisionSilanModel,
   isSilanComposerExpanded,
@@ -435,5 +437,34 @@ describe("silanComposerPill logic", () => {
     const afterSend = resetOnceComposerOverrides(switched);
     expect(afterSend.onceModel).toBeNull();
     expect(afterSend.topicModel).toBe("deepseek/deepseek-chat");
+  });
+
+  it("humanizes raw model slugs while preserving already-formatted display labels", () => {
+    expect(formatSilanModelDisplayLabel("gemini-4-hydrogen")).toBe("Gemini 4 Hydrogen");
+    expect(formatSilanModelDisplayLabel("newapi/gemini-4-neon")).toBe("Gemini 4 Neon");
+    expect(formatSilanModelDisplayLabel("gpt-6.3-astra")).toBe("GPT-6.3 Astra");
+    expect(formatSilanModelDisplayLabel("gpt-6-3-astra")).toBe("GPT-6.3 Astra");
+    expect(formatSilanModelDisplayLabel("claude-opus-5-5")).toBe("Claude Opus 5.5");
+    expect(formatSilanModelDisplayLabel("claude-sonnet-4-5-20250929")).toBe("Claude Sonnet 4.5");
+    expect(formatSilanModelDisplayLabel("o3-mini")).toBe("o3 Mini");
+    expect(formatSilanModelDisplayLabel("deepseek-r1")).toBe("DeepSeek R1");
+    expect(formatSilanModelDisplayLabel("qwen3-235b")).toBe("Qwen3 235B");
+    expect(formatSilanModelDisplayLabel("Claude Opus 5.5")).toBe("Claude Opus 5.5");
+    expect(formatSilanModelDisplayLabel("GPT-6.2")).toBe("GPT-6.2");
+    expect(formatSilanComposerModelLabel("gemini-4-hydrogen", "gemini-4-hydrogen")).toBe(
+      "Gemini 4 Hydrogen",
+    );
+    expect(formatSilanComposerModelLabel("gemini-4-hydrogen", "Gemini 4 Custom")).toBe(
+      "Gemini 4 Custom",
+    );
+
+    const choices = buildSilanComposerModelChoices(savedGemini);
+    expect(choices.find((choice) => choice.id === "gemini-4-hydrogen")?.label).toBe(
+      "Gemini 4 Hydrogen",
+    );
+    expect(choices.find((choice) => choice.id === "google/gemini-2.5-pro")?.label).toBe(
+      "Gemini 2.5 Pro",
+    );
+    expect(choices.find((choice) => choice.id === "openai/gpt-4o")?.label).toBe("GPT-4o");
   });
 });

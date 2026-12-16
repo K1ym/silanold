@@ -13,9 +13,7 @@ import {
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {
-  createContext,
   memo,
-  use,
   useEffect,
   useRef,
   useState,
@@ -47,8 +45,6 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
-
-export const ChatHeaderLeadingActionContext = createContext<ReactNode>(null);
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -92,8 +88,6 @@ export const ChatHeader = memo(function ChatHeader({
   leadingAction,
 }: ChatHeaderProps) {
   const gt = useGT();
-  const contextLeadingAction = use(ChatHeaderLeadingActionContext);
-  const resolvedLeadingAction = leadingAction ?? contextLeadingAction;
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -266,12 +260,12 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      {resolvedLeadingAction ? (
+      {leadingAction ? (
         <div
           className="[-webkit-app-region:no-drag] shrink-0"
           onContextMenu={(event) => event.stopPropagation()}
         >
-          {resolvedLeadingAction}
+          {leadingAction}
         </div>
       ) : null}
       <WorkspaceBreadcrumb

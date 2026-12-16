@@ -1,4 +1,5 @@
-import { isProviderSendTurnSupportedImageMimeType, type ChatAttachment } from "@t3tools/contracts";
+import { type ChatAttachment } from "@t3tools/contracts";
+import { isSilanExecutionSupportedImageMimeType } from "@t3tools/contracts/silan/execution";
 import { isWellFormedUnicode, type SilanConversationId } from "@t3tools/contracts/silan/domain";
 import {
   SILAN_MATERIAL_MAX_BYTES,
@@ -277,7 +278,7 @@ const loadMessageImages = Effect.fn("SilanAttachments.loadMessageImages")(functi
       attachment.sizeBytes > 0 &&
       attachment.sizeBytes <= budget.maxSingleBytes &&
       attachment.sizeBytes <= budget.remainingBytes &&
-      isProviderSendTurnSupportedImageMimeType(mimeType);
+      isSilanExecutionSupportedImageMimeType(mimeType);
     if (!eligible) {
       markers.push(formatImagePlaceholder(attachment.name));
       continue;

@@ -368,9 +368,12 @@ export function makeWorkPolicyWorkspace({
   const assertLive = Effect.fn("SilanWorkPolicy.assertLive")(function* (
     owner: SilanOwner,
     workId: SilanWorkId,
-    allowExpired = false,
+    options?: {
+      readonly allowExpired?: boolean;
+      readonly allowCompleted?: boolean;
+    },
   ) {
-    const row = yield* readApproval(owner, workId, allowExpired);
+    const row = yield* readApproval(owner, workId, options);
     const base = yield* sandboxBase(false);
     const root = yield* canonicalDirectory(row.work.resource.directory, base.directory);
     if (

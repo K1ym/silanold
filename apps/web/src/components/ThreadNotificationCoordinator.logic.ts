@@ -14,14 +14,6 @@ import type { SilanConversationId } from "@t3tools/contracts/silan/domain";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { AsyncResult } from "effect/reactivity";
 
-import { validateSilanInboxSearch } from "../silan/inbox/silanInbox.logic";
-import {
-  isSilanCompanionPath,
-  parseActiveSilanCompanionRoute,
-  parseActiveSilanSpaceId,
-} from "../silan/shell/silanCompanionNavigation";
-import type { SilanThreadReturnOrigin } from "../silan/shell/silanThreadReturn";
-import { isSilanEntryPath, validateSilanSearch } from "./silan/SilanConversation.logic";
 import type { SidebarThreadStatus } from "./Sidebar.logic";
 
 export type ThreadNotificationKind = "input" | "completion";
@@ -126,73 +118,6 @@ export interface SilanNotificationOwnershipSource {
   >;
   readonly readWorksLoaded: () => boolean;
   readonly subscribe: (onUpdate: () => void) => () => void;
-}
-
-export function resolveNotificationReturnOrigin(input: {
-  readonly pathname: string;
-  readonly search: Record<string, unknown>;
-  readonly routeMemory: {
-    readonly explicitEnvironmentId: EnvironmentId | undefined;
-    readonly conversationByEnvironment: ReadonlyMap<EnvironmentId, SilanConversationId>;
-  };
-  readonly primaryEnvironmentId: EnvironmentId | null;
-}): SilanThreadReturnOrigin {
-  const parsedSearch = validateSilanSearch(input.search);
-  const onSilanSurface =
-    isSilanEntryPath(input.pathname) ||
-    input.pathname === "/notes" ||
-    input.pathname === "/notes/" ||
-    input.pathname === "/her" ||
-    input.pathname === "/her/" ||
-    input.pathname === "/inbox" ||
-    input.pathname === "/inbox/" ||
-    isSilanCompanionPath(input.pathname);
-  const currentExplicitEnv = onSilanSurface
-    ? parsedSearch.environmentId
-    : input.routeMemory.explicitEnvironmentId;
-  const activeSpaceId = parseActiveSilanSpaceId(input.pathname);
-  if (activeSpaceId !== null) {
-    return {
-      kind: "space",
-      explicitEnvironmentId: currentExplicitEnv,
-      spaceId: activeSpaceId,
-    };
-  }
-  if (input.pathname === "/inbox" || input.pathname === "/inbox/") {
-    const inboxSpace = validateSilanInboxSearch(input.search).space;
-    return {
-      kind: "inbox",
-      explicitEnvironmentId: currentExplicitEnv,
-      ...(inboxSpace === undefined ? {} : { space: inboxSpace }),
-    };
-  }
-  const companion = parseActiveSilanCompanionRoute(input.pathname);
-  if (companion?.kind === "group") {
-    return {
-      kind: "group",
-      explicitEnvironmentId: currentExplicitEnv,
-      groupId: companion.groupId as SilanBotGroupId,
-    };
-  }
-  if (companion?.kind === "bot") {
-    return {
-      kind: "bot",
-      explicitEnvironmentId: currentExplicitEnv,
-      botId: companion.botId as SilanBotId,
-    };
-  }
-  const resolvedEnv = currentExplicitEnv ?? input.primaryEnvironmentId;
-  const conversationId =
-    isSilanEntryPath(input.pathname) && parsedSearch.conversationId !== undefined
-      ? parsedSearch.conversationId
-      : resolvedEnv !== null
-        ? input.routeMemory.conversationByEnvironment.get(resolvedEnv)
-        : undefined;
-  return {
-    kind: "topic",
-    explicitEnvironmentId: currentExplicitEnv,
-    ...(conversationId === undefined ? {} : { conversationId }),
-  };
 }
 
 /**

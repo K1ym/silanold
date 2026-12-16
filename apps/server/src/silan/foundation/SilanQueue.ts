@@ -1,10 +1,10 @@
 import {
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   SilanReasoningEffort,
   TrimmedNonEmptyString,
   type AuthSessionId,
   type ChatAttachment,
 } from "@t3tools/contracts";
+import { SILAN_EXECUTION_MAX_TURN_ATTACHMENTS } from "@t3tools/contracts/silan/execution";
 import {
   SilanMessageAttachments,
   SilanMessageClientMetadata,
@@ -361,7 +361,7 @@ export const mergeQueuedRows = Effect.fn("SilanQueue.mergeQueuedRows")(function*
       attachments.push(attachment);
     }
   }
-  if (attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+  if (attachments.length > SILAN_EXECUTION_MAX_TURN_ATTACHMENTS) {
     return yield* new SilanQueueError({ reason: "tooManyAttachments" });
   }
   if (!/\S/u.test(content) && attachments.length === 0) {

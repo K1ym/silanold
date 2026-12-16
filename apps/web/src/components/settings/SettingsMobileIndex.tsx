@@ -112,7 +112,7 @@ function ProvidersSummary({
   const updateCount = machines.reduce((sum, machine) => sum + machine.candidates.length, 0);
   if (updateCount > 0) {
     return (
-      <span className="text-xs font-medium text-primary tabular-nums">
+      <span className="rounded-md bg-silan-row px-1.5 py-0.5 text-2xs font-medium text-foreground tabular-nums">
         {gt("{count} updates", { count: updateCount })}
       </span>
     );
@@ -121,7 +121,7 @@ function ProvidersSummary({
   const readyCount = listSilanReadyProviders({ providers, settings }).length;
   if (readyCount === 0) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-silan-ochre-foreground">
+      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className="size-1.5 rounded-full bg-silan-ochre" aria-hidden="true" />
         <T context="coding provider sidebar badge">Not set up</T>
       </span>
@@ -223,7 +223,7 @@ function AboutSummary() {
     (updateState.status === "available" || updateState.status === "downloaded");
   if (hasUpdate) {
     return (
-      <span className="text-xs font-medium text-primary">
+      <span className="text-xs font-medium text-foreground">
         {updateState.status === "available" && updateState.manualDownloadOnly ? (
           <T>Update available</T>
         ) : (
@@ -402,7 +402,7 @@ export function SettingsMobileIndex() {
 
       <div className="scrollbar-gutter-both flex-1 overflow-y-auto px-4 pt-3 pb-8">
         <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
-          <div className="flex h-9 items-center gap-2 rounded-lg bg-(--silan-side-panel) px-2.5 text-sm text-muted-foreground ring-1 ring-inset ring-border focus-within:ring-ring">
+          <div className="flex h-9 items-center gap-2 rounded-lg bg-silan-mist px-2.5 text-sm text-muted-foreground ring-1 ring-inset ring-border/60 focus-within:bg-(--silan-paper) focus-within:ring-ring">
             <SearchIcon className="size-3.5 shrink-0 text-muted-foreground/80" aria-hidden="true" />
             <input
               type="text"
@@ -431,7 +431,7 @@ export function SettingsMobileIndex() {
                 <T>No settings found</T>
               </p>
             ) : (
-              <div className="divide-y divide-border/70 overflow-hidden rounded-xl bg-(--silan-side-panel) ring-1 ring-inset ring-border">
+              <div className="divide-y divide-border/60 overflow-hidden rounded-xl bg-(--silan-side-panel) ring-1 ring-inset ring-border/60">
                 {results.map((item) => {
                   const disabled =
                     !hasConnectedEnvironment && !isSettingsPathAvailableWithoutComputer(item.to);
@@ -485,7 +485,7 @@ export function SettingsMobileIndex() {
                   <h2 className="px-1.5 text-2xs font-medium text-muted-foreground">
                     {m(group.heading)}
                   </h2>
-                  <div className="divide-y divide-border/70 overflow-hidden rounded-xl bg-(--silan-side-panel) ring-1 ring-inset ring-border">
+                  <div className="divide-y divide-border/60 overflow-hidden rounded-xl bg-(--silan-side-panel) ring-1 ring-inset ring-border/60">
                     {group.paths.map((to) => {
                       const available =
                         hasConnectedEnvironment || isSettingsPathAvailableWithoutComputer(to);
@@ -535,7 +535,7 @@ export function SettingsMobileIndex() {
               ))}
 
               <section className="space-y-1.5">
-                <div className="divide-y divide-border/70 overflow-hidden rounded-xl bg-(--silan-side-panel) ring-1 ring-inset ring-border">
+                <div className="divide-y divide-border/60 overflow-hidden rounded-xl bg-(--silan-side-panel) ring-1 ring-inset ring-border/60">
                   <button
                     type="button"
                     data-settings-mobile-item="/settings/about"

@@ -55,7 +55,7 @@ import { usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
 import { clearThreadPreviewState } from "../previewStateStore";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
-import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
+import { resolveThreadRouteRef, SILAN_SHELL_ROUTE } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
@@ -397,12 +397,7 @@ export function useThreadActions() {
     }
     refreshArchivedThreadsForEnvironment(target.environmentId);
     if (opts.navigate) {
-      return settlePromise(() =>
-        router.navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(target),
-        }),
-      );
+      return settlePromise(() => router.navigate(SILAN_SHELL_ROUTE));
     }
     return result;
   };
@@ -660,13 +655,7 @@ export function useThreadActions() {
         : null;
       await navigateAfterThreadDeletion(() =>
         fallbackThread
-          ? router.navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(
-                scopeThreadRef(fallbackThread.environmentId, fallbackThread.id),
-              ),
-              replace: true,
-            })
+          ? router.navigate({ ...SILAN_SHELL_ROUTE, replace: true })
           : router.navigate({ to: "/", replace: true }),
       );
     }

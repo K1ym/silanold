@@ -93,10 +93,16 @@
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
       // fixtures run under node. Upstream T3 settings/theme modules stay on disk
-      // unmounted in Silan so future upstream merges remain conflict-free.
+      // unmounted in Silan so future upstream merges remain conflict-free; so do
+      // the retired thread, draft, and pull request pages.
       "entry": [
         "scripts/warm-dep-cache.ts",
         "test/fixtures/**/*.mjs",
+        "src/components/ThreadRouteView.tsx",
+        "src/components/issue/IssuesPage.tsx",
+        "src/components/promptLinks/NewThreadLinkView.tsx",
+        "src/components/promptLinks/ThreadLinkPrompt.tsx",
+        "src/components/pullRequest/PullRequestsPage.tsx",
         "src/components/settings/IssueTrackerSettings.tsx",
         "src/components/settings/LoadBalancingSettings.tsx",
         "src/components/settings/PullRequestRoutingSettings.tsx",
@@ -117,6 +123,8 @@
         "src/components/settings/SettingsPanels.tsx": ["exports"],
         "src/components/settings/SettingsScopeSentence.tsx": ["exports"],
         "src/components/settings/themeEditorStore.ts": ["exports"],
+        // The renders harness keeps its full fake-socket API for future scenarios.
+        "test/fakeEnvironment.ts": ["exports"],
         "src/components/settings/ThemePreviewCircles.tsx": ["exports"],
         "src/themePalette.ts": ["exports"],
       },

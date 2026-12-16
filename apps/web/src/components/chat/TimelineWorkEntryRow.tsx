@@ -73,6 +73,7 @@ import {
   thoughtPreviewPlugins,
   THOUGHT_PREVIEW_SOURCE_MAX_LENGTH,
 } from "./TimelineWorkEntryRow.logic";
+import { SILAN_SHELL_ROUTE } from "../../threadRoutes";
 
 export function useThreadReadTarget(entry: TimelineWorkEntry, environmentId: EnvironmentId) {
   const rawThreadId = threadReadTargetId(entry);
@@ -129,17 +130,14 @@ export function threadReadLabel(
 
 export function ThreadReadLabel({
   label,
-  environmentId,
   linked,
 }: {
   label: NonNullable<ReturnType<typeof threadReadLabel>>;
-  environmentId: EnvironmentId;
   linked: boolean;
 }) {
   const title = linked ? (
     <Link
-      to="/$environmentId/$threadId"
-      params={{ environmentId, threadId: label.threadId }}
+      {...SILAN_SHELL_ROUTE}
       className="min-w-0 truncate rounded-sm text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
       onClick={stopRowToggle}
       onKeyDown={stopRowToggle}
@@ -561,11 +559,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   }
                 />
               ) : threadLabel ? (
-                <ThreadReadLabel
-                  label={threadLabel}
-                  environmentId={ctx.activeThreadEnvironmentId}
-                  linked
-                />
+                <ThreadReadLabel label={threadLabel} linked />
               ) : (
                 previewText
               )}

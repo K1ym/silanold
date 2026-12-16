@@ -2,11 +2,11 @@ import {
   CommandId,
   ProjectId,
   type ProviderInstanceId,
-  type ProviderRequestKind,
   type RunId,
   type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
+import type { SilanExecutionProviderRequestKind } from "@t3tools/contracts/silan/execution";
 import { type SilanDelegationSettings } from "@t3tools/contracts/settings";
 import {
   SilanBotDecisionId,
@@ -536,7 +536,7 @@ export function makeBotGovernance(
     readonly roleInTask: SilanBotThreadRole;
     readonly effectiveAccess: SilanBotAccessLevel;
     readonly requestId: RuntimeRequestId;
-    readonly requestKind: ProviderRequestKind | "user-input";
+    readonly requestKind: SilanExecutionProviderRequestKind | "user-input";
     readonly prompt: string;
     readonly instanceId?: string | undefined;
     readonly directory?: string | undefined;

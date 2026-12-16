@@ -30,7 +30,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
+import { WorkspacePaths } from "../ports/HostPort.ts";
 import { SilanExecutionPort } from "../execution/port/SilanExecutionPort.ts";
 import { silanFtsLiteralQuery, silanFtsTerms } from "./SilanFtsTerms.ts";
 import { SilanRunStore, type SilanRunScope } from "./SilanRunStore.ts";

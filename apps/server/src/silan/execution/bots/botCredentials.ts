@@ -1,9 +1,5 @@
-import {
-  CommandId,
-  providerSupportsRuntimeCredentialsEnv,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import { silanExecutionProviderSupportsRuntimeCredentialsEnv } from "@t3tools/contracts/silan/execution";
 import type {
   SilanBot,
   SilanBotRunner,
@@ -84,7 +80,7 @@ export const validateBotLaunchCredentials = Effect.fn(
   const capabilities = yield* deps.execution
     .getProviderCapabilities(input.runner.instanceId)
     .pipe(Effect.mapError(() => fail("providerUnavailable")));
-  if (!providerSupportsRuntimeCredentialsEnv(capabilities)) {
+  if (!silanExecutionProviderSupportsRuntimeCredentialsEnv(capabilities)) {
     return yield* fail("credentialUnsupported");
   }
   if (deps.credentials === undefined) {

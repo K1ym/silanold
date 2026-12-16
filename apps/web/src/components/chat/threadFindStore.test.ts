@@ -1,5 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -8,13 +7,10 @@ import {
   findForMessageMatch,
   openThreadFind,
   openThreadFindOnQuery,
-  retainThreadFindForRoute,
   setThreadFindQuery,
   useThreadFindStore,
 } from "./threadFindStore";
 
-const threadRef = scopeThreadRef(EnvironmentId.make("env-1"), ThreadId.make("thread-1"));
-const otherRef = scopeThreadRef(EnvironmentId.make("env-1"), ThreadId.make("thread-2"));
 const threadKey = "env-1:thread-1";
 
 function setup() {
@@ -62,21 +58,6 @@ describe("thread find store", () => {
     expect(readPosition).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     detach();
-  });
-
-  it("keeps find over Settings and Usage, and closes it on any other route", () => {
-    setup();
-    openThreadFindOnQuery(threadKey, { query: "x" });
-    retainThreadFindForRoute({ modalPage: false, threadRef });
-    retainThreadFindForRoute({ modalPage: true, threadRef: null });
-    expect(useThreadFindStore.getState()).toMatchObject({ threadKey, query: "x" });
-
-    retainThreadFindForRoute({ modalPage: false, threadRef: otherRef });
-    expect(useThreadFindStore.getState()).toMatchObject({ threadKey: null, query: "" });
-
-    openThreadFindOnQuery(threadKey, { query: "x" });
-    retainThreadFindForRoute({ modalPage: false, threadRef: null });
-    expect(useThreadFindStore.getState().threadKey).toBeNull();
   });
 });
 

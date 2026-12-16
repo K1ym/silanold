@@ -25,11 +25,11 @@ const testState = vi.hoisted(() => {
       location: { href: "/" },
       matches: [{ params: {} }],
     },
-    navigate: vi.fn(async (request: { readonly params: { readonly draftId: string } }) => {
-      router.state.location.href = `/draft/${request.params.draftId}`;
+    navigate: vi.fn(async (request: { readonly to?: string }) => {
+      router.state.location.href = request.to ?? "/silan";
     }),
-    buildLocation: (request: { readonly params: { readonly draftId: string } }) => ({
-      href: `/draft/${request.params.draftId}`,
+    buildLocation: (request: { readonly to?: string }) => ({
+      href: request.to ?? "/silan",
     }),
   };
   const draftStore = {
@@ -249,6 +249,7 @@ vi.mock("../state/server", () => ({
   primaryServerSettingsAtom: "primary-settings",
 }));
 vi.mock("../threadRoutes", () => ({
+  SILAN_SHELL_ROUTE: { to: "/silan" },
   resolveThreadRouteTarget: () => testState.openDraftRoute,
 }));
 vi.mock("../uiStateStore", () => ({
@@ -302,7 +303,7 @@ describe.each([
       promotedTo: null,
       threadId: "thread-home",
     });
-    testState.router.state.location.href = "/draft/draft-home";
+    testState.router.state.location.href = "/silan";
     testState.completeProjectFileRead(null);
 
     await expect(pendingOpen).resolves.toEqual({

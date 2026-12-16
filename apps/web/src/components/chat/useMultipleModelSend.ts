@@ -7,7 +7,6 @@ import {
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -26,7 +25,7 @@ import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { SILAN_SHELL_ROUTE } from "../../threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -208,11 +207,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                 },
               });
             },
-            openThread: (threadId) =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-              }),
+            openThread: () => void navigate(SILAN_SHELL_ROUTE),
           });
           if (started) startedCount += 1;
           else failedSelections.push(target.selection);
@@ -296,7 +291,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   return;
                 }
                 restoreFailedDraft();
-                void navigate({ to: "/draft/$draftId", params: { draftId } });
+                void navigate(SILAN_SHELL_ROUTE);
                 toastManager.close(recoveryToastId);
               },
             },

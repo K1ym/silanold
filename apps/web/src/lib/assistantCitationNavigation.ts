@@ -16,6 +16,7 @@ import * as Result from "effect/Result";
 import { useEffect } from "react";
 
 import { useRightPanelStore } from "../rightPanelStore";
+import { SILAN_SHELL_ROUTE } from "../threadRoutes";
 import { useQuietThreadShell } from "~/state/entities";
 import { randomUUID } from "./utils";
 
@@ -62,14 +63,10 @@ function sideChatParentId(sourceThread: SourceThread) {
   return sourceThread?.lineage.sideChat ? sourceThread.lineage.parentThreadId : null;
 }
 
-/** Side chat quotes open on their parent thread, where the side chat is a tab. */
-export function assistantCitationRoute(citation: AssistantCitation, sourceThread: SourceThread) {
+/** Thread pages are retired, so a quote opens on the Silan shell with its source in the hash. */
+export function assistantCitationRoute(citation: AssistantCitation, _sourceThread: SourceThread) {
   return {
-    to: "/$environmentId/$threadId" as const,
-    params: {
-      environmentId: citation.environmentId,
-      threadId: sideChatParentId(sourceThread) ?? citation.threadId,
-    },
+    ...SILAN_SHELL_ROUTE,
     hash: assistantCitationHash(citation),
     resetScroll: false,
   };
@@ -112,8 +109,7 @@ export function revealSideChatCitation(
     .openSideChat(scopeThreadRef(citation.environmentId, parentThreadId), citation.threadId);
   if (routeThreadRef.threadId === parentThreadId) return;
   return router.navigate({
-    to: "/$environmentId/$threadId",
-    params: { environmentId: citation.environmentId, threadId: parentThreadId },
+    ...SILAN_SHELL_ROUTE,
     hash: true,
     state: (state) => ({ ...state, assistantCitationActivation: activation }),
     replace: true,

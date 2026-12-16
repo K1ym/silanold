@@ -61,7 +61,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { SILAN_SHELL_ROUTE } from "../../threadRoutes";
 import {
   useProjects,
   useQuietThreadProjection,
@@ -311,12 +311,7 @@ function RemoteSubagentRow(props: {
               aria-disabled={environment === null || undefined}
               onClick={() => {
                 if (environment === null) return;
-                void navigate({
-                  to: "/$environmentId/$threadId",
-                  params: buildThreadRouteParams(
-                    scopeThreadRef(remoteChild.environmentId, remoteChild.threadId),
-                  ),
-                });
+                void navigate(SILAN_SHELL_ROUTE);
               }}
             />
           }
@@ -405,10 +400,7 @@ function DelegatedFromRow(props: {
       toastManager.add({ type: "info", title: gt("The parent thread was deleted") });
       return;
     }
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(parentRef),
-    });
+    void navigate(SILAN_SHELL_ROUTE);
   };
   return (
     <li className="group relative flex h-8 items-center rounded-lg">
@@ -683,10 +675,7 @@ export function ThreadRelationshipsPanel(props: {
       graph.nodes.get(threadId)?.thread ?? null,
     );
     if (routeRef.threadId === ref.threadId) return;
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(routeRef),
-    });
+    void navigate(SILAN_SHELL_ROUTE);
   };
 
   const merge = async () => {

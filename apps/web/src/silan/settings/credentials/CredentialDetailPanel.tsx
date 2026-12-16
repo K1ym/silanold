@@ -141,8 +141,9 @@ export function CredentialDetailPanel({
           </div>
 
           {countdownLabel ? (
-            <div className="mt-3 rounded-lg border-l-2 border-silan-ochre bg-silan-mist px-3 py-2 text-xs text-silan-ochre-foreground tabular-nums">
-              {countdownLabel}
+            <div className="mt-3 flex items-center gap-2 rounded-lg bg-silan-mist px-3 py-2 text-xs text-foreground tabular-nums">
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-silan-ochre" />
+              <span>{countdownLabel}</span>
             </div>
           ) : null}
 

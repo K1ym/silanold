@@ -22,3 +22,4 @@ export * as SettingsSecretValue from "../../secrets/settingsSecretValue.ts";
 export * as ServerActivation from "../../serverActivation.ts";
 export * as ServerSettings from "../../serverSettings.ts";
 export * as SettingsSecrets from "../../settingsSecrets.ts";
+export * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";

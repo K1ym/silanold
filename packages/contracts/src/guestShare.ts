@@ -65,6 +65,7 @@ export const GuestShareCreateResult = Schema.Struct({
 export type GuestShareCreateResult = typeof GuestShareCreateResult.Type;
 
 const GUEST_SHARE_CREATE_MESSAGES = {
+  retired: "Guest links are retired.",
   disabled: "Guest links are off. Turn them on in Settings > Labs.",
   connect_unavailable: "Guest links need a running Silan Connect tunnel.",
   thread_unavailable: "This thread cannot be shared.",
@@ -76,6 +77,7 @@ export class GuestShareCreateError extends Schema.TaggedError<GuestShareCreateEr
   "GuestShareCreateError",
   {
     reason: Schema.Literals([
+      "retired",
       "disabled",
       "connect_unavailable",
       "thread_unavailable",
@@ -115,34 +117,3 @@ export const GuestSubmitRequest = Schema.Struct({
   text: TrimmedString.check(Schema.isMaxLength(GUEST_MESSAGE_MAX_LENGTH)),
 });
 export type GuestSubmitRequest = typeof GuestSubmitRequest.Type;
-
-export const GUEST_ROUTE_PREFIX = "/api/guest";
-/** The guest page and guest routes name the share they mean with this query parameter. */
-export const GUEST_SHARE_PARAM = "share";
-
-/**
- * One session cookie per share, so a guest keeps every link they joined on a host, and a page
- * for one share never acts with another share's session.
- */
-export const guestSessionCookieName = (shareId: string) => `t3_guest_${shareId}`;
-/** Serves one HTML render in the shared thread: `?share=<share id>&item=<turn item id>`. */
-export const GUEST_RENDER_ROUTE = `${GUEST_ROUTE_PREFIX}/render`;
-/** One item of the shared thread, as an expanded row loads it: `?share=<share id>&item=<id>`. */
-export const GUEST_ITEM_ROUTE = `${GUEST_ROUTE_PREFIX}/item`;
-/**
- * Older turns of the shared thread, as the owner's "Load earlier turns" pages them:
- * `?share=<share id>&cursor=<history cursor>`.
- */
-export const GUEST_HISTORY_ROUTE = `${GUEST_ROUTE_PREFIX}/history`;
-/** Server-sent output frames of one command in the shared thread: `?share=<share id>&item=<id>`. */
-export const GUEST_COMMAND_OUTPUT_ROUTE = `${GUEST_ROUTE_PREFIX}/command-output`;
-/**
- * A file in the shared thread or a guest's waiting message: `?share=<share id>&id=<attachment id>`.
- * Images load inline; other files download.
- */
-export const GUEST_ATTACHMENT_ROUTE = `${GUEST_ROUTE_PREFIX}/attachment`;
-/**
- * An image file on the host that an agent message in the shared thread embeds:
- * `?share=<share id>&path=<absolute path>`.
- */
-export const GUEST_MEDIA_ROUTE = `${GUEST_ROUTE_PREFIX}/media`;

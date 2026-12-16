@@ -74,7 +74,7 @@ import {
   useThreadShell,
   useVisibleThreadShells,
 } from "../../state/entities";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { SILAN_SHELL_ROUTE } from "../../threadRoutes";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { usePaginatedBranches, useThreadSearch } from "../../state/queries";
@@ -931,12 +931,10 @@ function ScheduledTaskThreadLink({
   readonly threadId: ThreadId;
 }) {
   const gt = useGT();
-  const ref = scopeThreadRef(environmentId, threadId);
-  const title = useQuietThreadShell(ref)?.title.trim();
+  const title = useQuietThreadShell(scopeThreadRef(environmentId, threadId))?.title.trim();
   return (
     <Link
-      to="/$environmentId/$threadId"
-      params={buildThreadRouteParams(ref)}
+      {...SILAN_SHELL_ROUTE}
       className="max-w-64 truncate underline underline-offset-2 hover:text-foreground"
     >
       {title || gt("Open thread")}

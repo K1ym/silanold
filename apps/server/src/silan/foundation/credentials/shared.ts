@@ -4,9 +4,9 @@ import {
   SecretProviderId,
   SecretReferencePath,
   ThreadId,
-  TurnItemId,
   type SecretReference,
 } from "@t3tools/contracts";
+import { SilanExecutionTurnItemId } from "@t3tools/contracts/silan/execution";
 import {
   type SilanAnswerCredentialRequestOutcome,
   SilanCredentialAuditEntry,
@@ -334,7 +334,7 @@ export function decodeRowOrigin(
     return {
       kind: "botThread",
       threadId: ThreadId.make(row.originThreadId),
-      turnItemId: TurnItemId.make(row.originTurnItemId),
+      turnItemId: SilanExecutionTurnItemId.make(row.originTurnItemId),
       ...(row.originBotId === null ? {} : { botId: SilanBotId.make(row.originBotId) }),
       ...(row.originWorkId === null ? {} : { workId: SilanWorkId.make(row.originWorkId) }),
     };

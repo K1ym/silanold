@@ -10,7 +10,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
-import { startMainAppLocationTracking } from "../components/sidebar/mainAppLocation";
 import { SidebarInset, SidebarInsetBackgroundContext } from "../components/ui/sidebar";
 import { useShownThreadRouteTarget } from "./useShownThreadRouteTarget";
 
@@ -19,13 +18,7 @@ function StatefulSilanStub({ label }: { readonly label: string }) {
 }
 
 function ShownThread() {
-  const { shownTarget, shownSilanTarget, modalOpen } = useShownThreadRouteTarget();
-  const label =
-    shownTarget === null
-      ? "none"
-      : shownTarget.kind === "server"
-        ? shownTarget.threadRef.threadId
-        : shownTarget.draftId;
+  const { shownSilanTarget, modalOpen } = useShownThreadRouteTarget();
   const silanKey =
     shownSilanTarget === null
       ? "none"
@@ -37,7 +30,6 @@ function ShownThread() {
   // Mirrors routes/_chat.tsx: no wrapper between the shell and the kept page's inset.
   return (
     <div data-silan-nested-shell="">
-      <output>{label}</output>
       <output aria-label="shown-silan">{silanKey}</output>
       {shownSilanTarget ? (
         <SidebarInsetBackgroundContext value={{ background: modalOpen, hidden: modalOpen }}>
@@ -53,10 +45,6 @@ function ShownThread() {
 
 function createAppRouter(initialPath: string) {
   const rootRoute = createRootRoute({ component: ShownThread });
-  const threadRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "$environmentId/$threadId",
-  });
   const botRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "bots/$botId",
@@ -75,58 +63,21 @@ function createAppRouter(initialPath: string) {
     path: "general",
   });
   const usageRoute = createRoute({ getParentRoute: () => rootRoute, path: "usage" });
-  const newRoute = createRoute({ getParentRoute: () => rootRoute, path: "new" });
+  const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: "inbox" });
   return createRouter({
     routeTree: rootRoute.addChildren([
-      threadRoute,
       botRoute,
       groupRoute,
       spaceRoute,
       settingsRoute.addChildren([settingsGeneralRoute]),
       usageRoute,
-      newRoute,
+      inboxRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   });
 }
 
 describe("useShownThreadRouteTarget", () => {
-  it("keeps the thread that opened Settings or Usage shown until the user leaves for another page", async () => {
-    const router = createAppRouter("/env-1/thread-a");
-    await router.load();
-    // The hook reads thread params and modal paths from real routes, which the default router lacks.
-    await using screen = await render(<RouterProvider router={router} />, { router: false });
-    const shown = screen.getByRole("status").first();
-    await expect.element(shown).toHaveTextContent("thread-a");
-
-    await act(() => router.navigate({ to: "/settings/general" }));
-    await expect.element(shown).toHaveTextContent("thread-a");
-
-    await act(() => router.navigate({ to: "/usage" }));
-    await expect.element(shown).toHaveTextContent("thread-a");
-
-    await act(() => router.navigate({ href: "/env-1/thread-b" }));
-    await expect.element(shown).toHaveTextContent("thread-b");
-
-    await act(() => router.navigate({ to: "/new" }));
-    await expect.element(shown).toHaveTextContent("none");
-
-    await act(() => router.navigate({ to: "/settings/general" }));
-    await expect.element(shown).toHaveTextContent("none");
-  });
-
-  it("shows the thread behind Settings when it mounts while Settings is already open", async () => {
-    const router = createAppRouter("/env-1/thread-a");
-    await router.load();
-    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-    await router.navigate({ to: "/settings/general" });
-
-    // The hook reads thread params and modal paths from real routes, which the default router lacks.
-    await using screen = await render(<RouterProvider router={router} />, { router: false });
-
-    await expect.element(screen.getByRole("status").first()).toHaveTextContent("thread-a");
-  });
-
   it("keeps Bot, Group, and Space pages mounted (hidden and inert) across Settings and clears them on navigation away", async () => {
     const router = createAppRouter("/bots/bot-1");
     await router.load();
@@ -165,7 +116,7 @@ describe("useShownThreadRouteTarget", () => {
       .toHaveValue("new goal");
 
     await act(() => router.navigate({ to: "/settings/general" }));
-    await act(() => router.navigate({ to: "/new" }));
+    await act(() => router.navigate({ to: "/inbox" }));
     await expect.element(shownSilan).toHaveTextContent("none");
   });
 });

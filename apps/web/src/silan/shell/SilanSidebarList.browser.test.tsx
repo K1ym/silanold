@@ -441,7 +441,7 @@ describe("SilanSidebarList", () => {
     expect(screen.router?.state.location.search).toEqual({ pageId: noteId });
 
     await userEvent.click(childBtn);
-    expect(screen.router?.state.location.pathname).toBe("/env-local/thread-paste");
+    expect(screen.router?.state.location.pathname).toBe("/silan");
 
     await userEvent.click(screen.getByRole("button", { name: /^Eremion release/ }));
     expect(screen.router?.state.location.pathname).toBe(`/spaces/${spaceId}`);

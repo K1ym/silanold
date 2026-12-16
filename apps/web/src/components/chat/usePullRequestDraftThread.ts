@@ -12,7 +12,7 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { buildDraftThreadRouteParams } from "../../threadRoutes";
+import { SILAN_SHELL_ROUTE } from "../../threadRoutes";
 import {
   type DraftCheckoutPullRequest,
   type DraftThreadEnvMode,
@@ -92,10 +92,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
         },
       );
       if (routeKind !== "draft" || draftId !== storedDraftSession.draftId) {
-        await navigate({
-          to: "/draft/$draftId",
-          params: buildDraftThreadRouteParams(storedDraftSession.draftId),
-        });
+        await navigate(SILAN_SHELL_ROUTE);
       }
       return storedDraftSession.threadId;
     }
@@ -123,10 +120,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
       interactionMode: DEFAULT_INTERACTION_MODE,
       ...input,
     });
-    await navigate({
-      to: "/draft/$draftId",
-      params: buildDraftThreadRouteParams(nextDraftId),
-    });
+    await navigate(SILAN_SHELL_ROUTE);
     return nextThreadId;
   };
 

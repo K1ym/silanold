@@ -1,5 +1,8 @@
-import { IsoDateTime, type ProviderRequestKind, type ThreadId } from "@t3tools/contracts";
-import type { SilanExecutionStoredEvent } from "@t3tools/contracts/silan/execution";
+import { IsoDateTime, type ThreadId } from "@t3tools/contracts";
+import type {
+  SilanExecutionProviderRequestKind,
+  SilanExecutionStoredEvent,
+} from "@t3tools/contracts/silan/execution";
 import {
   SilanCredentialRequestId,
   type SilanCredentialRequestStatus,
@@ -200,12 +203,12 @@ export function makeBotThreadSupervisor(
         const requestItem = turnItems.find(
           (item) => item.type === "user_input_request" || item.type === "approval_request",
         );
-        const requestKind: ProviderRequestKind | "user-input" =
+        const requestKind: SilanExecutionProviderRequestKind | "user-input" =
           requestItem?.type === "user_input_request"
             ? "user-input"
             : requestItem?.type === "approval_request"
               ? requestItem.requestKind
-              : (event.payload.kind as ProviderRequestKind);
+              : (event.payload.kind as SilanExecutionProviderRequestKind);
         const prompt =
           requestItem?.type === "user_input_request"
             ? requestItem.questions.map(({ question }) => question).join("\n")

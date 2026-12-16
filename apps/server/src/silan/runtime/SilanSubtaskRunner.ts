@@ -16,6 +16,7 @@ import {
   MAX_ANSWER_BYTES,
   MAX_ROUND_CALLS,
   MAX_RUN_COST_USD,
+  resolveFinalizingReasoningEffort,
   runStreamRound,
   type RunUsage,
 } from "./SilanStreamRound.ts";
@@ -84,8 +85,13 @@ export function createSubtaskRunner(deps: SubtaskRunnerDeps) {
     getUsedCostUsd,
     addUsedCostUsd,
   } = deps;
-  const requestedEffortProp =
-    requestedReasoningEffort === undefined ? {} : { reasoningEffort: requestedReasoningEffort };
+  // Excerpt inspection is narrow helper work: it takes the same lightweight
+  // reasoning budget finalizing rounds do instead of the turn's deep effort.
+  const subtaskEffort = resolveFinalizingReasoningEffort(
+    effectiveSelection.model,
+    requestedReasoningEffort,
+  );
+  const subtaskEffortProp = subtaskEffort === undefined ? {} : { reasoningEffort: subtaskEffort };
 
   return Effect.fn("SilanRuntime.delegateSubtask")(function* (call: SilanModelToolCall) {
     const decoded = decodeSubtask(call.arguments);
@@ -114,7 +120,7 @@ export function createSubtaskRunner(deps: SubtaskRunnerDeps) {
           selection: effectiveSelection,
           messages,
           maxTokens,
-          ...requestedEffortProp,
+          ...subtaskEffortProp,
           ...(tools.length ? { tools } : {}),
         },
         binding,

@@ -1,4 +1,8 @@
-import type { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "@t3tools/contracts";
+import type {
+  SilanExecutionProviderInteractionMode,
+  SilanExecutionProviderRequestKind,
+  SilanExecutionRuntimeMode,
+} from "@t3tools/contracts/silan/execution";
 import type { SilanDelegationSettings } from "@t3tools/contracts/settings";
 import {
   SILAN_BOT_MAX_DELEGATION_DEPTH,
@@ -81,7 +85,7 @@ export function pickDefaultBotAvatarSeed(input: {
   return SILAN_BOT_POOL_AVATAR_IDS[activeCount % SILAN_BOT_POOL_AVATAR_IDS.length]!;
 }
 
-function botWorkRuntimeMode(driver: string): RuntimeMode {
+function botWorkRuntimeMode(driver: string): SilanExecutionRuntimeMode {
   switch (driver) {
     case "codex":
     case "cursor":
@@ -105,7 +109,9 @@ function isKnownThreadRole(value: unknown): value is SilanBotThreadRole {
   return value === "lead" || value === "helper" || value === "reviewer";
 }
 
-function isKnownRequestKind(value: unknown): value is ProviderRequestKind | "user-input" {
+function isKnownRequestKind(
+  value: unknown,
+): value is SilanExecutionProviderRequestKind | "user-input" {
   return (
     value === "command" ||
     value === "file-read" ||
@@ -263,8 +269,8 @@ export interface ApprovedBotLaunchPlan {
   readonly delegationDepth: number;
   readonly effectiveAccess: SilanBotAccessLevel;
   readonly effectiveActions: ReadonlyArray<SilanWorkAction>;
-  readonly interactionMode: ProviderInteractionMode;
-  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: SilanExecutionProviderInteractionMode;
+  readonly runtimeMode: SilanExecutionRuntimeMode;
   readonly requiresIsolatedWorktree: boolean;
   readonly escalationTarget: SilanProjectLead;
   readonly escalationWarning: string | null;
@@ -352,11 +358,11 @@ export function evaluateBotLaunch(
 
   const discussionOnly = input.discussionOnly === true;
   const isReadOnly = discussionOnly || roleInTask === "reviewer" || effectiveAccess === "readOnly";
-  const interactionMode: ProviderInteractionMode =
+  const interactionMode: SilanExecutionProviderInteractionMode =
     roleInTask === "reviewer" || (!discussionOnly && effectiveAccess === "readOnly")
       ? "plan"
       : "default";
-  const runtimeMode: RuntimeMode = isReadOnly
+  const runtimeMode: SilanExecutionRuntimeMode = isReadOnly
     ? "approval-required"
     : input.delegationSettings?.approval !== "silan"
       ? "approval-required"
@@ -385,7 +391,7 @@ export interface RuntimeRequestGovernanceInput {
   readonly roleInTask: SilanBotThreadRole;
   readonly effectiveAccess: SilanBotAccessLevel;
   readonly allowedActions?: ReadonlyArray<SilanWorkAction> | undefined;
-  readonly requestKind: ProviderRequestKind | "user-input";
+  readonly requestKind: SilanExecutionProviderRequestKind | "user-input";
   readonly prompt: string;
   readonly instanceId?: string | undefined;
   readonly directory?: string | undefined;
@@ -399,7 +405,7 @@ export interface RuntimeRequestGovernanceDecision {
 }
 
 function inferRequestActions(
-  requestKind: ProviderRequestKind | "user-input",
+  requestKind: SilanExecutionProviderRequestKind | "user-input",
   prompt: string,
 ): ReadonlyArray<SilanWorkAction> {
   if (requestKind !== "command" && requestKind !== "permission") return [];

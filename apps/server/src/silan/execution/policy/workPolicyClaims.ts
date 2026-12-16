@@ -268,9 +268,12 @@ export function makeWorkPolicyClaims({
     owner: SilanOwner,
     workId: SilanWorkId,
     directory: string,
-    userAcceptance = false,
+    options?: {
+      readonly allowExpired?: boolean;
+      readonly allowCompleted?: boolean;
+    },
   ) {
-    const { work, approvedHash } = yield* assertLive(owner, workId, userAcceptance);
+    const { work, approvedHash } = yield* assertLive(owner, workId, options);
     if (!work.categories.includes("read")) return yield* scopeError();
     if ((yield* hashParameters(workParameters(work))) !== approvedHash)
       return yield* fail("parametersChanged");

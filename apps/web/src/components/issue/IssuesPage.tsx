@@ -20,7 +20,6 @@ import type {
   IssueTrackerSummary,
   ProjectId,
 } from "@t3tools/contracts";
-import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowDownUpIcon,
   AtSignIcon,
@@ -186,11 +185,16 @@ function hostOptionsFor(
   ];
 }
 
-export function IssuesPage() {
+/** Unmounted in Silan: the host owns the search state the page reads and writes. */
+export function IssuesPage({
+  search,
+  onSearchChange,
+}: {
+  readonly search: IssuesSearch;
+  readonly onSearchChange: (next: IssuesSearch) => void;
+}) {
   const gt = useGT();
   const resolve = useMessages();
-  const navigate = useNavigate({ from: "/issues" });
-  const search = useSearch({ from: "/_chat/issues" });
   const { environments } = useEnvironments();
   const projects = useProjects();
   const issuesSupported = useIssuesSupported();
@@ -319,7 +323,7 @@ export function IssuesPage() {
       ...(merged.key ? { key: merged.key } : {}),
     };
     writeIssueListPreferences(issueListPreferences(next));
-    void navigate({ search: next });
+    onSearchChange(next);
   };
   const clearedSelection = {
     selectedEnvironmentId: undefined,

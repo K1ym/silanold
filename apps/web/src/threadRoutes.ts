@@ -55,16 +55,6 @@ export function resolveThreadRouteRenderState(input: {
     : "ready";
 }
 
-export function buildThreadRouteParams(ref: ScopedThreadRef): {
-  environmentId: EnvironmentId;
-  threadId: ThreadId;
-} {
-  return {
-    environmentId: ref.environmentId,
-    threadId: ref.threadId,
-  };
-}
-
 /** The router keeps reserved characters encoded in location.pathname. */
 export function isThreadRoutePathname(pathname: string, ref: ScopedThreadRef): boolean {
   const parts = pathname.replace(/\/$/, "").split("/");
@@ -79,15 +69,9 @@ export function isThreadRoutePathname(pathname: string, ref: ScopedThreadRef): b
   }
 }
 
-export function buildDraftThreadRouteParams(draftId: DraftId): {
-  draftId: DraftId;
-} {
-  return { draftId };
-}
+type RouteParams = Readonly<Partial<Record<string, string | undefined>>>;
 
-export function resolveThreadRouteRef(
-  params: Partial<Record<"environmentId" | "threadId", string | undefined>>,
-): ScopedThreadRef | null {
+export function resolveThreadRouteRef(params: RouteParams): ScopedThreadRef | null {
   if (!params.environmentId || !params.threadId) {
     return null;
   }
@@ -95,9 +79,7 @@ export function resolveThreadRouteRef(
   return scopeThreadRef(params.environmentId as EnvironmentId, params.threadId as ThreadId);
 }
 
-export function resolveThreadRouteTarget(
-  params: Partial<Record<"environmentId" | "threadId" | "draftId", string | undefined>>,
-): ThreadRouteTarget | null {
+export function resolveThreadRouteTarget(params: RouteParams): ThreadRouteTarget | null {
   if (params.environmentId && params.threadId) {
     return {
       kind: "server",
@@ -128,3 +110,6 @@ export function resolveActiveThreadRouteRef(
   }
   return draftThread?.promotedTo ?? promotedDraftRedirect;
 }
+
+/** Legacy T3 thread, draft, and project pages are retired; their callers land on the Silan shell. */
+export const SILAN_SHELL_ROUTE = { to: "/silan" } as const;

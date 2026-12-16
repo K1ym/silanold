@@ -28,6 +28,9 @@ export const MAX_TOOL_ROUNDS = 64;
 export const MAX_ROUND_CALLS = 24;
 export const READ_TOOL_CONCURRENCY = 4;
 export const TOOL_TIMEOUT = Duration.seconds(30);
+// delegateSubtask runs its own bounded LLM rounds, so it gets a wider envelope
+// than a single host tool call.
+export const SUBTASK_TOOL_TIMEOUT = Duration.seconds(90);
 export const MAX_ANSWER_BYTES = 65_536;
 export const RUN_TIMEOUT = Duration.minutes(5);
 export const MAX_RUN_TOKENS = 1_000_000;

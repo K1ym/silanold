@@ -1,6 +1,5 @@
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 
-import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 
@@ -13,30 +12,17 @@ export function isAppModalPage(pathname: string) {
   return isSettingsPath(pathname) || pathname === "/usage";
 }
 
-export function isSidebarUtilityPage(pathname: string) {
-  return (
-    pathname.startsWith("/projects/") || pathname === "/pull-requests" || pathname === "/issues"
-  );
-}
-
 // Pages the root route always renders without the app shell, so they are never
 // a page to return to. Other paths seen before auth or on a prompt-link landing
 // are still recorded; they are real app URLs, so returning to one is harmless.
-const SHELL_LESS_PATHS = new Set([
-  "/pair",
-  "/connect",
-  "/connect-agent",
-  "/welcome",
-  GUEST_PAGE_PATH,
-]);
+const SHELL_LESS_PATHS = new Set(["/pair", "/connect", "/connect-agent", "/welcome"]);
 
-let mainAppHref: string | null = null;
 let appModalReturnHref: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
 let initialHistoryIndex = 0;
 
-/** Remembers where Settings, Usage, and the utility pages lead back to. */
+/** Remembers where Settings and Usage lead back to. */
 export function startMainAppLocationTracking(router: AnyRouter): () => void {
   initialHistoryIndex = router.state.location.state.__TSR_index;
   const record = () => {
@@ -50,7 +36,6 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
   };
   record();
   return router.subscribe("onResolved", record);
@@ -59,11 +44,6 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
 /** The thread Settings or Usage opened over, for views mounted while the modal is open. */
 export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
-}
-
-export function useNavigateToMainApp() {
-  const navigate = useNavigate();
-  return () => navigate({ href: mainAppHref ?? "/" });
 }
 
 export type AppModalLeaveAction =
@@ -138,7 +118,7 @@ export function useCloseAppModal() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
-    const href = appModalReturnHref ?? mainAppHref ?? "/";
+    const href = appModalReturnHref ?? "/";
     const action = resolveAppModalLeaveAction({
       currentIndex: router.state.location.state.__TSR_index,
       returnIndex: appModalReturnHistoryIndex,

@@ -2055,8 +2055,8 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         tool("delegate_task", "Delegates a task."),
         tool("preview_open", "Opens a browser preview."),
         tool("schedule_task", "Schedules a task."),
-        tool("t3_theme_read", "Reads theme guide."),
-        tool("t3_theme_set", "Sets a custom theme."),
+        tool("t3_notes_find_pages", "Finds note pages."),
+        tool("t3_notes_export_markdown", "Exports a note."),
       );
       const reads = McpToolAccess.reads(() => Effect.succeed({}));
       const serverLayer = McpHttpServer.layerMcpTransport(
@@ -2067,12 +2067,11 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
               delegate_task: reads,
               preview_open: reads,
               schedule_task: reads,
-              t3_theme_read: reads,
-              t3_theme_set: reads,
+              t3_notes_find_pages: reads,
+              t3_notes_export_markdown: reads,
             }),
           ),
           McpHttpServer.layerToolSearch,
-          McpHttpServer.layerThemeDisabledVisibility,
         ),
       ).pipe(
         Layer.provide(ServerSettings.layerTest()),
@@ -2143,19 +2142,31 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const deferring = yield* session("deferringToken", true);
       const other = yield* session("otherToken", false);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+      expect(yield* other.listed).toEqual([
+        "delegate_task",
+        "preview_open",
+        "schedule_task",
+        "t3_notes_export_markdown",
+        "t3_notes_find_pages",
+      ]);
       // Unlisted tools stay callable.
       expect((yield* deferring.call("schedule_task", {})).structuredContent).toEqual({});
 
       expect(
         (yield* deferring.call("tool_search", { query: "browser" })).structuredContent,
       ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
-      expect((yield* deferring.call("tool_search", { query: "theme" })).structuredContent).toEqual({
+      // Notes tools are never exposed to deferred listing or tool_search.
+      expect((yield* deferring.call("tool_search", { query: "notes" })).structuredContent).toEqual({
         tools: [],
       });
-      expect(yield* other.call("t3_theme_set", {})).toBeUndefined();
       expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+      expect(yield* other.listed).toEqual([
+        "delegate_task",
+        "preview_open",
+        "schedule_task",
+        "t3_notes_export_markdown",
+        "t3_notes_find_pages",
+      ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

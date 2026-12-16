@@ -314,7 +314,7 @@ export function StartBlindReviewDialog({
                 </span>
               </div>
               {candidateBots.length < 2 ? (
-                <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+                <p className="rounded-lg bg-silan-mist px-3 py-2.5 text-xs text-muted-foreground">
                   {copy.notEnoughSeats}
                 </p>
               ) : (
@@ -328,7 +328,7 @@ export function StartBlindReviewDialog({
                         aria-pressed={checked}
                         onClick={() => toggleSeat(bot.id)}
                         className={cn(
-                          "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                          "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors",
                           checked
                             ? "border-foreground/40 bg-silan-mist font-medium text-foreground"
                             : "border-border bg-background text-muted-foreground hover:text-foreground",

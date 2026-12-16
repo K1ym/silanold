@@ -57,8 +57,6 @@ import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
-import { ThemeToolkit } from "./toolkits/theme/tools.ts";
-import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
@@ -1344,10 +1342,6 @@ const layerEnvironmentToolkit = toolkitRegistration(
   EnvironmentHandlers.layer,
 ).pipe(Layer.provide(ThreadCommandExecutor.layer));
 
-const layerThemeToolkit = toolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
-  Layer.provide(ThreadCommandExecutor.layer),
-);
-
 export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
 
 export const layerAttachmentToolkit = toolkitRegistration(
@@ -1414,7 +1408,6 @@ export const layerTools = Layer.mergeAll(
   layerAttachmentToolkit,
   layerProjectRegistration,
   layerEnvironmentToolkit,
-  layerThemeToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,
@@ -1434,8 +1427,7 @@ const layerToolExposure = Layer.effect(
           .filter(
             ({ tool }) =>
               !Object.hasOwn(SilanNotesToolkit.tools, tool.name) &&
-              !Object.hasOwn(SilanMemoryToolkit.tools, tool.name) &&
-              !Object.hasOwn(ThemeToolkit.tools, tool.name),
+              !Object.hasOwn(SilanMemoryToolkit.tools, tool.name),
           )
           .map(({ tool }) => ({ name: tool.name, description: tool.description ?? "" })),
       () => server.notifications["notifications/tools/list_changed"]({}),
@@ -1512,13 +1504,6 @@ const layerOwnerNotesVisibility = McpServer.visibility(
   { global: true },
 );
 
-export const layerThemeDisabledVisibility = McpServer.visibility(
-  Effect.succeed(({ target }: McpServer.MiddlewareOptions) =>
-    Effect.succeed(!Object.hasOwn(ThemeToolkit.tools, target)),
-  ),
-  { global: true },
-);
-
 export const layer = layerMcpTransport(
   Layer.mergeAll(
     layerTools,
@@ -1527,6 +1512,5 @@ export const layer = layerMcpTransport(
     layerSilanMemoryToolkit,
     layerOwnerNotesVisibility,
     layerBotMemoryVisibility,
-    layerThemeDisabledVisibility,
   ),
 );

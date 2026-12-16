@@ -12,7 +12,7 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import type * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
+import type { WorkspacePaths } from "../../ports/HostPort.ts";
 import type { SilanExecutionPort } from "../../execution/port/SilanExecutionPort.ts";
 import type { SilanOwner } from "../SilanStore.ts";
 import type { SilanSpaceMountStore } from "./mountStore.ts";

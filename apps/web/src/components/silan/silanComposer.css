@@ -364,8 +364,8 @@
   font-weight: 400;
 }
 
-/* Narrow viewports (<= 639px / 390 phone): hide depth text word, keep ONLY micro-rail */
-@media (max-width: 639px) {
+/* Compact phone viewports (< 480px / 390 phone): hide depth text word, keep ONLY micro-rail */
+@media (max-width: 479px) {
   [data-silan-model-capsule-word] {
     display: none;
   }

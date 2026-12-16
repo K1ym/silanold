@@ -1,5 +1,4 @@
 const HOSTED_SIGN_IN_BYPASS_PATHS = new Set([
-  "/guest",
   "/pair",
   "/connect",
   "/connect-agent",

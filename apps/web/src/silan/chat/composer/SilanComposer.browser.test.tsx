@@ -268,20 +268,20 @@ it("clears the once-model pill and next send override after external retry reset
   );
 
   const capsule = () => screen.container.querySelector<HTMLElement>("[data-silan-model-capsule]");
-  expect(capsule()?.textContent).toContain("gpt-6.2-sol");
+  expect(capsule()?.textContent).toContain("GPT-6.2 Sol");
 
-  await userEvent.click(screen.getByRole("button", { name: /Model gpt-6\.2-sol/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Model GPT-6\.2 Sol/ }));
   await userEvent.click(screen.getByRole("button", { name: "This turn" }));
-  await userEvent.click(screen.getByRole("option", { name: "claude-sonnet-5-5" }));
+  await userEvent.click(screen.getByRole("option", { name: "Claude Sonnet 5.5" }));
 
-  expect(capsule()?.textContent).toContain("claude-sonnet-5-5");
+  expect(capsule()?.textContent).toContain("Claude Sonnet 5.5");
   expect(readComposerOverrideState(SCOPE_KEY).onceModel).toBe("anthropic/claude-sonnet-5-5");
 
   // Simulate SilanTimeline.recoverRun resetting the once-override after retry succeeds.
   updateComposerOverrideState(SCOPE_KEY, resetOnceComposerOverrides);
 
   await expect
-    .element(screen.getByRole("button", { name: /Model gpt-6\.2-sol/ }))
+    .element(screen.getByRole("button", { name: /Model GPT-6\.2 Sol/ }))
     .toBeInTheDocument();
 
   const textarea = screen.getByLabelText("Message for Silan");

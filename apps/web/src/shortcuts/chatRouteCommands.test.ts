@@ -1,4 +1,4 @@
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -6,13 +6,9 @@ import * as commandPalette from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import * as previewActions from "../components/preview/previewActionBus";
 import * as mainAppLocation from "../components/sidebar/mainAppLocation";
-import * as settings from "../hooks/useSettings";
-import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
-import * as projectsState from "../state/projects";
 import * as session from "../state/session";
-import { Atom } from "effect/reactivity";
 import type { Project } from "../types";
 import { installChatRouteCommands } from "./chatRouteCommands";
 import * as dispatcher from "./dispatcher";
@@ -32,61 +28,6 @@ function project(id: string): Project {
 }
 
 describe("new thread commands", () => {
-  it.each([
-    { mode: "normal", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 1, command: "chat.new", picker: false },
-    { mode: "boring", count: 2, command: "chat.newLocal", picker: false },
-  ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
-    using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
-      ...DEFAULT_CLIENT_SETTINGS,
-      boringSidebarEnabled: scenario.mode === "boring",
-    });
-    using _projects = vi
-      .spyOn(entities, "readProjects")
-      .mockReturnValue([project("active"), project("idle")].slice(0, scenario.count));
-    using _ready = vi
-      .spyOn(projectsState, "defaultProjectFallbackReadyAtom")
-      .mockReturnValue(Atom.make(true));
-    using storedProject = vi.spyOn(storage, "getLocalStorageItem").mockReturnValue("local:active");
-    using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
-    using startLocal = vi.spyOn(threadActions, "startNewThreadFromContext").mockResolvedValue(true);
-    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
-    const router = {
-      state: {
-        matches: [
-          {
-            routeId: "/_chat/$environmentId/$threadId",
-            params: { environmentId: "local", threadId: "thread-1" },
-          },
-        ],
-        location: { pathname: "/local/thread-1", search: {} },
-      },
-    } as unknown as AnyRouter;
-    using stack = new DisposableStack();
-    stack.defer(installChatRouteCommands(router));
-    const commands = register.mock.calls[0]![0];
-    const event = {
-      preventDefault: vi.fn(),
-      stopPropagation: vi.fn(),
-    } as unknown as KeyboardEvent;
-
-    storedProject.mockReturnValue("local:idle");
-    commands[scenario.command]!(event);
-
-    if (scenario.picker) {
-      expect(openPicker).toHaveBeenCalledWith({ open: "new-thread-in" });
-      expect(startLocal).not.toHaveBeenCalled();
-    } else {
-      expect(openPicker).not.toHaveBeenCalled();
-      expect(startLocal).toHaveBeenCalledOnce();
-      expect(startLocal.mock.calls[0]![0].defaultProjectRef).toEqual({
-        environmentId: "local",
-        projectId: scenario.count === 1 ? "active" : "idle",
-      });
-    }
-  });
-
   it("never opens T3 draft threads or new-thread-in on Silan routes and routes legacy Mod+N to a new Silan topic", () => {
     using _projects = vi
       .spyOn(entities, "readProjects")
@@ -119,8 +60,8 @@ describe("new thread commands", () => {
       stopPropagation: vi.fn(),
     } as unknown as KeyboardEvent;
     expect(commands["chat.new"]!(shiftO)).toBe(false);
-    expect(commands["chat.newLocal"]!(shiftO)).toBe(false);
-    expect(commands["chat.newWithoutProject"]!(shiftO)).toBe(false);
+    expect(commands["chat.newLocal"]).toBeUndefined();
+    expect(commands["chat.newWithoutProject"]).toBeUndefined();
     expect(openPicker).not.toHaveBeenCalled();
     expect(startLocal).not.toHaveBeenCalled();
 
@@ -140,100 +81,6 @@ describe("new thread commands", () => {
       search: { environmentId: "remote-1" },
     });
   });
-
-  it.each([
-    { label: "/new", pathname: "/new", routeId: "/_chat/new", returnThread: null },
-    { label: "/issues", pathname: "/issues", routeId: "/_chat/issues", returnThread: null },
-    {
-      label: "/pull-requests",
-      pathname: "/pull-requests",
-      routeId: "/_chat/pull-requests",
-      returnThread: null,
-    },
-    {
-      label: "/projects/x",
-      pathname: "/projects/x",
-      routeId: "/projects/$projectKey",
-      returnThread: null,
-    },
-    {
-      label: "settings opened over a thread",
-      pathname: "/settings/appearance",
-      routeId: "/_chat/settings/appearance",
-      returnThread: {
-        kind: "server" as const,
-        threadRef: {
-          environmentId: EnvironmentId.make("local"),
-          threadId: "thread-1" as never,
-        },
-      },
-    },
-  ])(
-    "treats $label as a T3 surface so new-thread shortcuts stay live and Mod+N does not jump to Silan",
-    ({ pathname, routeId, returnThread }) => {
-      using _returnThread = vi
-        .spyOn(mainAppLocation, "getAppModalReturnThreadTarget")
-        .mockReturnValue(returnThread);
-      using _projects = vi
-        .spyOn(entities, "readProjects")
-        .mockReturnValue([project("active"), project("idle")]);
-      using _ready = vi
-        .spyOn(projectsState, "defaultProjectFallbackReadyAtom")
-        .mockReturnValue(Atom.make(true));
-      using openPicker = vi
-        .spyOn(commandPalette, "openCommandPalette")
-        .mockImplementation(() => {});
-      using startLocal = vi
-        .spyOn(threadActions, "startNewThreadFromContext")
-        .mockResolvedValue(true);
-      using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
-      const navigate = vi.fn(async () => {});
-      const router = {
-        navigate,
-        state: {
-          matches: [{ routeId, pathname, params: {} }],
-          location: { pathname, search: {} },
-        },
-      } as unknown as AnyRouter;
-      using stack = new DisposableStack();
-      stack.defer(installChatRouteCommands(router));
-      const commands = register.mock.calls[0]![0];
-      const scopeOptions = register.mock.calls[0]![1];
-
-      expect(scopeOptions?.context?.()).toMatchObject({ silanSurface: false });
-
-      const modN = {
-        key: "n",
-        shiftKey: false,
-        altKey: false,
-        repeat: false,
-        preventDefault: vi.fn(),
-        stopPropagation: vi.fn(),
-      } as unknown as KeyboardEvent;
-      expect(commands["chat.new"]!(modN)).not.toBe(false);
-      expect(openPicker).toHaveBeenCalledWith({ open: "new-thread-in" });
-      expect(navigate).not.toHaveBeenCalled();
-
-      const shiftN = {
-        key: "n",
-        shiftKey: true,
-        altKey: false,
-        preventDefault: vi.fn(),
-        stopPropagation: vi.fn(),
-      } as unknown as KeyboardEvent;
-      expect(commands["chat.newLocal"]!(shiftN)).not.toBe(false);
-      expect(startLocal).toHaveBeenCalledOnce();
-
-      const altN = {
-        key: "n",
-        shiftKey: false,
-        altKey: true,
-        preventDefault: vi.fn(),
-        stopPropagation: vi.fn(),
-      } as unknown as KeyboardEvent;
-      expect(commands["chat.newWithoutProject"]!(altN)).not.toBe(false);
-    },
-  );
 
   it.each([
     "/",

@@ -42,6 +42,7 @@ import {
   MAX_ROUND_CALLS,
   runtimeEncoder,
   summarizeCompactedToolCall,
+  SUBTASK_TOOL_TIMEOUT,
   TOOL_TIMEOUT,
   type CompactedResult,
   type RunExchange,
@@ -469,7 +470,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
         state === "pending" ? { job, commandId } : undefined,
       ),
       Effect.timeoutOrElse({
-        duration: TOOL_TIMEOUT,
+        duration: call.toolName === "delegateSubtask" ? SUBTASK_TOOL_TIMEOUT : TOOL_TIMEOUT,
         orElse: () =>
           Effect.succeed(dispatched ? silanRecoveredTool(call, "unknown") : silanToolTimeout(call)),
       }),

@@ -10,7 +10,6 @@ import {
   loadThreadNotificationTarget,
   NOTIFICATION_OWNERSHIP_LOAD_TIMEOUT_MS,
   RELEASED_COMPLETION_GRACE_MS,
-  resolveNotificationReturnOrigin,
   resolveThreadNotificationTarget,
   shouldSuppressThreadCompletionNotification,
   type SilanNotificationOwnershipSource,
@@ -349,72 +348,6 @@ describe("resolveThreadNotificationTarget", () => {
         works: [{ conversationId: convId, delegation: { threadId } as never }],
       }),
     ).toEqual({ kind: "thread", environmentId: envId, threadId });
-  });
-});
-
-describe("resolveNotificationReturnOrigin", () => {
-  const primaryEnv = EnvironmentId.make("local-1");
-  const remoteEnv = EnvironmentId.make("remote-1");
-  const convId = SilanConversationId.make("c".repeat(32));
-  const botId = SilanBotId.make("b".repeat(32));
-  const groupId = SilanBotGroupId.make("g".repeat(32));
-  const routeMemory = {
-    explicitEnvironmentId: remoteEnv,
-    conversationByEnvironment: new Map([[remoteEnv, convId]]),
-  };
-
-  it.each([
-    [
-      "space route with explicit environment",
-      "/spaces/space-42",
-      { environmentId: remoteEnv },
-      { kind: "space", explicitEnvironmentId: remoteEnv, spaceId: "space-42" },
-    ],
-    [
-      "space route on primary environment",
-      "/spaces/space-42",
-      {},
-      { kind: "space", explicitEnvironmentId: undefined, spaceId: "space-42" },
-    ],
-    [
-      "inbox route with space filter and explicit environment",
-      "/inbox",
-      { environmentId: remoteEnv, space: "space-42" },
-      { kind: "inbox", explicitEnvironmentId: remoteEnv, space: "space-42" },
-    ],
-    [
-      "inbox route without space filter",
-      "/inbox",
-      {},
-      { kind: "inbox", explicitEnvironmentId: undefined },
-    ],
-    [
-      "bot route",
-      `/bots/${botId}`,
-      { environmentId: remoteEnv },
-      { kind: "bot", explicitEnvironmentId: remoteEnv, botId },
-    ],
-    [
-      "group route",
-      `/groups/${groupId}`,
-      {},
-      { kind: "group", explicitEnvironmentId: undefined, groupId },
-    ],
-    [
-      "non-Silan thread route uses route memory",
-      "/local-1/thread-9",
-      {},
-      { kind: "topic", explicitEnvironmentId: remoteEnv, conversationId: convId },
-    ],
-  ])("resolves %s", (_label, pathname, search, expected) => {
-    expect(
-      resolveNotificationReturnOrigin({
-        pathname,
-        search,
-        routeMemory,
-        primaryEnvironmentId: primaryEnv,
-      }),
-    ).toEqual(expected);
   });
 });
 

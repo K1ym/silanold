@@ -1637,6 +1637,11 @@ const HIDDEN_SILAN_SEARCH_ITEM_IDS: ReadonlySet<string> = new Set([
   "linked-environments",
   "load-balancing",
   "pull-request-routing",
+  "screen-reader-announcements",
+  "screen-reader-window-title",
+  "diff-layout",
+  "hide-whitespace-changes",
+  "default-diff-file-state",
 ]);
 
 export function isSilanVisibleSearchItemId(id: string): boolean {

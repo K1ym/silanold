@@ -154,7 +154,7 @@ const DOT_TONE_CLASSES: Record<BlindReviewTone, string> = {
 
 const TEXT_TONE_CLASSES: Record<BlindReviewTone, string> = {
   moss: "text-silan-ok",
-  amber: "text-silan-ochre-foreground",
+  amber: "text-foreground",
   brick: "text-silan-danger",
   ink: "text-foreground",
   slate: "text-muted-foreground",
@@ -292,7 +292,7 @@ export function GroupBlindReviewCard({
     <section
       data-testid="group-blind-review-card"
       data-status={review.status}
-      className="flex flex-col gap-4 rounded-2xl border border-border/70 bg-(--silan-paper) p-4 sm:p-5"
+      className="flex flex-col gap-4 rounded-xl border border-border/70 bg-(--silan-paper) p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -356,7 +356,7 @@ export function GroupBlindReviewCard({
 
       <div
         data-testid="blind-review-pipeline-bar"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-silan-mist px-3.5 py-2.5 text-xs"
+        className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs"
       >
         <span
           data-current={pipelineSteps[0].active ? "true" : "false"}
@@ -409,7 +409,7 @@ export function GroupBlindReviewCard({
         </span>
       </div>
 
-      <div>
+      <div className="border-t border-border/60 pt-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-2">
           <span className="text-xs font-medium text-foreground">{copy.specialistsHeading}</span>
           <span className="text-2xs text-muted-foreground whitespace-nowrap">
@@ -495,7 +495,7 @@ export function GroupBlindReviewCard({
                   )}
                 >
                   <div className="overflow-hidden">
-                    <div className="mb-2.5 flex flex-col gap-2 rounded-lg bg-silan-mist px-3.5 py-2.5 text-xs">
+                    <div className="mb-2.5 flex flex-col gap-2 border-t border-border/60 ps-4 pt-2.5 text-xs">
                       <div data-testid={`blind-review-r1-${botId}`} className="flex flex-col gap-1">
                         <div className="text-2xs font-medium text-muted-foreground">
                           {copy.r1Label}
@@ -546,7 +546,10 @@ export function GroupBlindReviewCard({
         </div>
       </div>
 
-      <div data-testid="blind-review-convergence-matrix">
+      <div
+        data-testid="blind-review-convergence-matrix"
+        className="border-t border-border/60 pt-3.5"
+      >
         <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5">
           <span className="text-xs font-medium text-foreground">{copy.matrixHeading}</span>
           <span className="text-2xs text-muted-foreground whitespace-nowrap">
@@ -557,7 +560,7 @@ export function GroupBlindReviewCard({
         </div>
 
         {matrixRows.some((r) => !r.isSealed) ? (
-          <div className="mb-3 rounded-xl bg-silan-mist px-3 py-2.5">
+          <div className="mb-3 border-b border-border/60 py-2.5">
             <SilanDeltaRangePlot
               rows={matrixRows
                 .filter((r) => !r.isSealed)
@@ -650,7 +653,7 @@ export function GroupBlindReviewCard({
       {review.synthesis ? (
         <div
           data-testid="blind-review-synthesis"
-          className="flex flex-col gap-3.5 rounded-xl bg-silan-mist p-4"
+          className="flex flex-col gap-3.5 border-t border-border/60 pt-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-medium text-foreground">
@@ -702,8 +705,14 @@ export function GroupBlindReviewCard({
           {review.synthesis.needsOwnerDecision ? (
             <div data-testid="blind-review-owner-decision" className="flex flex-col gap-2 pt-1">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-silan-ochre-foreground">
-                  {copy.ownerDecisionHeading} · {review.synthesis.needsOwnerDecision.summary}
+                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-silan-ochre"
+                  />
+                  <span>
+                    {copy.ownerDecisionHeading} · {review.synthesis.needsOwnerDecision.summary}
+                  </span>
                 </span>
                 {review.synthesis.needsOwnerDecision.chosenOptionId ? (
                   <span className="text-2xs font-medium text-silan-ok">
@@ -712,17 +721,15 @@ export function GroupBlindReviewCard({
                 ) : null}
               </div>
 
-              <div className="flex flex-col gap-1.5">
+              <div className="divide-y divide-border/60 border-t border-border/60">
                 {review.synthesis.needsOwnerDecision.options.map((opt) => {
                   const chosen = review.synthesis?.needsOwnerDecision?.chosenOptionId === opt.id;
                   return (
                     <div
                       key={opt.id}
                       className={cn(
-                        "flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5 transition-colors",
-                        chosen
-                          ? "bg-(--silan-paper) ring-1 ring-border"
-                          : "bg-(--silan-paper)/70 hover:bg-(--silan-paper)",
+                        "flex flex-wrap items-center justify-between gap-3 px-2.5 py-2.5 transition-colors",
+                        chosen ? "bg-silan-row-on" : "hover:bg-silan-row",
                       )}
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-2.5">

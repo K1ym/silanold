@@ -1,6 +1,5 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useParams } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   getAddProjectInitialQuery,
@@ -24,7 +23,6 @@ import { useId, useState } from "react";
 import { T, useGT, Var } from "gt-react";
 import { create } from "zustand";
 
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useAddProjectTargets } from "../hooks/useAddProjectTargets";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
@@ -35,7 +33,6 @@ import {
   isDefaultCopiedFile,
 } from "../lib/addProjectToMachine";
 import { formatBytes } from "../lib/formatBytes";
-import { seedDraftModelSelection } from "../lib/seedDraftModelSelection";
 import { newProjectId } from "../lib/utils";
 import { readProject, subscribeProject, useProject } from "../state/entities";
 import { useEnvironments } from "../state/environments";
@@ -101,7 +98,6 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
   const id = useId();
   const project = useProject(request.projectRef);
   const handleNewThread = useNewThreadHandler();
-  const { draftId: routeDraftId } = useParams({ strict: false });
   const { environments } = useEnvironments();
   const targets = useAddProjectTargets(project, useLogicalProjectEnvironments(project, false));
   const [targetId, setTargetId] = useState(request.targetEnvironmentId);
@@ -188,27 +184,8 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
   };
 
   // Lands the user on the new machine right away; its composer shows the clone
-  // and holds sends until it finishes. A draft open on the source project moves
-  // over with whatever was typed in it.
+  // and holds sends until it finishes.
   const openClonedProject = (targetRef: ScopedProjectRef) => {
-    const drafts = useComposerDraftStore.getState();
-    const draftId = routeDraftId as DraftId | undefined;
-    const draft = draftId ? drafts.getDraftSession(draftId) : null;
-    if (
-      draftId &&
-      draft &&
-      !draft.promotedTo &&
-      draft.environmentId === request.projectRef.environmentId &&
-      draft.projectId === request.projectRef.projectId
-    ) {
-      drafts.setDraftThreadContext(draftId, {
-        projectRef: targetRef,
-        environmentSelection: "manual",
-        loadBalancedEnvironmentId: null,
-      });
-      seedDraftModelSelection(draftId, targetRef);
-      return;
-    }
     void handleNewThread(targetRef);
   };
 

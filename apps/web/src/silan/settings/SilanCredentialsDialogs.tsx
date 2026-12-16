@@ -542,14 +542,20 @@ export function RotateCredentialDialog({
         >
           <DialogPanel>
             {credential ? (
-              <div className="rounded-lg border-l-2 border-silan-ochre bg-silan-mist px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                <T>
-                  Current digest:{" "}
-                  <span data-silan-settings-mono="" className="text-foreground">
-                    <Var>{formatCredentialDigest(credential)}</Var>
-                  </span>
-                  . Submitting a new value immediately overwrites the previous encrypted file.
-                </T>
+              <div className="flex items-start gap-2 rounded-lg bg-silan-mist px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className="mt-1.5 size-1.5 shrink-0 rounded-full bg-silan-ochre"
+                />
+                <span>
+                  <T>
+                    Current digest:{" "}
+                    <span data-silan-settings-mono="" className="text-foreground">
+                      <Var>{formatCredentialDigest(credential)}</Var>
+                    </span>
+                    . Submitting a new value immediately overwrites the previous encrypted file.
+                  </T>
+                </span>
               </div>
             ) : null}
 
@@ -705,11 +711,17 @@ export function ChangeCredentialScopeDialog({
             ))}
           </RadioGroup>
 
-          <div className="rounded-lg border-l-2 border-silan-ochre bg-silan-mist px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-            <T>
-              Narrowing the scope prevents MCP servers and Bots in other spaces from resolving this
-              credential.
-            </T>
+          <div className="flex items-start gap-2 rounded-lg bg-silan-mist px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 size-1.5 shrink-0 rounded-full bg-silan-ochre"
+            />
+            <span>
+              <T>
+                Narrowing the scope prevents MCP servers and Bots in other spaces from resolving
+                this credential.
+              </T>
+            </span>
           </div>
 
           {errorMessage ? (
@@ -826,8 +838,9 @@ export function RevokeCredentialDialog({
         </DialogHeader>
 
         <DialogPanel>
-          <div className="space-y-1.5 rounded-lg border-l-2 border-silan-danger bg-silan-mist px-3 py-2.5 text-xs leading-relaxed">
-            <div className="font-medium text-foreground">
+          <div className="space-y-1.5 rounded-lg bg-silan-mist px-3 py-2.5 text-xs leading-relaxed">
+            <div className="flex items-center gap-2 font-medium text-foreground">
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-silan-danger" />
               <T>What happens next</T>
             </div>
             <ul className="list-disc space-y-1 pl-4 text-muted-foreground">

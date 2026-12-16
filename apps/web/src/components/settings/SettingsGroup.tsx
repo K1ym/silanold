@@ -20,7 +20,7 @@ export function SettingsGroup({
         variant === "grouped" ? "rounded-xl bg-silan-mist dark:bg-silan-row" : "space-y-1",
         variant === "grouped" &&
           divided &&
-          "*:not-first:border-t *:not-first:border-border [&>[data-slot=settings-row]]:rounded-none",
+          "*:not-first:border-t *:not-first:border-border/60 [&>[data-slot=settings-row]]:rounded-none",
         className,
       )}
     />

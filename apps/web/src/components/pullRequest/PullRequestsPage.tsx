@@ -22,7 +22,6 @@ import type {
   PullRequestSummary,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 
@@ -191,14 +190,19 @@ function usePendingListEntries(
   );
 }
 
-export function PullRequestsPage() {
+/** Unmounted in Silan: the host owns the search state the page reads and writes. */
+export function PullRequestsPage({
+  search,
+  onSearchChange,
+}: {
+  readonly search: PullRequestsSearch;
+  readonly onSearchChange: (next: PullRequestsSearch) => void;
+}) {
   const gt = useGT();
   const resolve = useMessages();
-  const search = useSearch({ from: "/_chat/pull-requests" });
   const sort = search.sort ?? "ready";
   const statsPolicy: PullRequestStatsPolicy =
     sort === "ready" || sort === "largest" || sort === "smallest" ? "eager" : "visible";
-  const navigate = useNavigate({ from: "/pull-requests" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const [hostReads, setHostReads] = useState<ReadonlyMap<EnvironmentId, PullRequestHostRead>>(
     () => new Map(),
@@ -265,34 +269,29 @@ export function PullRequestsPage() {
   );
   const updateSearch = (patch: {
     [Key in keyof PullRequestsSearch]?: PullRequestsSearch[Key] | undefined;
-  }) =>
-    void navigate({
-      search: (previous: PullRequestsSearch): PullRequestsSearch => {
-        const next = { ...previous, ...patch };
-        return {
-          involvement: next.involvement ?? previous.involvement,
-          state: next.state ?? previous.state,
-          ...(next.sort && next.sort !== "ready" ? { sort: next.sort } : {}),
-          ...(next.repository ? { repository: next.repository } : {}),
-          ...(next.number ? { number: next.number } : {}),
-          ...(next.projectId ? { projectId: next.projectId } : {}),
-          ...(next.environmentId ? { environmentId: next.environmentId } : {}),
-          ...(next.host ? { host: next.host } : {}),
-          ...(next.selectedHost ? { selectedHost: next.selectedHost } : {}),
-          ...(next.selectedProjectId ? { selectedProjectId: next.selectedProjectId } : {}),
-          ...(next.selectedEnvironmentId
-            ? { selectedEnvironmentId: next.selectedEnvironmentId }
-            : {}),
-          ...(next.q ? { q: next.q } : {}),
-          ...(next.draft ? { draft: next.draft } : {}),
-          ...(next.review ? { review: next.review } : {}),
-          ...(next.checks ? { checks: next.checks } : {}),
-          ...(next.author ? { author: next.author } : {}),
-          ...(next.labels && next.labels.length > 0 ? { labels: next.labels } : {}),
-        };
-      },
-      replace: true,
+  }) => {
+    const previous = search;
+    const next = { ...previous, ...patch };
+    onSearchChange({
+      involvement: next.involvement ?? previous.involvement,
+      state: next.state ?? previous.state,
+      ...(next.sort && next.sort !== "ready" ? { sort: next.sort } : {}),
+      ...(next.repository ? { repository: next.repository } : {}),
+      ...(next.number ? { number: next.number } : {}),
+      ...(next.projectId ? { projectId: next.projectId } : {}),
+      ...(next.environmentId ? { environmentId: next.environmentId } : {}),
+      ...(next.host ? { host: next.host } : {}),
+      ...(next.selectedHost ? { selectedHost: next.selectedHost } : {}),
+      ...(next.selectedProjectId ? { selectedProjectId: next.selectedProjectId } : {}),
+      ...(next.selectedEnvironmentId ? { selectedEnvironmentId: next.selectedEnvironmentId } : {}),
+      ...(next.q ? { q: next.q } : {}),
+      ...(next.draft ? { draft: next.draft } : {}),
+      ...(next.review ? { review: next.review } : {}),
+      ...(next.checks ? { checks: next.checks } : {}),
+      ...(next.author ? { author: next.author } : {}),
+      ...(next.labels && next.labels.length > 0 ? { labels: next.labels } : {}),
     });
+  };
 
   const clearedSelection = {
     repository: undefined,

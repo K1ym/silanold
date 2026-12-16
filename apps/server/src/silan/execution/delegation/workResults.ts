@@ -63,10 +63,12 @@ export function makeWorkResults({
     ) {
       const { work, row, result } = yield* loadResult(authorize, input);
       const owner = yield* authorize;
-      const directory = yield* policy.resultDirectory(owner, work.id, row.directory);
+      const directory = yield* policy.resultDirectory(owner, work.id, row.directory, {
+        allowCompleted: true,
+      });
       const file = yield* SilanResultVerifier.readWorkFile(directory, result.files, input.path);
       yield* loadResult(authorize, input);
-      yield* policy.readApproval(owner, work.id);
+      yield* policy.readApproval(owner, work.id, { allowCompleted: true });
       if (work.credentialBindings !== undefined && work.credentialBindings.length > 0) {
         const redactionSecrets = yield* loadRedactionSecrets(owner, work, row.delegation.threadId);
         if (redactionSecrets.length > 0) {
@@ -123,7 +125,9 @@ export function makeWorkResults({
           return criteria;
         }
         const owner = yield* authorize;
-        const directory = yield* policy.resultDirectory(owner, work.id, row.directory, accepting);
+        const directory = yield* policy.resultDirectory(owner, work.id, row.directory, {
+          allowExpired: accepting,
+        });
         return yield* SilanResultVerifier.verifyCriteria(
           directory,
           result.files,
@@ -141,7 +145,7 @@ export function makeWorkResults({
           const { work, row, result } = yield* loadResult(authorize, input);
           const rawCriteria = yield* prepared;
           if (!rawCriteria) return yield* Effect.die("Missing Silan Work verification");
-          if (!rejecting) yield* policy.readApproval(owner, work.id, accepting);
+          if (!rejecting) yield* policy.readApproval(owner, work.id, { allowExpired: accepting });
           const redactionSecrets =
             (work.credentialBindings?.length ?? 0) > 0
               ? yield* loadRedactionSecrets(owner, work, row.delegation.threadId)

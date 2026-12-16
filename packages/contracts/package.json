@@ -59,6 +59,42 @@
       "types": "./src/silan/protocol.ts",
       "import": "./src/silan/protocol.ts"
     },
+    "./silan/modelProtocol": {
+      "types": "./src/silan/modelProtocol.ts",
+      "import": "./src/silan/modelProtocol.ts"
+    },
+    "./silan/modelCatalog": {
+      "types": "./src/silan/modelCatalog.ts",
+      "import": "./src/silan/modelCatalog.ts"
+    },
+    "./silan/inference": {
+      "types": "./src/silan/inference.ts",
+      "import": "./src/silan/inference.ts"
+    },
+    "./silan/runProtocol": {
+      "types": "./src/silan/runProtocol.ts",
+      "import": "./src/silan/runProtocol.ts"
+    },
+    "./silan/consolidation": {
+      "types": "./src/silan/consolidation.ts",
+      "import": "./src/silan/consolidation.ts"
+    },
+    "./silan/credentialSchemas": {
+      "types": "./src/silan/credentialSchemas.ts",
+      "import": "./src/silan/credentialSchemas.ts"
+    },
+    "./silan/queue": {
+      "types": "./src/silan/queue.ts",
+      "import": "./src/silan/queue.ts"
+    },
+    "./silan/workProposal": {
+      "types": "./src/silan/workProposal.ts",
+      "import": "./src/silan/workProposal.ts"
+    },
+    "./silan/workValidationReceipts": {
+      "types": "./src/silan/workValidationReceipts.ts",
+      "import": "./src/silan/workValidationReceipts.ts"
+    },
     "./settings": {
       "types": "./src/settings.ts",
       "import": "./src/settings.ts"

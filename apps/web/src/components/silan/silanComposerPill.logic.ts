@@ -111,14 +111,93 @@ export function isSilanComposerExpanded(input: {
   );
 }
 
-/** Formats raw model ids concisely for the composer pill while keeping vendor names clear. */
-export function formatSilanComposerModelLabel(modelId: string): string {
-  const trimmed = modelId.trim();
+const MODEL_BRAND_TOKENS: Readonly<Record<string, string>> = {
+  gpt: "GPT",
+  deepseek: "DeepSeek",
+  openai: "OpenAI",
+  chatgpt: "ChatGPT",
+  glm: "GLM",
+  qwq: "QwQ",
+  vl: "VL",
+  ai: "AI",
+  xl: "XL",
+  it: "IT",
+  hd: "HD",
+  fp8: "FP8",
+  bf16: "BF16",
+};
+
+const HYPHENATED_BRAND_PREFIXES = new Set(["GPT", "GLM"]);
+
+function formatModelSlugToken(token: string): string {
+  const mapped = MODEL_BRAND_TOKENS[token];
+  if (mapped !== undefined) return mapped;
+  if (/^o\d+$/.test(token) || /^\d+o$/.test(token) || /^\d+(?:\.\d+)*$/.test(token)) {
+    return token;
+  }
+  if (/^\d+(?:\.\d+)?[bmk]$/.test(token)) {
+    return `${token.slice(0, -1)}${token.slice(-1).toUpperCase()}`;
+  }
+  if (/^[rvkz]\d+(?:\.\d+)?$/.test(token)) {
+    return `${token.slice(0, 1).toUpperCase()}${token.slice(1)}`;
+  }
+  return `${token.slice(0, 1).toUpperCase()}${token.slice(1)}`;
+}
+
+/** Humanizes raw hyphen/slash model slugs while leaving already-formatted labels untouched. */
+export function formatSilanModelDisplayLabel(idOrLabel: string): string {
+  const trimmed = idOrLabel.trim();
   if (!trimmed) return "";
+  if (/\s/.test(trimmed)) return trimmed;
+
   const slashIndex = trimmed.lastIndexOf("/");
-  return slashIndex >= 0 && slashIndex < trimmed.length - 1
-    ? trimmed.slice(slashIndex + 1)
-    : trimmed;
+  const base =
+    slashIndex >= 0 && slashIndex < trimmed.length - 1 ? trimmed.slice(slashIndex + 1) : trimmed;
+  if (/[A-Z]/.test(base)) return base;
+
+  const withoutDate = base.replace(/[-_](?:(?:19|20)\d{6}|(?:19|20)\d{2}-\d{2}-\d{2})$/, "");
+  const rawTokens = (withoutDate || base).split(/[-_:]+/).filter((token) => token.length > 0);
+  if (rawTokens.length === 0) return base;
+
+  const mergedTokens: string[] = [];
+  for (let i = 0; i < rawTokens.length; i += 1) {
+    const current = rawTokens[i]!;
+    const next = rawTokens[i + 1];
+    if (
+      next !== undefined &&
+      ((/^(?:0|[1-9]\d?)$/.test(current) && /^(?:0|[1-9]\d?)$/.test(next)) ||
+        (/^v\d$/.test(current) && /^\d$/.test(next)))
+    ) {
+      mergedTokens.push(`${current}.${next}`);
+      i += 1;
+    } else {
+      mergedTokens.push(current);
+    }
+  }
+
+  const formatted = mergedTokens.map(formatModelSlugToken);
+  let output = "";
+  for (let i = 0; i < formatted.length; i += 1) {
+    const part = formatted[i]!;
+    if (i === 0) {
+      output = part;
+      continue;
+    }
+    const prev = formatted[i - 1]!;
+    const joiner = HYPHENATED_BRAND_PREFIXES.has(prev) && /^\d/.test(part) ? "-" : " ";
+    output += `${joiner}${part}`;
+  }
+  return output;
+}
+
+/** Formats raw model ids concisely for the composer pill while keeping vendor names clear. */
+export function formatSilanComposerModelLabel(modelId: string, explicitLabel?: string): string {
+  const trimmedId = modelId.trim();
+  const trimmedLabel = explicitLabel?.trim() ?? "";
+  if (trimmedLabel && trimmedLabel !== trimmedId) {
+    return formatSilanModelDisplayLabel(trimmedLabel);
+  }
+  return formatSilanModelDisplayLabel(trimmedId);
 }
 
 /**

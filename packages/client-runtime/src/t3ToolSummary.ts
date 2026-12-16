@@ -1122,40 +1122,6 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
-    case "theme-read": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg(
-              "{count, plural, one {Checked themes {count} time} other {Checked themes {count} times}}",
-              { count },
-            ),
-          )
-        : resolve(
-            msg(
-              "{count, plural, one {Tried to check themes {count} time} other {Tried to check themes {count} times}}",
-              { count },
-            ),
-          );
-      break;
-    }
-    case "theme-set": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg(
-              "{count, plural, one {Set the theme {count} time} other {Set the theme {count} times}}",
-              { count },
-            ),
-          )
-        : resolve(
-            msg(
-              "{count, plural, one {Tried to set the theme {count} time} other {Tried to set the theme {count} times}}",
-              { count },
-            ),
-          );
-      break;
-    }
     case "environment-links": {
       const count = selected.length;
       label = done

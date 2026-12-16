@@ -3,7 +3,7 @@ import {
   type SilanSidebarGroupRow,
   type SilanSidebarProjectChild,
 } from "@t3tools/client-runtime/state/silan";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts";
 import type { SilanBotId } from "@t3tools/contracts/silan/bots";
 import type {
   SilanConversation,
@@ -90,8 +90,7 @@ function formatSpaceHoverSummary(
 }
 
 export interface SidebarSpacesSectionProps {
-  readonly environmentId: EnvironmentId | null;
-  readonly pathname: string;
+  readonly activeWorkThreadId: ThreadId | null;
   readonly onSilanRoute: boolean;
   readonly isNotesRoute: boolean;
   readonly isMobile: boolean;
@@ -161,8 +160,7 @@ export interface SidebarSpacesSectionProps {
 }
 
 export function SidebarSpacesSection({
-  environmentId,
-  pathname,
+  activeWorkThreadId,
   onSilanRoute,
   isNotesRoute,
   isMobile,
@@ -477,10 +475,7 @@ export function SidebarSpacesSection({
                           : child.jump.kind === "bot"
                             ? activeCompanion?.kind === "bot" &&
                               activeCompanion.botId === child.jump.botId
-                            : environmentId !== null &&
-                              (pathname === `/${environmentId}/${child.jump.threadId}` ||
-                                pathname ===
-                                  `/${encodeURIComponent(environmentId)}/${encodeURIComponent(child.jump.threadId)}`);
+                            : activeWorkThreadId === child.jump.threadId;
                       const rowButton = (
                         <button
                           key={child.key}

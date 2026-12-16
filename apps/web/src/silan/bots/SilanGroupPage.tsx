@@ -700,7 +700,6 @@ export function SilanGroupPage({
                           <GroupBotStreamEntryView
                             key={key}
                             environmentId={environmentId}
-                            groupId={group.id}
                             assignment={assignment}
                             turnItems={[]}
                             bot={memberBot}
@@ -712,6 +711,12 @@ export function SilanGroupPage({
                             knownMentionNames={knownMentionNames}
                             silanUserTexts={silanUserTexts}
                             onOpenDiffInPanel={() => openAssignmentInPanel(assignment, "diff")}
+                            onExpandInPanel={() => {
+                              openAssignmentInPanel(assignment, "steps");
+                              if (hostRef) {
+                                useRightPanelStore.getState().setMaximized(hostRef, true);
+                              }
+                            }}
                           />
                         );
                       }}

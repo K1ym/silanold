@@ -1,5 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveSilanNowFeaturedBotId,
   resolveSilanSidebarBots,
@@ -31,7 +30,11 @@ import { SILAN_PINNED_TOPICS_STORAGE_KEY } from "../../components/silan/SilanRig
 import { useSidebar } from "../../components/ui/sidebar";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
-import { useRightPanelStore } from "../../rightPanelStore";
+import {
+  selectThreadRightPanelState,
+  silanTopicPanelRef,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { startNewSilanTopic } from "../../shortcuts/silanShortcutNavigation";
 import { useEnvironmentQuery } from "../../state/query";
 import { silan } from "../../state/silan";
@@ -58,7 +61,6 @@ import {
   setSilanActivePanel,
   useSilanShellEnvironmentState,
 } from "./silanShellState";
-import { recordSilanExpandToThread } from "./silanThreadReturn";
 import { SidebarBotsAndGroupsSection } from "./SidebarBotsAndGroupsSection";
 import { SidebarSpacesSection } from "./SidebarSpacesSection";
 import { useSidebarActions } from "./useSidebarActions";
@@ -135,6 +137,16 @@ export function SilanSidebarList() {
     delegatedUnderParentKeys,
     nowState,
   } = useSilanShellEnvironmentState();
+  const activeWorkThreadId = useRightPanelStore((state) => {
+    if (!onSilanRoute || environmentId === null) return null;
+    const panel = selectThreadRightPanelState(
+      state.byThreadKey,
+      silanTopicPanelRef(environmentId, activeConversationId ?? null),
+    );
+    if (!panel.isOpen) return null;
+    const active = panel.surfaces.find((surface) => surface.id === panel.activeSurfaceId);
+    return active?.kind === "silan-work" ? (active.threadId ?? null) : null;
+  });
 
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
@@ -391,26 +403,28 @@ export function SilanSidebarList() {
     closeMobile();
     if (child.jump.kind === "thread") {
       if (environmentId === null) return;
-      if (child.jump.conversationId !== undefined) {
+      const conversationId = child.jump.conversationId ?? activeConversationId;
+      if (conversationId !== undefined) {
         rememberSilanRouteSelection({
           explicitEnvironmentId,
           resolvedEnvironmentId: environmentId,
-          conversationId: child.jump.conversationId,
+          conversationId,
         });
       }
-      const originConversationId = child.jump.conversationId ?? activeConversationId;
-      recordSilanExpandToThread({
-        threadRef: scopeThreadRef(environmentId, child.jump.threadId),
-        origin: {
-          kind: "topic",
-          explicitEnvironmentId,
-          ...(originConversationId === undefined ? {} : { conversationId: originConversationId }),
-        },
-        scrollEnvironmentId: environmentId,
-      });
+      useRightPanelStore
+        .getState()
+        .openSilanWork(silanTopicPanelRef(environmentId, conversationId ?? null), {
+          workKey: `thread:${child.jump.threadId}`,
+          threadId: child.jump.threadId,
+          conversationId,
+          title: child.title,
+        });
       void navigate({
-        to: "/$environmentId/$threadId",
-        params: { environmentId, threadId: child.jump.threadId },
+        to: "/silan",
+        search: {
+          ...(explicitEnvironmentId === undefined ? {} : { environmentId: explicitEnvironmentId }),
+          ...(conversationId === undefined ? {} : { conversationId }),
+        },
       });
       return;
     }
@@ -575,8 +589,7 @@ export function SilanSidebarList() {
   return (
     <div data-silan-sidebar-list="" className={cn("flex flex-col", offline && "opacity-45")}>
       <SidebarSpacesSection
-        environmentId={environmentId}
-        pathname={pathname}
+        activeWorkThreadId={activeWorkThreadId}
         onSilanRoute={onSilanRoute}
         isNotesRoute={isNotesRoute}
         isMobile={isMobile}

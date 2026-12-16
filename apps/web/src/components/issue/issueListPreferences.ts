@@ -21,11 +21,6 @@ export interface IssueListPreferences {
   readonly order?: "created" | undefined;
 }
 
-const DEFAULT_ISSUE_LIST_PREFERENCES = {
-  who: "all",
-  status: "open",
-} as const satisfies IssueListPreferences;
-
 const STORAGE_KEY = "t3.issues.preferences";
 
 const BoundedPreference = Schema.String.check(Schema.isMaxLength(200));
@@ -40,7 +35,6 @@ export const IssueListPreferencesSchema = Schema.Struct({
   assignee: Schema.optional(BoundedPreference),
   order: Schema.optional(Schema.Literal("created")),
 });
-const decodePreferences = Schema.decodeUnknownOption(IssueListPreferencesSchema);
 
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -72,19 +66,6 @@ export function issueListPreferences(search: {
     ...(search.assignee ? { assignee: search.assignee } : {}),
     ...(search.order ? { order: search.order } : {}),
   };
-}
-
-export function readIssueListPreferences(): IssueListPreferences {
-  try {
-    const raw = storage()?.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_ISSUE_LIST_PREFERENCES;
-    const decoded = decodePreferences(JSON.parse(raw));
-    return decoded._tag === "Some"
-      ? issueListPreferences(decoded.value)
-      : DEFAULT_ISSUE_LIST_PREFERENCES;
-  } catch {
-    return DEFAULT_ISSUE_LIST_PREFERENCES;
-  }
 }
 
 export function writeIssueListPreferences(preferences: IssueListPreferences): void {

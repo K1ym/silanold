@@ -285,7 +285,7 @@ describe("CommandPalette open intents", () => {
     openCommandPalette({ query: "Acme" });
     await page.getByRole("option", { name: /Acme/ }).first().click();
 
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/silan"));
   });
 
   it("starts a thread in an open copy when the current project's copy is archived", async () => {

@@ -91,11 +91,7 @@ it.each([
     { router: "/environment:test/parent" },
   );
   await screen.getByRole("button", { name: link, exact: true }).click();
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe(
-      `/${encodeURIComponent(childEnvironmentId)}/child`,
-    ),
-  );
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/silan"));
 });
 
 function RestoreBranchHarness(props: {

@@ -9,8 +9,6 @@ import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
-import { ChatHeaderLeadingActionContext } from "./chat/ChatHeader";
-import { SilanBackToChatButton } from "./silan/SilanBackToChatButton";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
@@ -23,9 +21,9 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
 import {
-  buildThreadRouteParams,
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
+  SILAN_SHELL_ROUTE,
   type ThreadRouteTarget,
 } from "../threadRoutes";
 
@@ -159,7 +157,6 @@ export function ThreadRouteView({
   }, [background, bootstrapComplete, environmentHasAnyThreads, navigate, renderState, target]);
 
   let view: React.ReactNode = null;
-  let leadingAction: React.ReactNode = null;
   let redirect: React.ReactNode = null;
   if (target.kind === "draft") {
     if (
@@ -171,12 +168,6 @@ export function ThreadRouteView({
       // A draft whose thread is already live and hidden (mid-promotion): never mount it.
       redirect = <Navigate to="/" replace />;
     } else if (draftSession) {
-      leadingAction = (
-        <SilanBackToChatButton
-          environmentId={draftSession.environmentId}
-          threadId={draftSession.threadId}
-        />
-      );
       view = (
         <ChatView
           key={target.draftId}
@@ -192,21 +183,9 @@ export function ThreadRouteView({
       redirect = <Navigate to="/" replace />;
     } else if (draftRedirect && hidingAnywhere && draftRedirectShell === null) {
       // While hiding, a thread outside the live list is judged by the server route, unmounted here.
-      redirect = (
-        <Navigate
-          to="/$environmentId/$threadId"
-          params={buildThreadRouteParams(draftRedirect)}
-          replace
-        />
-      );
+      redirect = <Navigate {...SILAN_SHELL_ROUTE} replace />;
     } else if (draftRedirect) {
       // Same slot and key as the server route renders, so the swap keeps this instance.
-      leadingAction = (
-        <SilanBackToChatButton
-          environmentId={draftRedirect.environmentId}
-          threadId={draftRedirect.threadId}
-        />
-      );
       view = (
         <ChatView
           key={target.draftId}
@@ -215,13 +194,7 @@ export function ThreadRouteView({
           routeKind="server"
         />
       );
-      redirect = (
-        <Navigate
-          to="/$environmentId/$threadId"
-          params={buildThreadRouteParams(draftRedirect)}
-          replace
-        />
-      );
+      redirect = <Navigate {...SILAN_SHELL_ROUTE} replace />;
     } else {
       redirect = <Navigate to="/" replace />;
     }
@@ -231,12 +204,6 @@ export function ThreadRouteView({
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
-    leadingAction = (
-      <SilanBackToChatButton
-        environmentId={target.threadRef.environmentId}
-        threadId={target.threadRef.threadId}
-      />
-    );
     view = (
       <ChatView
         key={nextHandoffKey?.key}
@@ -257,11 +224,7 @@ export function ThreadRouteView({
       inert={background}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>
-          <ChatHeaderLeadingActionContext value={leadingAction}>
-            {view}
-          </ChatHeaderLeadingActionContext>
-        </HiddenThreadContext>
+        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

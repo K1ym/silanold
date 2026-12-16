@@ -256,14 +256,21 @@ export function makeWorkPolicyRecords({
   const readApproval = Effect.fn("SilanWorkPolicy.readApproval")(function* (
     owner: SilanOwner,
     workId: SilanWorkId,
-    allowExpired = false,
+    options?: {
+      readonly allowExpired?: boolean;
+      readonly allowCompleted?: boolean;
+    },
   ) {
     const row = yield* readOwned(owner, workId);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const { work } = row;
-    const status = allowExpired ? work.status : visibleWork(work, now).status;
+    const status = options?.allowExpired ? work.status : visibleWork(work, now).status;
     if (status === "expired") return yield* fail("expired");
-    if (status !== "approved" || !row.approvedHash || !row.sandboxIdentity) {
+    if (
+      (status !== "approved" && !(options?.allowCompleted && status === "completed")) ||
+      !row.approvedHash ||
+      !row.sandboxIdentity
+    ) {
       return yield* fail("notApproved");
     }
     const conversation = yield* store.readConversation(owner, work.conversationId);

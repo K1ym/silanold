@@ -41,7 +41,7 @@ import { readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
-import { resolveThreadRouteTarget } from "../threadRoutes";
+import { resolveThreadRouteTarget, SILAN_SHELL_ROUTE } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings } from "./useSettings";
 import { getLocalStorageItem, useLocalStorage } from "./useLocalStorage";
@@ -233,18 +233,14 @@ export function createNewThreadHandler(router: AnyRouter) {
     const logicalProjectKey = project
       ? deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings)
       : scopedProjectKey(projectRef);
-    // Another opener (home's own first-project draft) may have reached this project's draft first.
-    // Matches lag the location during a navigation, so compare against the location.
+    // Another opener may have navigated to the Silan shell for this project's draft first.
     const resultIfAbandoned = () => {
       const draft = getDraftSessionByLogicalProjectKey(logicalProjectKey);
       if (draft === null || draft.promotedTo != null || readProject(projectRef) === null) {
         return null;
       }
-      const draftHref = router.buildLocation({
-        to: "/draft/$draftId",
-        params: { draftId: draft.draftId },
-      }).href;
-      return router.state.location.href === draftHref
+      const shellHref = router.buildLocation(SILAN_SHELL_ROUTE).href;
+      return router.state.location.href === shellHref
         ? { draftId: draft.draftId, threadId: draft.threadId }
         : null;
     };
@@ -361,11 +357,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         ) {
           return opened;
         }
-        await router.navigate({
-          to: "/draft/$draftId",
-          params: { draftId: emptyStoredDraftThread.draftId },
-          replace: options?.replace ?? false,
-        });
+        await router.navigate({ ...SILAN_SHELL_ROUTE, replace: options?.replace ?? false });
         return opened;
       })();
     }
@@ -422,11 +414,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           ...pickExplicitWorkspaceOptions(options),
         });
         seedPrompt(racedDraft.draftId);
-        await router.navigate({
-          to: "/draft/$draftId",
-          params: { draftId: racedDraft.draftId },
-          replace: options?.replace ?? false,
-        });
+        await router.navigate({ ...SILAN_SHELL_ROUTE, replace: options?.replace ?? false });
         return { draftId: racedDraft.draftId, threadId: racedDraft.threadId };
       }
       setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, draftId, {
@@ -450,11 +438,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
       }
       seedPrompt(draftId);
-      await router.navigate({
-        to: "/draft/$draftId",
-        params: { draftId },
-        replace: options?.replace ?? false,
-      });
+      await router.navigate({ ...SILAN_SHELL_ROUTE, replace: options?.replace ?? false });
       return { draftId, threadId };
     })();
   };

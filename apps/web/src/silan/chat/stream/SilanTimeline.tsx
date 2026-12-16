@@ -408,7 +408,7 @@ export function SilanTimeline({
         data-workspace-focus-default=""
         data-silan-conversation-environment={environmentId}
         data-silan-conversation-viewport={conversationId ?? ""}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both outline-none"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both scroll-pt-6 outline-none sm:scroll-pt-8"
         ref={viewport}
         onWheel={clearPendingRestore}
         onTouchMove={clearPendingRestore}
@@ -424,7 +424,7 @@ export function SilanTimeline({
                 "calc(var(--silan-stage-px, 1rem) + var(--chat-lane-inset-end, 0px))",
             } as CSSProperties
           }
-          className="min-h-full py-6 sm:py-8"
+          className="min-h-full pt-6 pb-6 sm:pt-8 sm:pb-8"
         >
           <div className="mx-auto flex min-h-full w-full max-w-(--silan-stage-max-w) flex-col gap-6">
             {more ? (

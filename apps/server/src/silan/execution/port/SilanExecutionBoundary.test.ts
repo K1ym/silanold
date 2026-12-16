@@ -71,6 +71,7 @@ const collectTsFiles = (
 const isBusinessSilanFile = (silanRelative: string): boolean => {
   if (silanRelative.endsWith(".test.ts") || silanRelative.endsWith(".test.tsx")) return false;
   if (silanRelative.startsWith("execution/port/")) return false;
+  if (silanRelative.startsWith("ports/")) return false;
   return true;
 };
 
@@ -91,6 +92,7 @@ it.effect(
       expect(businessFiles.length).toBeGreaterThan(0);
 
       const engineViolations: string[] = [];
+      const hostEscapeViolations: string[] = [];
       const projectServiceViolations: string[] = [];
       const matchedAllowlist = new Set<string>();
 
@@ -101,7 +103,11 @@ it.effect(
           if (!specifier.startsWith(".")) continue;
           const resolved = path.resolve(path.dirname(filePath), specifier);
           const serverRelative = toPosix(path.relative(serverSrcDir, resolved));
+          const silanEscape = toPosix(path.relative(silanDir, resolved));
 
+          if (silanEscape.startsWith("..") || path.isAbsolute(silanEscape)) {
+            hostEscapeViolations.push(`${silanRelative} -> ${specifier} (${serverRelative})`);
+          }
           if (FORBIDDEN_ENGINE_PREFIXES.some((prefix) => serverRelative.startsWith(prefix))) {
             engineViolations.push(`${silanRelative} -> ${specifier} (${serverRelative})`);
           }
@@ -119,6 +125,10 @@ it.effect(
       }
 
       expect(engineViolations).toEqual([]);
+      expect(
+        hostEscapeViolations,
+        "silan business modules must route host imports through ports/HostPort.ts or execution/port/",
+      ).toEqual([]);
       expect(projectServiceViolations).toEqual([]);
       expect([...matchedAllowlist].toSorted()).toEqual(
         [...LEGACY_PROJECT_SERVICE_ALLOWLIST].toSorted(),
@@ -258,9 +268,6 @@ const SILAN_WEB_RATCHET_DIRS = ["apps/web/src/silan", "apps/web/src/components/s
 
 // Shrink-only caps for pre-existing Silan frontend files over 1,000 lines (D-14).
 const SILAN_WEB_LINE_RATCHET: Readonly<Record<string, number>> = {
-  "apps/web/src/components/silan/SilanGroupDetailsCard.tsx": 1184,
-  "apps/web/src/silan/her/SilanHerPage.tsx": 3087,
-  "apps/web/src/silan/notes/silanNotes.logic.ts": 1034,
   "apps/web/src/silan/settings/silanUsage.logic.ts": 1080,
 };
 

@@ -227,7 +227,7 @@ export function SettingsSection({
           className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 sm:px-4"
         >
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
+            <h2 className="flex min-h-7 items-center gap-2 text-base font-medium text-foreground">
               {icon}
               {title}
             </h2>
@@ -526,7 +526,14 @@ export function SettingsPageContainer({
           className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
           data-settings-page-scroll
         >
-          <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+          <WorkspacePageContainer
+            width={width}
+            className={cn(
+              "gap-8",
+              width === "readable" && "max-w-[calc(var(--silan-stage-max-w)+4.25rem)]",
+              className,
+            )}
+          >
             {children}
           </WorkspacePageContainer>
         </div>

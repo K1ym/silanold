@@ -62,7 +62,6 @@ vi.mock(import("../ui/toast"), async (original) => {
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
 const childPath = `/${childEnvironmentId}/${childThreadId}`;
-const parentPath = `/${parentEnvironmentId}/parent-thread`;
 
 const live = { _tag: "Success", value: { "parent-thread": "Parent" } };
 const deleted = { _tag: "Success", value: {} };
@@ -110,10 +109,10 @@ it.each([
   expect(screen.router?.state.location.pathname).toBe(childPath);
 });
 
-it("opens a remote parent this client has not loaded", async () => {
+it("opens the Silan shell for a remote parent this client has not loaded", async () => {
   await using screen = await renderChild(live);
   await parentRow(screen).click();
-  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(parentPath));
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/silan"));
   expect(toast).not.toHaveBeenCalled();
 });
 
@@ -124,15 +123,15 @@ it("leaves the user where they went when the parent read answers late", async ()
   });
   await using screen = await renderChild(late, deleted);
   await parentRow(screen).click();
-  await screen.router?.navigate({ to: "/new" });
+  await screen.router?.navigate({ to: "/inbox" });
   await act(async () => {
     answerLate(live);
     await late;
   });
   expect(toast).not.toHaveBeenCalled();
-  expect(screen.router?.latestLocation.pathname).toBe("/new");
+  expect(screen.router?.latestLocation.pathname).toBe("/inbox");
   await parentRow(screen).click();
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
-  expect(screen.router?.latestLocation.pathname).toBe("/new");
+  expect(screen.router?.latestLocation.pathname).toBe("/inbox");
 });

@@ -53,17 +53,6 @@ function createSettingsRouter(initialEntry = "/settings/general") {
     path: "scheduled-tasks",
     validateSearch: validateScheduledTasksSearch,
   });
-  const legacyProject = createRoute({
-    getParentRoute: () => root,
-    path: "projects/$projectKey",
-    beforeLoad: ({ params }) => {
-      throw redirect({
-        to: "/settings/projects",
-        search: { project: params.projectKey, machine: undefined },
-        replace: true,
-      });
-    },
-  });
   return createRouter({
     routeTree: root.addChildren([
       settings.addChildren([
@@ -74,7 +63,6 @@ function createSettingsRouter(initialEntry = "/settings/general") {
         providers,
         scheduledTasks,
       ]),
-      legacyProject,
     ]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
   });
@@ -211,19 +199,6 @@ describe("settings scope navigation", () => {
     expect(reloaded.state.location.search).toEqual(checkoutSearch);
     await reloaded.navigate({ to: "/settings/integrations", hash: "agent-browser-access" });
     expect(reloaded.state.location.search).toEqual(checkoutSearch);
-  });
-
-  it("redirects legacy project links without carrying the prior checkout scope", async () => {
-    const router = createSettingsRouter();
-    await router.navigate({ to: "/settings/general", search: checkoutSearch });
-    await router.navigate({
-      to: "/projects/$projectKey",
-      params: { projectKey: "legacy-project" },
-    });
-    expect(router.state.redirect).not.toBeUndefined();
-    await router.navigate(router.state.redirect!.options);
-    expect(router.state.location.pathname).toBe("/settings/projects");
-    expect(router.state.location.search).toEqual({ project: "legacy-project" });
   });
 
   it("keeps scope through the settings index redirect", async () => {

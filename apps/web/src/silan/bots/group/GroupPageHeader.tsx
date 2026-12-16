@@ -137,7 +137,7 @@ export function GroupPageHeader({
           <h1 data-silan-display="" className="truncate text-sm font-medium text-foreground">
             {group.title}
           </h1>
-          <span data-silan-grp-role-tag="lead">
+          <span data-silan-grp-role-tag="lead" className="tabular-nums">
             {gt("{lead} leads · {count}", {
               lead: leadName,
               count: participantCount,
@@ -193,7 +193,7 @@ export function GroupPageHeader({
                   );
                 })}
               </span>
-              <span>{presenceSummaryText}</span>
+              <span className="tabular-nums">{presenceSummaryText}</span>
             </TooltipTrigger>
             <TooltipPopup side="bottom">{gt("Live member status")}</TooltipPopup>
           </Tooltip>

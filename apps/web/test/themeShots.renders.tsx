@@ -36,7 +36,7 @@ const themeModules = import.meta.glob<unknown>("../../../.t3/theme-shots/themes.
   import: "default",
 });
 
-// Same socket fake as appScenarios.renders.tsx.
+// The socket is the only fake layer; see ./fakeEnvironment.ts.
 vi.mock("../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),

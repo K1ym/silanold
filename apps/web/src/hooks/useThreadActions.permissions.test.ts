@@ -180,7 +180,7 @@ vi.mock("../localApi", () => ({
 }));
 vi.mock("../threadRoutes", () => ({
   resolveThreadRouteRef: () => null,
-  buildThreadRouteParams: (ref: ScopedThreadRef) => ref,
+  SILAN_SHELL_ROUTE: { to: "/silan" },
 }));
 vi.mock("../components/ui/toast", () => ({
   stackedThreadToast: (toast: unknown) => toast,

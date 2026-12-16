@@ -7590,6 +7590,26 @@ it.effect.each(["accept", "reject", "accept after failure"] as const)(
             })
             .pipe(Effect.flip),
         ).toMatchObject({ reason: "invalidResultState" });
+        // A decided Work keeps its sandbox readable: completed results still
+        // serve recorded file previews even past the approval's expiry, while
+        // the path scope check holds.
+        expect(accepted.work.status).toBe("completed");
+        const afterDecision = yield* service.readFile(authorize, {
+          ...decideInput,
+          expectedRevision: accepted.work.revision,
+          path: "summary.txt",
+        });
+        expect(afterDecision.sha256).toBe(preview.sha256);
+        expect(afterDecision.text).toContain("Books totaled 2.");
+        expect(
+          yield* service
+            .readFile(authorize, {
+              ...decideInput,
+              expectedRevision: accepted.work.revision,
+              path: "../inputs/1.txt",
+            })
+            .pipe(Effect.flip),
+        ).toMatchObject({ reason: "invalidScope" });
       }).pipe(Effect.provide(harness.layer));
     }),
 );

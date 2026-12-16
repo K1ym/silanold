@@ -706,7 +706,7 @@ export function SilanTraceExpandedItem({
       return <SilanThoughtMarkdown text={item.text} />;
     case "hiddenReasoning":
       return (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground/80">
           <T>No visible reasoning was returned for this turn.</T>
         </p>
       );
@@ -717,7 +717,7 @@ export function SilanTraceExpandedItem({
         done: { icon: CheckIcon, label: gt("Done", { $context: "silan turn trace done" }) },
       };
       return (
-        <ol aria-label={gt("Run plan")} className="space-y-1 text-xs text-muted-foreground">
+        <ol aria-label={gt("Run plan")} className="space-y-1 text-xs text-muted-foreground/80">
           {item.steps.map(({ step, status }, index) => {
             const { icon: Icon, label } = statuses[status];
             return (
@@ -732,7 +732,9 @@ export function SilanTraceExpandedItem({
                   )}
                 />
                 <span className="sr-only">{label} </span>
-                <span className={cn(status === "in_progress" && "font-medium text-foreground")}>
+                <span
+                  className={cn(status === "in_progress" && "font-medium text-muted-foreground")}
+                >
                   {step}
                 </span>
               </li>
@@ -743,8 +745,8 @@ export function SilanTraceExpandedItem({
     }
     case "recovery":
       return (
-        <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">
+        <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground/80">
+          <span className="font-medium text-muted-foreground">
             <T>Recovered after restart</T>
           </span>
           <span>
@@ -760,14 +762,14 @@ export function SilanTraceExpandedItem({
       );
     case "budget":
       return (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground/80">
           <T>The response reached its generation limit.</T>
         </p>
       );
     case "step":
       return (
         <div>
-          <div className="flex min-h-6 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="flex min-h-5.5 flex-wrap items-center gap-1.5 text-xs text-muted-foreground/80">
             {item.status === "running" ? (
               <span data-silan-spin-ring="" aria-hidden="true" className="size-3 shrink-0" />
             ) : item.status === "error" ? (
@@ -775,12 +777,12 @@ export function SilanTraceExpandedItem({
             ) : (
               <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-silan-ok" />
             )}
-            <span className="font-medium text-foreground">
+            <span className="font-medium text-muted-foreground">
               {formatSilanTraceVerb(item.verb, gt)}
             </span>
             {item.pill ? renderPill(item.pill, item.key) : null}
             {item.durationSeconds ? (
-              <span data-silan-mono="" className="ms-auto text-2xs text-muted-foreground">
+              <span data-silan-mono="" className="ms-auto text-2xs text-muted-foreground/80">
                 {item.durationSeconds}s
               </span>
             ) : null}

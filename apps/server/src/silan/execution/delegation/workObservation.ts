@@ -7,6 +7,7 @@ import type { SilanRunStore } from "../../foundation/SilanRunStore.ts";
 import type { SilanExperiences } from "../../memory/SilanExperiences.ts";
 import { IsoDateTime } from "@t3tools/contracts";
 import type {
+  SilanExecutionProviderRequestKind,
   SilanExecutionRunId,
   SilanExecutionStoredEvent,
   SilanExecutionTurnItem,
@@ -21,7 +22,6 @@ import {
   SilanWork,
   type SilanWorkResult,
 } from "@t3tools/contracts/silan/work";
-import { type ProviderRequestKind } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -467,12 +467,12 @@ export function makeWorkObservation({
               : event.payload.kind;
 
         if (work.botId !== undefined && bots) {
-          const requestKind: ProviderRequestKind | "user-input" =
+          const requestKind: SilanExecutionProviderRequestKind | "user-input" =
             request?.type === "user_input_request"
               ? "user-input"
               : request?.type === "approval_request"
                 ? request.requestKind
-                : (event.payload.kind as ProviderRequestKind);
+                : (event.payload.kind as SilanExecutionProviderRequestKind);
           const isReadOnlyWork = !work.categories.includes("write");
           const judged = yield* bots
             .evaluateAndRecordThreadRequest({

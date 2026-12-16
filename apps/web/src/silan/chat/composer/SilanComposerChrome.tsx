@@ -182,8 +182,8 @@ export function SilanComposerTopTray({
       {!saving && (attachedNote || visibleMentions.length > 0) ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {attachedNote ? (
-            <span className="inline-flex h-5.5 items-center gap-1 rounded-full bg-silan-accent-surface px-2.5 text-xs font-medium text-primary">
-              <NotebookPenIcon aria-hidden="true" className="size-3" />
+            <span className="inline-flex h-5.5 items-center gap-1 rounded-md bg-silan-mist px-2 text-xs font-medium text-foreground">
+              <NotebookPenIcon aria-hidden="true" className="size-3 text-muted-foreground" />
               <span className="max-w-44 truncate">
                 {attachedNoteTitle ??
                   (attachedNote.blockIds ? gt("Shared blocks") : gt("Shared note"))}
@@ -192,7 +192,7 @@ export function SilanComposerTopTray({
                 <button
                   type="button"
                   aria-label={gt("Clear selection")}
-                  className="inline-grid size-4 cursor-pointer place-items-center rounded-full hover:bg-silan-row"
+                  className="inline-grid size-4 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-silan-row hover:text-foreground"
                   onClick={() => onClearAttachedNote(attachedNote)}
                 >
                   <XIcon aria-hidden="true" className="size-2.5" />
@@ -208,13 +208,13 @@ export function SilanComposerTopTray({
             .map((mention) => (
               <span
                 key={mention.key}
-                className="inline-flex h-5.5 items-center gap-1 rounded-full bg-silan-accent-surface px-2.5 text-xs font-medium text-primary"
+                className="inline-flex h-5.5 items-center gap-1 rounded-md bg-silan-mist px-2 text-xs font-medium text-foreground"
               >
                 <span className="max-w-40 truncate">{mention.label}</span>
                 <button
                   type="button"
                   aria-label={gt("Remove")}
-                  className="inline-grid size-4 cursor-pointer place-items-center rounded-full hover:bg-silan-row"
+                  className="inline-grid size-4 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-silan-row hover:text-foreground"
                   onClick={() => onRemoveMention(mention)}
                 >
                   <XIcon aria-hidden="true" className="size-2.5" />

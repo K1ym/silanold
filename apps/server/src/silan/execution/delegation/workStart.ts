@@ -1,5 +1,6 @@
 import { publishWorkLifecycle } from "../policy/workLifecycle.ts";
-import { CommandId, ProjectId, providerSupportsRuntimeCredentialsEnv } from "@t3tools/contracts";
+import { CommandId, ProjectId } from "@t3tools/contracts";
+import { silanExecutionProviderSupportsRuntimeCredentialsEnv } from "@t3tools/contracts/silan/execution";
 import {
   SILAN_WORK_MAX_REPAIR_NOTE_LENGTH,
   SilanWork,
@@ -262,7 +263,7 @@ export function makeWorkStart({
               const capabilities = yield* execution
                 .getProviderCapabilities(input.instanceId)
                 .pipe(Effect.mapError(() => fail("providerUnavailable")));
-              if (!providerSupportsRuntimeCredentialsEnv(capabilities)) {
+              if (!silanExecutionProviderSupportsRuntimeCredentialsEnv(capabilities)) {
                 return yield* fail("credentialUnsupported");
               }
               if (credentials === undefined) {

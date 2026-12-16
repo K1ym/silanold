@@ -412,10 +412,14 @@ function SilanCredentialsVaultBody({ environmentId }: { readonly environmentId: 
           ) : isError ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-l-2 border-silan-danger bg-silan-mist px-4 py-3.5"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-silan-mist px-4 py-3.5"
             >
               <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">
+                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-silan-danger"
+                  />
                   <T>Could not reach credentials service on this computer</T>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">

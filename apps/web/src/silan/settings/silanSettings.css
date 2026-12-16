@@ -2,8 +2,6 @@
 
 :root {
   --silan-usage-bar: color-mix(in srgb, var(--silan-cobalt-200) 55%, var(--silan-neutral-150));
-  --silan-settings-upd-bg: var(--accent);
-  --silan-settings-upd-fg: var(--primary);
 }
 
 .dark {
@@ -65,15 +63,15 @@
 }
 
 [data-silan-settings-nav] [data-settings-section] {
-  height: 32px;
-  padding-inline: 10px;
-  border-radius: 8px;
+  height: 30px;
+  padding-inline: 8px;
+  border-radius: 6px;
   font-size: 13px;
 }
 
 @media (min-width: 1800px) {
   [data-silan-settings-nav] [data-settings-section] {
-    height: 34px;
+    height: 32px;
   }
 }
 
@@ -83,30 +81,13 @@
 }
 
 [data-silan-settings-nav] [data-settings-section][data-active="true"] {
-  position: relative;
-  background-color: var(--silan-paper);
-  box-shadow: inset 0 0 0 1px var(--border);
+  background-color: var(--color-silan-row-on);
   color: var(--foreground);
   font-weight: 500;
 }
 
-[data-silan-settings-nav]
-  [data-slot="sidebar-menu-item"]:has([data-settings-section][data-active="true"])::before {
-  content: "";
-  position: absolute;
-  inset-block: 7px;
-  inset-inline-start: -12px;
-  width: 3px;
-  border-start-end-radius: 2px;
-  border-end-end-radius: 2px;
-  background-color: var(--primary);
-}
-
-@media (min-width: 1800px) {
-  [data-silan-settings-nav]
-    [data-slot="sidebar-menu-item"]:has([data-settings-section][data-active="true"])::before {
-    inset-inline-start: -14px;
-  }
+[data-silan-settings-search-title] {
+  font-size: var(--silan-type-body-size, 13px);
 }
 
 [data-silan-usage-bar] {
