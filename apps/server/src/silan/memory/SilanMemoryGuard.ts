@@ -120,7 +120,8 @@ export function compareMemoryRetentionPriority(
   return a.id.localeCompare(b.id);
 }
 
-const KEY_VALUE_PATTERN = /^(.{2,60}?)\s*(?:[:：=]|(?:\s+(?:is|are)\s+)|(?:为|是))\s*(.+)$/u;
+const KEY_VALUE_PATTERN =
+  /^(.{2,60}?)(?:\s*[:=]|\s+(?:is|are|changed (?:from .{1,60}? )?to|updated to|revised to)\s+|(?:改为|调整为|更新为|为|是))\s*(.+)$/u;
 const NEGATION_PREFIX_PATTERN =
   /^(?:(?:do\s+not|don['’]t|never|avoid|no)\s+|(?:不要|别|禁止|不能|不可|不))/u;
 
@@ -142,6 +143,7 @@ export function memoryFactIdentity(body: string) {
   // a URL, time, or a first-person sentence is not a unique profile field.
   if (
     !pair ||
+    /\d:\d|:\/\//u.test(normalized) ||
     /^(?:https?|i|we|you|they|he|she|it|this|that|there|these|those|用户|我们|他们|这是|今天|现在|[0-9]+)$/u.test(
       pair.key,
     )

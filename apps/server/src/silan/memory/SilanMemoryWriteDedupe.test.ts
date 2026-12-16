@@ -76,7 +76,10 @@ it.effect(
         body: "Book the cheap fare",
         parentMemoryIds: [first.id],
       });
-      const second = yield* memory.record(owner, { ...fact, body: "TRAVEL budget = 700" });
+      const second = yield* memory.record(owner, {
+        ...fact,
+        body: "My TRAVEL budget changed from 500 to 700",
+      });
       assert.equal(second.lineageId, first.id);
       assert.equal((yield* memory.get(owner, child.id))?.status, "invalidated");
       assert.include(yield* memory.get(owner, first.id), {
@@ -108,25 +111,40 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("prevents automatic replacements and revisions from overwriting stated facts", () =>
-  Effect.gen(function* () {
-    const memory = yield* setup();
-    const stated = yield* memory.record(owner, { ...fact, author: { kind: "user", principalId } });
-    const conflict = yield* memory
-      .record(owner, { ...fact, body: "Travel budget: 800" })
-      .pipe(Effect.flip);
-    assert.equal(conflict.reason, "conflict");
-    const error = yield* memory
-      .revise(owner, {
-        memoryId: stated.id,
-        expectedRevision: stated.revision,
-        author: { kind: "silan" },
-        body: "Travel budget: 1",
-      })
-      .pipe(Effect.flip);
-    assert.equal(error.reason, "conflict");
-    assert.equal((yield* memory.get(owner, stated.id))?.status, "active");
-  }).pipe(Effect.provide(testLayer)),
+it.effect.each(["stated", "claimed"] as const)(
+  "prevents automatic replacements and revisions from overwriting %s facts",
+  (tier) =>
+    Effect.gen(function* () {
+      const memory = yield* setup();
+      const original = yield* memory.record(
+        owner,
+        tier === "stated"
+          ? { ...fact, author: { kind: "user", principalId } }
+          : { ...fact, origin: "silanInferred" },
+      );
+      const protectedEntry =
+        tier === "claimed"
+          ? yield* memory.confirm(owner, {
+              memoryId: original.id,
+              expectedRevision: original.revision,
+            })
+          : original;
+      assert.equal(protectedEntry.tier, tier);
+      const conflict = yield* memory
+        .record(owner, { ...fact, body: "Travel budget: 800" })
+        .pipe(Effect.flip);
+      assert.equal(conflict.reason, "conflict");
+      const error = yield* memory
+        .revise(owner, {
+          memoryId: protectedEntry.id,
+          expectedRevision: protectedEntry.revision,
+          author: { kind: "silan" },
+          body: "Travel budget: 1",
+        })
+        .pipe(Effect.flip);
+      assert.equal(error.reason, "conflict");
+      assert.equal((yield* memory.get(owner, protectedEntry.id))?.status, "active");
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -212,4 +230,30 @@ it.effect(
       }
       assert.equal((yield* memory.getStats(owner)).activeCount, 1);
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("converges legacy duplicates on the next write without creating an extra version", () =>
+  Effect.gen(function* () {
+    const memory = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const first = yield* memory.record(owner, fact);
+    const second = yield* memory.record(owner, { ...fact, status: "paused" });
+    yield* sql`UPDATE silan_memory_entries SET status = 'active' WHERE memory_id = ${second.id}`;
+    const retained = yield* memory.record(owner, { ...fact, body: "Travel budget is 500." });
+    assert.equal(retained.id, second.id);
+    assert.deepEqual(
+      (yield* memory.search(owner, { query: "budget" })).map((entry) => entry.id),
+      [retained.id],
+    );
+    assert.equal((yield* memory.getStats(owner)).activeCount, 1);
+    assert.include(yield* memory.get(owner, first.id), {
+      status: "superseded",
+      supersededBy: retained.id,
+    });
+    assert.include((yield* memory.listTransitions(owner))[0], {
+      memoryId: first.id,
+      fromMemoryId: retained.id,
+      userSaid: null,
+    });
+  }).pipe(Effect.provide(testLayer)),
 );

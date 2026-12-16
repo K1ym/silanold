@@ -594,6 +594,8 @@ describe("SilanMemoryStore operations & idempotency", () => {
         const revised = yield* store.revise(owner, {
           memoryId: confirmed.id,
           expectedRevision: confirmed.revision,
+          author: { kind: "user", principalId },
+          origin: "userStated",
           body: "Payments ledger stores minor currency units as BigInt",
           now: "2026-11-30T04:02:00.000Z",
         });

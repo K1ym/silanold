@@ -106,6 +106,8 @@ export function makeMemoryStoreMutations(
     if (!reuse) {
       yield* insertEntryRow(nextEntry);
       yield* supersede(owner, head, nextEntry, userText);
+    } else if (matches.length > 1) {
+      yield* upsertFts(head.position, previous);
     }
     for (const { row } of matches) {
       if (row.id === head.id) continue;
