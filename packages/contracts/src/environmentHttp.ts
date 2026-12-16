@@ -95,7 +95,12 @@ import {
   RelayEnvironmentMintResponse,
   RelayLinkProofRequest,
 } from "./relay.ts";
-import { ImeDisconnectResponse, ImeHealthResponse } from "./silan/ime.ts";
+import {
+  ImeDeleteDeviceEventsQuery,
+  ImeDeleteDeviceEventsResponse,
+  ImeDisconnectResponse,
+  ImeHealthResponse,
+} from "./silan/ime.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -1094,6 +1099,14 @@ class EnvironmentImeHttpApi extends HttpApiGroup.make("ime")
     HttpApiEndpoint.post("disconnect", "/api/ime/disconnect", {
       headers: OptionalBearerHeaders,
       success: ImeDisconnectResponse,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.delete("deleteEvents", "/api/ime/events", {
+      headers: OptionalBearerHeaders,
+      query: ImeDeleteDeviceEventsQuery,
+      success: ImeDeleteDeviceEventsResponse,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}

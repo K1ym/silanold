@@ -144,6 +144,7 @@ export const SilanMemorySourceKind = Schema.Literals([
   "workResult",
   "workVerification",
   "note",
+  "imeEvent",
 ]);
 export type SilanMemorySourceKind = typeof SilanMemorySourceKind.Type;
 

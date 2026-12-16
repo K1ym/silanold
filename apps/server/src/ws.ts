@@ -2143,6 +2143,11 @@ export const layerWsRpc = (
           silan.undoConsolidationBatch(currentSession, input),
         [WS_METHODS.silanAcknowledgeMemoryRestoration]: (input) =>
           silan.acknowledgeMemoryRestoration(currentSession, input),
+        [WS_METHODS.silanImeListEvents]: (input) => silan.imeListEvents(currentSession, input),
+        [WS_METHODS.silanImeExportEvents]: (input) => silan.imeExportEvents(currentSession, input),
+        [WS_METHODS.silanImeDeleteEvents]: (input) => silan.imeDeleteEvents(currentSession, input),
+        [WS_METHODS.silanImePromoteEventToMemory]: (input) =>
+          silan.imePromoteEventToMemory(currentSession, input),
         [WS_METHODS.silanGetConversation]: (input) => silan.getConversation(currentSession, input),
         [WS_METHODS.silanListConversations]: (input) =>
           silan.listConversations(currentSession, input),

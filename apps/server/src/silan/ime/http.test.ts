@@ -1,3 +1,5 @@
+import * as NodeZlib from "node:zlib";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -38,6 +40,7 @@ import { makeDpopKey } from "../../auth/dpop.testkit.ts";
 import * as AuthHttp from "../../auth/http.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as AuthSessions from "../../persistence/AuthSessions.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
@@ -45,9 +48,11 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProjectHttp from "../../project/http.ts";
 import * as ServerRuntimeStartup from "../../serverRuntimeStartup.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as SilanMemoryStoreModule from "../memory/SilanMemoryStore.ts";
 import { SilanMemoryStore } from "../memory/SilanMemoryStore.ts";
 import { SilanModelDriver, type SilanModelBinding } from "../model/SilanModelDriver.ts";
 import * as SilanImeAssistService from "./SilanImeAssistService.ts";
+import * as SilanImeTypingStore from "./SilanImeTypingStore.ts";
 import * as SilanImeHttp from "./http.ts";
 
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
@@ -135,12 +140,24 @@ function makeTestRoutes(options?: {
     }),
   ).pipe(Layer.provide(layerIdentity));
 
+  const layerSqlite = SqlitePersistence.layerMemory;
+  const layerAuthSessions = AuthSessions.layer.pipe(Layer.provide(layerSqlite));
   const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
-    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(layerSqlite),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(layerIdentity),
     Layer.provide(layerConfig),
+  );
+  const layerMemoryStore = SilanMemoryStoreModule.layer.pipe(
+    Layer.provide(layerSqlite),
+    Layer.provide(NodeCrypto.layer),
+  );
+  const layerImeTyping = SilanImeTypingStore.layer.pipe(
+    Layer.provide(layerSqlite),
+    Layer.provide(layerMemoryStore),
+    Layer.provide(layerIdentity),
+    Layer.provide(layerAuthSessions),
   );
 
   const defaultBinding: SilanModelBinding = {
@@ -192,6 +209,7 @@ function makeTestRoutes(options?: {
 
   return Layer.mergeAll(layerApiRoutes, SilanImeHttp.layerRoutes).pipe(
     Layer.provide(layerImeAssist),
+    Layer.provide(layerImeTyping),
     Layer.provideMerge(layerEnvironmentAuth),
     Layer.provide(layerConfig),
     Layer.provideMerge(
@@ -649,5 +667,272 @@ it.live(
       );
 
       expect(yield* Deferred.await(driverAborted)).toBe(true);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+// The web handler runs on its own runtime, so DPoP proofs need wall-clock time.
+it.live(
+  "enforces ime:memory:write scope, accepts gzip and batch caps, and isolates device deletes on /api/ime/events",
+  () =>
+    Effect.gen(function* () {
+      const random = yield* SecureRandom.SecureRandom;
+      const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
+        get: () => Effect.succeedNone,
+        set: () => Effect.void,
+        create: () => Effect.void,
+        getOrCreateRandom: () => Effect.die("Not used by these routes."),
+        remove: () => Effect.void,
+      });
+      const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+        Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
+      );
+      const now = yield* DateTime.now;
+      const nowMs = DateTime.toEpochMillis(now);
+      const iat = Math.floor(nowMs / 1000);
+      const recentIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs - 2 * 60 * 60 * 1000));
+      const oldIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs - 48 * 60 * 60 * 1000));
+
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(makeTestRoutes(), { disableLogger: true })),
+        (environment) =>
+          Effect.promise(async () => {
+            const assistOnly = await issueDpopSession(
+              environment,
+              requestContext,
+              [AuthImeAssistScope],
+              iat,
+            );
+            const deviceA = await issueDpopSession(
+              environment,
+              requestContext,
+              [AuthImeMemoryWriteScope],
+              iat,
+            );
+            const deviceB = await issueDpopSession(
+              environment,
+              requestContext,
+              [AuthImeMemoryWriteScope],
+              iat,
+            );
+
+            // 1. Missing auth -> 401; ime:assist without ime:memory:write -> 403.
+            const unauthPost = await environment.handler(
+              postJson("/api/ime/events", { events: [] }),
+              requestContext,
+            );
+            expect(unauthPost.status).toBe(401);
+
+            const forbiddenPost = await environment.handler(
+              postJson(
+                "/api/ime/events",
+                {
+                  events: [
+                    {
+                      clientEventId: "evt-forbidden",
+                      kind: "committed_text",
+                      scene: "chat",
+                      text: "周四下午两点开会",
+                      occurredAt: recentIso,
+                    },
+                  ],
+                },
+                assistOnly.headers("POST", "/api/ime/events"),
+              ),
+              requestContext,
+            );
+            expect(forbiddenPost.status).toBe(403);
+            expect(await forbiddenPost.json()).toMatchObject({
+              code: "insufficient_scope",
+              requiredPermission: AuthImeMemoryWriteScope,
+            });
+
+            const forbiddenDelete = await environment.handler(
+              new Request("http://127.0.0.1/api/ime/events?range=all", {
+                method: "DELETE",
+                headers: assistOnly.headers("DELETE", "/api/ime/events"),
+              }),
+              requestContext,
+            );
+            expect(forbiddenDelete.status).toBe(403);
+            expect(await forbiddenDelete.json()).toMatchObject({
+              code: "insufficient_scope",
+              requiredPermission: AuthImeMemoryWriteScope,
+            });
+
+            // 2. Batch cap > 50 rejected with 400 batch_too_large; exactly 50 accepted.
+            const overCapEvents = Array.from({ length: 51 }, (_, index) => ({
+              clientEventId: `evt-over-${index}`,
+              kind: "committed_text",
+              scene: "chat",
+              text: `第 ${index} 条普通消息`,
+              occurredAt: recentIso,
+            }));
+            const overCapResponse = await environment.handler(
+              postJson(
+                "/api/ime/events",
+                { events: overCapEvents },
+                deviceA.headers("POST", "/api/ime/events"),
+              ),
+              requestContext,
+            );
+            expect(overCapResponse.status).toBe(400);
+            expect(await overCapResponse.json()).toMatchObject({
+              code: "invalid_request",
+              reason: "batch_too_large",
+            });
+
+            const exactCapEvents = overCapEvents.slice(0, 50);
+            const exactCapResponse = await environment.handler(
+              postJson(
+                "/api/ime/events",
+                { events: exactCapEvents },
+                deviceA.headers("POST", "/api/ime/events"),
+              ),
+              requestContext,
+            );
+            expect(exactCapResponse.status).toBe(200);
+            const exactCapBody = (await exactCapResponse.json()) as {
+              acceptedIds: string[];
+              deduplicatedIds: string[];
+              filteredIds: string[];
+            };
+            expect(exactCapBody.acceptedIds).toHaveLength(50);
+            expect(exactCapBody.deduplicatedIds).toEqual([]);
+            expect(exactCapBody.filteredIds).toEqual([]);
+
+            // 3. Gzip request body accepted (with idempotency and secret filtering).
+            const gzipPayload = encodeJson({
+              events: [
+                {
+                  clientEventId: "evt-over-0",
+                  kind: "committed_text",
+                  scene: "chat",
+                  appLabel: "微信",
+                  text: "重复上报的消息",
+                  occurredAt: recentIso,
+                },
+                {
+                  clientEventId: "evt-a-old",
+                  kind: "committed_text",
+                  scene: "note",
+                  appLabel: "备忘录",
+                  text: "两天前记下的项目待办",
+                  occurredAt: oldIso,
+                },
+                {
+                  clientEventId: "evt-a-secret",
+                  kind: "committed_text",
+                  scene: "general",
+                  text: "我的 key 是 sk-proj-1234567890abcdefghij",
+                  occurredAt: recentIso,
+                },
+              ],
+            });
+            const gzippedBody = NodeZlib.gzipSync(Buffer.from(gzipPayload, "utf8"));
+            const gzipResponse = await environment.handler(
+              new Request("http://127.0.0.1/api/ime/events", {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  "content-encoding": "gzip",
+                  ...deviceA.headers("POST", "/api/ime/events"),
+                },
+                body: gzippedBody,
+              }),
+              requestContext,
+            );
+            expect(gzipResponse.status).toBe(200);
+            expect(await gzipResponse.json()).toEqual({
+              acceptedIds: ["evt-a-old"],
+              deduplicatedIds: ["evt-over-0"],
+              filteredIds: ["evt-a-secret"],
+            });
+
+            // Corrupt gzip rejected with 400 invalid_encoding.
+            const badGzipResponse = await environment.handler(
+              new Request("http://127.0.0.1/api/ime/events", {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  "content-encoding": "gzip",
+                  ...deviceA.headers("POST", "/api/ime/events"),
+                },
+                body: new Uint8Array([1, 2, 3, 4]),
+              }),
+              requestContext,
+            );
+            expect(badGzipResponse.status).toBe(400);
+            expect(await badGzipResponse.json()).toMatchObject({
+              code: "invalid_request",
+              reason: "invalid_encoding",
+            });
+
+            // 4. Device B ingests its own events.
+            const deviceBPost = await environment.handler(
+              postJson(
+                "/api/ime/events",
+                {
+                  events: [
+                    {
+                      clientEventId: "evt-b-1",
+                      kind: "ai_ask",
+                      scene: "chat",
+                      appLabel: "飞书",
+                      text: "设备 B 的输入记录",
+                      occurredAt: recentIso,
+                    },
+                  ],
+                },
+                deviceB.headers("POST", "/api/ime/events"),
+              ),
+              requestContext,
+            );
+            expect(deviceBPost.status).toBe(200);
+
+            // 5. Invalid delete range -> 400.
+            const badRangeDelete = await environment.handler(
+              new Request("http://127.0.0.1/api/ime/events?range=7d", {
+                method: "DELETE",
+                headers: deviceA.headers("DELETE", "/api/ime/events"),
+              }),
+              requestContext,
+            );
+            expect(badRangeDelete.status).toBe(400);
+
+            // 6. Device A deletes last 24h -> deletes its 50 recent events, keeps its 48h-old event and device B's event.
+            const delete24h = await environment.handler(
+              new Request("http://127.0.0.1/api/ime/events?range=24h", {
+                method: "DELETE",
+                headers: deviceA.headers("DELETE", "/api/ime/events"),
+              }),
+              requestContext,
+            );
+            expect(delete24h.status).toBe(200);
+            expect(await delete24h.json()).toEqual({ deletedCount: 50 });
+
+            // 7. Device A deletes all -> deletes only its remaining 1 old event; Device B's record is untouched!
+            const deleteAAll = await environment.handler(
+              new Request("http://127.0.0.1/api/ime/events?range=all", {
+                method: "DELETE",
+                headers: deviceA.headers("DELETE", "/api/ime/events"),
+              }),
+              requestContext,
+            );
+            expect(deleteAAll.status).toBe(200);
+            expect(await deleteAAll.json()).toEqual({ deletedCount: 1 });
+
+            // Device B still has its 1 event intact when it deletes its own records.
+            const deleteBAll = await environment.handler(
+              new Request("http://127.0.0.1/api/ime/events?range=all", {
+                method: "DELETE",
+                headers: deviceB.headers("DELETE", "/api/ime/events"),
+              }),
+              requestContext,
+            );
+            expect(deleteBAll.status).toBe(200);
+            expect(await deleteBAll.json()).toEqual({ deletedCount: 1 });
+          }),
+        (environment) => Effect.promise(() => environment.dispose()),
+      );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

@@ -1038,7 +1038,7 @@ it.effect(
       const db = path.join(directory, "silan.sqlite");
       const fromDisk = () => silanLayer.pipe(Layer.provide(SqlitePersistence.layerFromPath(db)));
 
-      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 140);
+      assert.equal(SILAN_BUILD_MIGRATION_HEAD, 141);
       const at99 = silanLayer.pipe(
         Layer.provideMerge(
           Layer.effectDiscard(runMigrations({ silanToMigrationInclusive: 99 })).pipe(
@@ -1170,8 +1170,8 @@ it.effect(
         assert.equal(recalled[0]?.id, remembered.entry!.id);
       }).pipe(Effect.provide(fromDisk()));
       assert.deepStrictEqual(recordedSilanMigrations(db)?.at(-1), {
-        id: 140,
-        name: "SilanCoordinatorEvents",
+        id: 141,
+        name: "SilanImeTypingEvents",
       });
     }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -81,6 +81,10 @@ describe("RPC authorization scopes", () => {
     [WS_METHODS.silanRunMemoryConsolidation, AuthOrchestrationOperateScope],
     [WS_METHODS.silanUndoConsolidationBatch, AuthOrchestrationOperateScope],
     [WS_METHODS.silanAcknowledgeMemoryRestoration, AuthOrchestrationOperateScope],
+    [WS_METHODS.silanImeListEvents, AuthOrchestrationReadScope],
+    [WS_METHODS.silanImeExportEvents, AuthOrchestrationReadScope],
+    [WS_METHODS.silanImeDeleteEvents, AuthOrchestrationOperateScope],
+    [WS_METHODS.silanImePromoteEventToMemory, AuthOrchestrationOperateScope],
     [WS_METHODS.silanListMessages, AuthOrchestrationReadScope],
     [WS_METHODS.silanListMemoryEntries, AuthOrchestrationReadScope],
     [WS_METHODS.silanSearchMemoryEntries, AuthOrchestrationReadScope],
@@ -868,6 +872,10 @@ it.effect("requires full Silan owner scopes for unified memory console RPCs", ()
       WS_METHODS.silanListMemoryAccessLog,
       WS_METHODS.silanListMemoryGrants,
       WS_METHODS.silanRevokeMemoryGrant,
+      WS_METHODS.silanImeListEvents,
+      WS_METHODS.silanImeExportEvents,
+      WS_METHODS.silanImeDeleteEvents,
+      WS_METHODS.silanImePromoteEventToMemory,
     ] as const;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
@@ -887,12 +895,22 @@ it.effect("requires full Silan owner scopes for unified memory console RPCs", ()
       [WS_METHODS.silanListMemoryAccessLog]: () => Effect.die("unused"),
       [WS_METHODS.silanListMemoryGrants]: () => Effect.die("unused"),
       [WS_METHODS.silanRevokeMemoryGrant]: () => Effect.die("unused"),
+      [WS_METHODS.silanImeListEvents]: () =>
+        Effect.sync(() => {
+          handled += 1;
+          return { events: [], nextCursor: null, totalCount: 0, devices: [] };
+        }),
+      [WS_METHODS.silanImeExportEvents]: () => Effect.die("unused"),
+      [WS_METHODS.silanImeDeleteEvents]: () => Effect.die("unused"),
+      [WS_METHODS.silanImePromoteEventToMemory]: () => Effect.die("unused"),
     });
     const narrow = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
     );
     const rejected = yield* narrow[WS_METHODS.silanListMemoryEntries]({}).pipe(Effect.flip);
     expect(rejected).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+    const rejectedImeList = yield* narrow[WS_METHODS.silanImeListEvents]({}).pipe(Effect.flip);
+    expect(rejectedImeList).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
     expect(handled).toBe(0);
 
     const owner = yield* RpcTest.makeClient(group).pipe(
@@ -902,6 +920,12 @@ it.effect("requires full Silan owner scopes for unified memory console RPCs", ()
       entries: [],
       nextCursor: null,
     });
-    expect(handled).toBe(1);
+    expect(yield* owner[WS_METHODS.silanImeListEvents]({})).toEqual({
+      events: [],
+      nextCursor: null,
+      totalCount: 0,
+      devices: [],
+    });
+    expect(handled).toBe(2);
   }).pipe(Effect.scoped),
 );

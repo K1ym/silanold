@@ -126,6 +126,7 @@ describe("V2 preview upgrade", () => {
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -306,6 +307,7 @@ describe("V2 preview upgrade", () => {
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -437,6 +439,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
       assert.deepEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name IN ('silan_matters', 'silan_matter_fts')`,
@@ -499,6 +502,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
 
       assert.deepEqual(
@@ -573,6 +577,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -679,6 +684,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1143,6 +1149,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1295,6 +1302,7 @@ it.effect(
         [138, "SilanLightBotsAndConversationActors"],
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1456,6 +1464,7 @@ it.effect(
       assert.deepEqual(yield* runMigrations(), [
         [139, "SilanCredentialRequestPersistence"],
         [140, "SilanCoordinatorEvents"],
+        [141, "SilanImeTypingEvents"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 

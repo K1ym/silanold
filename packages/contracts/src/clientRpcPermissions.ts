@@ -95,6 +95,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.silanRunMemoryConsolidation]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanUndoConsolidationBatch]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanAcknowledgeMemoryRestoration]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanImeListEvents]: AuthOrchestrationReadScope,
+  [WS_METHODS.silanImeExportEvents]: AuthOrchestrationReadScope,
+  [WS_METHODS.silanImeDeleteEvents]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanImePromoteEventToMemory]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanSubscribeRuns]: AuthOrchestrationReadScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
@@ -246,6 +250,10 @@ export function clientRpcRequiredScopes(
     method === WS_METHODS.silanRunMemoryConsolidation ||
     method === WS_METHODS.silanUndoConsolidationBatch ||
     method === WS_METHODS.silanAcknowledgeMemoryRestoration ||
+    method === WS_METHODS.silanImeListEvents ||
+    method === WS_METHODS.silanImeExportEvents ||
+    method === WS_METHODS.silanImeDeleteEvents ||
+    method === WS_METHODS.silanImePromoteEventToMemory ||
     method === WS_METHODS.silanGetBotRoster ||
     method === WS_METHODS.silanListBotTemplates ||
     method === WS_METHODS.silanCreateBotFromTemplate ||

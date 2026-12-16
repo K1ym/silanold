@@ -358,6 +358,25 @@ export function makeMemoryStoreDisclosure(
         excerpt: summarizeSilanMemoryBody(row.verificationJson, EVIDENCE_EXCERPT_MAX_CHARS),
       } satisfies SilanMemoryEvidenceRecord;
     }
+    if (source.kind === "imeEvent") {
+      const [row] = yield* sql<{
+        readonly occurredAt: string;
+        readonly text: string;
+      }>`
+          SELECT occurred_at AS occurredAt, text
+          FROM silan_ime_typing_events
+          WHERE ${scoped(owner)} AND event_id = ${source.id}
+          LIMIT 1
+        `;
+      if (!row) return null;
+      return {
+        kind: "imeEvent",
+        id: source.id,
+        revision: source.revision,
+        occurredAt: row.occurredAt,
+        excerpt: summarizeSilanMemoryBody(row.text, EVIDENCE_EXCERPT_MAX_CHARS),
+      } satisfies SilanMemoryEvidenceRecord;
+    }
     const [noteRow] = yield* sql<{ readonly pageJson: string }>`
         SELECT page_json AS pageJson FROM silan_note_pages
         WHERE ${scoped(owner)} AND object_id = ${source.id}

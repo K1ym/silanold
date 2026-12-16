@@ -15,6 +15,7 @@ import {
   SilanMemoryConsolidationOperation,
   SilanMemoryRestorationId,
   SilanMemoryRestorationRecord,
+  SilanMemorySourceKind,
   type SilanMemoryConsolidationMode,
   type SilanMemoryConsolidationStatus,
   type SilanMemoryConsolidationTrigger,
@@ -56,9 +57,7 @@ const SerializedEntryRowSchema = Schema.Struct({
   ruleValue: Schema.NullOr(Schema.String),
   contextUse: Schema.NullOr(Schema.Literals(["onRequest", "privateDefault"])),
   inferenceCategory: Schema.NullOr(Schema.Literals(silanInferenceCategories)),
-  sourceKind: Schema.NullOr(
-    Schema.Literals(["userMessage", "workResult", "workVerification", "note"]),
-  ),
+  sourceKind: Schema.NullOr(SilanMemorySourceKind),
   sourceId: Schema.NullOr(Schema.String),
   sourceRevision: Schema.NullOr(Schema.Number),
   sourceBlockId: Schema.optionalKey(Schema.NullOr(Schema.String)),
