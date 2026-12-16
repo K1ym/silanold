@@ -95,6 +95,7 @@ import { createSubtaskRunner } from "./SilanSubtaskRunner.ts";
 import {
   detectSilanToolIntents,
   discoverSilanToolsTool,
+  isLightweightSilanTurn,
   isReadOnlySilanTool,
   materialMetadata,
   parseActivatedToolGroups,
@@ -438,6 +439,11 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
                   ...steered.map((item) => item.input),
                 ),
                 activatedGroups: activatedToolGroups,
+                lightweightTurn:
+                  steer.length === 0 &&
+                  (contextBasis.attachments?.length ?? 0) === 0 &&
+                  !hasSeededCredentialContinuation &&
+                  isLightweightSilanTurn(contextBasis.input),
                 ...(actorRole ? { actorRole } : {}),
               }),
               ...(canProposeWrite ? [proposeMcpWriteTool] : []),
@@ -754,8 +760,11 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
           repairsRemaining: SILAN_MAX_PREFLIGHT_REPAIRS - preflightRepairs,
         });
         if (verdict.kind === "repair") {
+          // The draft already streamed and stays visible: the verdict replays it
+          // once in the exchange (not again via partialReply) and the repair
+          // round appends a correction as a new paragraph, never a second reply.
           preflightRepairs += 1;
-          partialReply += visibleText.slice(answerStart);
+          needsContinuationSeparator = true;
           exchange.push({ messages: [...verdict.messages] });
           continue;
         }

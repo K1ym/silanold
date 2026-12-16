@@ -25,6 +25,26 @@ import {
 import type { SilanConsolidationBatchStore } from "./batchStore.ts";
 import { buildDeterministicSummary, serializeRow, type ConsolidationSnapshot } from "./shared.ts";
 
+const TIER_RANK = { stated: 2, claimed: 1, inferred: 0 } as const;
+const tierRank = (entry: SilanMemoryEntry) => TIER_RANK[entry.tier ?? "inferred"];
+const unpinnedProtection = (entry: SilanMemoryEntry) =>
+  protectedMemoryReasonForConsolidation({ ...entry, pinned: false });
+
+/**
+ * An exact duplicate folds into `keep` unless that would lose something:
+ * protected rows (stated/claimed rules, pinned, sensitive) fold only into a
+ * survivor with at least the same tier, confirmation, pin, and protection.
+ * `dup.tier` is never rewritten, so the M141 tier guard stays satisfied.
+ */
+function canFoldExactDuplicate(keep: SilanMemoryEntry, dup: SilanMemoryEntry): boolean {
+  if (protectedMemoryReasonForConsolidation(dup) === null) return true;
+  if (tierRank(keep) < tierRank(dup)) return false;
+  if (dup.confirmed && !keep.confirmed) return false;
+  if (dup.pinned && !keep.pinned) return false;
+  const dupProtection = unpinnedProtection(dup);
+  return dupProtection === null || unpinnedProtection(keep) === dupProtection;
+}
+
 export function makeDeterministicPass(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly random: SecureRandom.SecureRandom["Service"];
@@ -121,7 +141,7 @@ export function makeDeterministicPass(deps: {
         const keep = sorted[0]!;
         const supersededIds: SilanMemoryId[] = [];
         for (const dup of sorted.slice(1)) {
-          if (protectedMemoryReasonForConsolidation(dup) !== null) continue;
+          if (!canFoldExactDuplicate(keep, dup)) continue;
           const dupRow = rowById.get(dup.id);
           if (!dupRow) continue;
           const before = serializeRow(dupRow);

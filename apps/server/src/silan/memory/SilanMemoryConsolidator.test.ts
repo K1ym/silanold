@@ -1404,3 +1404,128 @@ it.effect(
       assert.isUndefined(seenByModel.get("deepseek-chat"));
     }),
 );
+
+it.effect(
+  "folds exact-duplicate stated and claimed entries instead of reporting nothing to adjust",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* SilanService.SilanService;
+      const memoryStore = yield* SilanMemoryStore;
+      const sql = yield* SqlClient.SqlClient;
+      yield* registerOwner();
+      const initConv = yield* service.createConversation(ownerSession, {
+        commandId: CommandId.make("init-conv-exact-dupes"),
+        conversationId: SilanConversationId.make("conv-exact-dupes"),
+      });
+      const ownerRef = {
+        environmentId: initConv.conversation.environmentId,
+        ownerScope: initConv.conversation.ownerScope,
+      };
+      const user = { kind: "user" as const, principalId: "owner" as never };
+      const statedBody = "Keep replies brief";
+      const claimedBody = "Team standup is at 10:00 every weekday";
+      // Stated working rules are protected (userStatedWorkingRule); the claimed pair is
+      // user-confirmed and pinned below.
+      const statedKeep = yield* memoryStore.record(ownerRef, {
+        scope: { kind: "global" },
+        kind: "workingRule",
+        origin: "userStated",
+        author: user,
+        ruleKey: "reply.length",
+        ruleValue: "brief",
+        body: statedBody,
+        confirmed: true,
+        now: "2026-12-03T01:00:00.000Z",
+      });
+      const statedDup = yield* memoryStore.record(ownerRef, {
+        scope: { kind: "global" },
+        kind: "workingRule",
+        origin: "userStated",
+        author: user,
+        ruleKey: "reply.length",
+        ruleValue: "brief",
+        status: "paused",
+        body: `${statedBody} (again)`,
+        confirmed: true,
+        now: "2026-12-03T01:05:00.000Z",
+      });
+      const claimedKeep = yield* memoryStore.record(ownerRef, {
+        scope: { kind: "global" },
+        kind: "fact",
+        origin: "silanInferred",
+        author: { kind: "silan" },
+        body: claimedBody,
+        confirmed: true,
+        now: "2026-12-03T01:10:00.000Z",
+      });
+      const claimedDup = yield* memoryStore.record(ownerRef, {
+        scope: { kind: "global" },
+        kind: "fact",
+        origin: "silanInferred",
+        author: { kind: "silan" },
+        status: "paused",
+        body: `${claimedBody} (again)`,
+        confirmed: true,
+        now: "2026-12-03T01:15:00.000Z",
+      });
+      // Reproduce legacy storage: two active exact duplicates per pair.
+      yield* sql`
+        UPDATE silan_memory_entries
+        SET status = 'active', superseded_by = NULL, valid_until = NULL
+        WHERE memory_id IN ${sql.in([statedKeep.id, statedDup.id, claimedKeep.id, claimedDup.id])}
+      `;
+      yield* sql`UPDATE silan_memory_entries SET body = ${statedBody}, summary = ${statedBody} WHERE memory_id = ${statedDup.id}`;
+      yield* sql`UPDATE silan_memory_entries SET body = ${claimedBody}, summary = ${claimedBody} WHERE memory_id = ${claimedDup.id}`;
+      yield* sql`UPDATE silan_memory_entries SET pinned = 1, confirmed = 1, tier = 'claimed' WHERE memory_id IN ${sql.in([claimedKeep.id, claimedDup.id])}`;
+      for (const pair of [
+        [statedKeep, statedDup, "stated"],
+        [claimedKeep, claimedDup, "claimed"],
+      ] as const) {
+        for (const entry of pair.slice(0, 2) as ReadonlyArray<SilanMemoryEntry>) {
+          const loaded = yield* memoryStore.get(ownerRef, entry.id);
+          assert.equal(loaded?.status, "active");
+          assert.equal(loaded?.tier, pair[2]);
+        }
+      }
+
+      const result = yield* service.runMemoryConsolidation(ownerSession, {
+        commandId: CommandId.make("run-exact-dupes"),
+        mode: "deterministic",
+      });
+      assert.equal(result.batch.status, "applied");
+      const deduped = result.batch.operations.flatMap((op) =>
+        op.op === "dedupe" ? op.supersededIds : [],
+      );
+      assert.sameMembers(deduped, [statedDup.id, claimedDup.id]);
+      assert.include(result.batch.summary, "deduped 2");
+
+      for (const [keep, dup, tier] of [
+        [statedKeep, statedDup, "stated"],
+        [claimedKeep, claimedDup, "claimed"],
+      ] as const) {
+        const afterKeep = yield* memoryStore.get(ownerRef, keep.id);
+        const afterDup = yield* memoryStore.get(ownerRef, dup.id);
+        assert.equal(afterKeep?.status, "active");
+        assert.equal(afterKeep?.tier, tier);
+        assert.equal(afterDup?.status, "superseded");
+        assert.equal(afterDup?.supersededBy, keep.id);
+        // The M141 tier guard forbids downgrades; the duplicate keeps its tier.
+        assert.equal(afterDup?.tier, tier);
+      }
+      assert.isTrue((yield* memoryStore.get(ownerRef, claimedKeep.id))?.pinned);
+      const transitions = yield* memoryStore.listTransitions(ownerRef);
+      for (const [keep, dup] of [
+        [statedKeep, statedDup],
+        [claimedKeep, claimedDup],
+      ] as const) {
+        assert.isTrue(transitions.some((t) => t.memoryId === dup.id && t.fromMemoryId === keep.id));
+      }
+
+      // A second pass has nothing left to fold.
+      const again = yield* service.runMemoryConsolidation(ownerSession, {
+        commandId: CommandId.make("run-exact-dupes-again"),
+        mode: "deterministic",
+      });
+      assert.equal(again.batch.operations.filter((op) => op.op === "dedupe").length, 0);
+    }).pipe(Effect.provide(makeLayer(() => textReply("unused")))),
+);

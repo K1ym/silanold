@@ -28,6 +28,7 @@ import {
 } from "./SilanHerCandidatesSection";
 import { SilanHerRestoreBanner } from "./SilanHerConsolidationTab";
 import {
+  SILAN_HER_SEARCH_LIMIT,
   resolveSilanHerDefaultRecordScope,
   serializeSilanHerScopeFilter,
   toggleBatchSelectionId,
@@ -65,6 +66,8 @@ export interface SilanHerAboutSectionProps {
   readonly searchQuery: string;
   readonly searching: boolean;
   readonly isSearchActive: boolean;
+  /** The search page came back full: more matches exist than are listed. */
+  readonly searchCapped: boolean;
   readonly searchError: string | null;
   readonly recordOpen: boolean;
   readonly recordBody: string;
@@ -150,6 +153,7 @@ export function SilanHerAboutSection(props: SilanHerAboutSectionProps) {
     searchQuery,
     searching,
     isSearchActive,
+    searchCapped,
     searchError,
     recordOpen,
     recordBody,
@@ -292,10 +296,15 @@ export function SilanHerAboutSection(props: SilanHerAboutSectionProps) {
             {searching
               ? gt("Searching…", { $context: "silan her search status" })
               : isSearchActive
-                ? gt("{count} hits", {
-                    count: view.listEntries.length,
-                    $context: "silan her search status",
-                  })
+                ? searchCapped
+                  ? gt("{count}+ hits", {
+                      count: view.listEntries.length,
+                      $context: "silan her search status when results were capped",
+                    })
+                  : gt("{count} hits", {
+                      count: view.listEntries.length,
+                      $context: "silan her search status",
+                    })
                 : ""}
           </span>
           {!searchQuery ? <span data-silan-her-kbd-hint="">/</span> : null}
@@ -852,6 +861,18 @@ export function SilanHerAboutSection(props: SilanHerAboutSectionProps) {
               ) : null}
             </div>
 
+            {searchCapped ? (
+              <p
+                data-silan-her-search-capped=""
+                role="status"
+                className="mt-4 text-center text-xs text-muted-foreground"
+              >
+                {gt(
+                  "Showing the first {count} matches. Add a keyword or narrow the filters to see the rest.",
+                  { count: SILAN_HER_SEARCH_LIMIT, $context: "silan her search capped notice" },
+                )}
+              </p>
+            ) : null}
             {nextCursor !== null ? (
               <div className="mt-4 flex justify-center">
                 <Button

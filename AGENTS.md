@@ -60,7 +60,7 @@ Many Silan contributions are developed from inside a running desktop or remote h
 ### Single database and single driver
 
 - `apps/server/src/silan/` reads and writes `statev2.sqlite` exclusively via Effect `SqlClient`. Never open a second `node:sqlite` (`DatabaseSync`) connection against `statev2.sqlite`.
-- Migrations (`apps/server/src/persistence/Migrations/14x_Silan*.ts`, registered in `silanMigrations.ts`) must be allocated sequentially without gaps by one merge window at a time. Every new migration must update `SILAN_BUILD_MIGRATION_HEAD` in `SilanService.test.ts` (or its split migration test) and `reconcileV2PreviewMigration.test.ts`.
+- Migrations (`apps/server/src/persistence/Migrations/14x_Silan*.ts`, registered in `silanMigrations.ts`) must be allocated sequentially without gaps by one merge window at a time. Every new migration must update `SILAN_BUILD_MIGRATION_HEAD` in `SilanService.persistence.test.ts` and `reconcileV2PreviewMigration.test.ts`.
 - Store file paths in new tables as `(mount_id / root_id, rel_path)` with revision watermarks, never raw machine-local absolute paths as primary/unique keys.
 
 ### Strict product-vs-engine boundary
@@ -98,7 +98,7 @@ Many Silan contributions are developed from inside a running desktop or remote h
 
 - **Generated files are isolated and never manually split or edited**: `**/_generated/**`, `**/*.gen.ts`, `**/*.generated.ts`, `**/*.graphql.ts`, and GraphQL schemas (`packages/source-control-github/schema/**`, `packages/issue-tracker-linear/schema/**`, `apps/server/schema/**`). Marked `linguist-generated` in `.gitattributes`.
 - **Source monoliths**: Silan source files stay `≤ 1,000` lines (enforced by `SilanExecutionBoundary.test.ts` ratchet). Split oversized files alongside the active module you are modifying rather than growing them.
-- **Test monoliths**: When editing or adding coverage around large test suites (e.g., `SilanService.test.ts`, `SilanBotService.test.ts`), split by domain into focused test files rather than appending endlessly to a multi-thousand-line file.
+- **Test monoliths**: When editing or adding coverage around large test suites (e.g., `SilanBotService.test.ts`), split by domain into focused test files (see `SilanService.*.test.ts` + `SilanService.testkit.ts`) rather than appending endlessly to a multi-thousand-line file.
 
 ## Hit every surface
 

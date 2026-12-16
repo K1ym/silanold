@@ -70,6 +70,8 @@ const collectTsFiles = (
 
 const isBusinessSilanFile = (silanRelative: string): boolean => {
   if (silanRelative.endsWith(".test.ts") || silanRelative.endsWith(".test.tsx")) return false;
+  // Shared fixtures for split test suites are test code, never product code.
+  if (silanRelative.endsWith(".testkit.ts")) return false;
   if (silanRelative.startsWith("execution/port/")) return false;
   if (silanRelative.startsWith("ports/")) return false;
   return true;

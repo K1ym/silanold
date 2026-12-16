@@ -19,6 +19,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../../persistence/AuthSessions.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { estimateSilanInput } from "../context/SilanContext.ts";
+import { defaultSilanPrompts } from "../context/SilanPrompts.ts";
 import * as Silan from "../layer.ts";
 import { SilanModelDriver, type SilanModelBinding } from "../model/SilanModelDriver.ts";
 import {
@@ -36,6 +37,7 @@ import {
   detectSilanToolIntents,
   discoverSilanToolsTool,
   executeSilanTool,
+  isLightweightSilanTurn,
   isReadOnlySilanTool,
   parseActivatedToolGroups,
   resolveSilanToolGroups,
@@ -129,6 +131,87 @@ it("progressive mounting drops a casual greeting turn's tool-schema tokens by �
   const casualTokens = estimateSilanInput([], casual);
   expect(casualTokens).toBeLessThanOrEqual(2_500);
   expect(casualTokens).toBeLessThanOrEqual(fullTokens * 0.3);
+});
+
+it("a bare confirmation in a fully-loaded workspace mounts only core + discovery (SILAN-007)", () => {
+  const loaded = {
+    hasMaterials: false,
+    hasCompactedResults: false,
+    hasConversationWork: true,
+    hasEditableNote: true,
+    hasVisibleCredentials: true,
+    hasWorkCapability: true,
+    hasWebSearchCredential: true,
+    hasActiveBots: true,
+  } as const;
+  for (const input of [
+    "好的",
+    "收到",
+    "谢谢！",
+    "ok",
+    "明白了",
+    "你好",
+    "Thanks!",
+    "好的，谢谢 👍",
+  ]) {
+    expect(isLightweightSilanTurn(input)).toBe(true);
+  }
+  for (const input of ["好的，开始吧", "ok 帮我改下笔记", "谢谢，再查一下最新新闻", ""]) {
+    expect(isLightweightSilanTurn(input)).toBe(false);
+  }
+
+  const intents = detectSilanToolIntents("好的");
+  expect(intents).toEqual([]);
+  const ambient = selectSilanRoundTools({ ...loaded, intents });
+  const light = selectSilanRoundTools({ ...loaded, intents, lightweightTurn: true });
+  const lightNames = light.map((tool) => tool.name);
+  expect(lightNames).toContain(discoverSilanToolsTool.name);
+  for (const name of [
+    "proposeWork",
+    "checkWork",
+    "readWorkDiff",
+    "createNote",
+    "listCredentials",
+    "listBotTemplates",
+    "webSearch",
+  ]) {
+    expect(ambient.map((tool) => tool.name)).toContain(name);
+    expect(lightNames).not.toContain(name);
+  }
+  expect(light.map((tool) => tool.name)).toEqual(
+    selectSilanRoundTools(casualState).map((tool) => tool.name),
+  );
+
+  const ambientTokens = estimateSilanInput([], ambient);
+  const lightTokens = estimateSilanInput([], light);
+  expect(lightTokens).toBeLessThanOrEqual(ambientTokens * 0.3);
+  const system = defaultSilanPrompts.system;
+  const user = { role: "user" as const, content: "好的" };
+  // Total prompt = system + turn + at most the compact casual tool budget.
+  expect(estimateSilanInput([system, user], light)).toBeLessThanOrEqual(
+    estimateSilanInput([system, user]) + 2_500,
+  );
+
+  // Signals that the turn is real work override the lightweight hint.
+  const withIntent = selectSilanRoundTools({
+    ...loaded,
+    intents: ["notes"],
+    lightweightTurn: true,
+  });
+  expect(withIntent.map((tool) => tool.name)).toContain("createNote");
+  expect(withIntent.map((tool) => tool.name)).toContain("proposeWork");
+  const withMaterials = selectSilanRoundTools({
+    ...loaded,
+    hasMaterials: true,
+    lightweightTurn: true,
+  });
+  expect(withMaterials.map((tool) => tool.name)).toContain("inspectMaterial");
+  const discovered = selectSilanRoundTools({
+    ...loaded,
+    activatedGroups: ["work"],
+    lightweightTurn: true,
+  });
+  expect(discovered.map((tool) => tool.name)).toContain("checkWork");
 });
 
 it("discovery-activated and contextual groups mount their tools on the next round", () => {
@@ -561,11 +644,22 @@ it.effect("preflight triggers exactly one repair round for a false execution cla
         (message) => message.role === "system" && message.content.includes("Preflight flagged"),
       ),
     );
+    // The streamed draft reaches the repair round exactly once, so the model
+    // is not nudged into restating it.
+    assert.equal(
+      repairRound.messages.filter(
+        (message) =>
+          message.role === "assistant" && (message.content ?? "").includes(VIOLATING_DRAFT),
+      ).length,
+      1,
+    );
     const { runs } = yield* service.getConversation(owner, {
       conversationId: created.conversation.id,
       includeRuns: true,
     });
     assert.include(runs?.[0], { status: "completed" });
+    // Same-turn reply = the visible draft plus one appended correction paragraph.
+    assert.equal(runs?.[0]?.text, `${VIOLATING_DRAFT}\n\n${CLEAN_REPLY}`);
   }).pipe(
     Effect.provide(
       makeSilanLayer((request) => {

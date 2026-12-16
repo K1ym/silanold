@@ -25,6 +25,7 @@ import {
   buildListMemoryEntriesParams,
   buildSearchMemoryEntriesParams,
   computeVirtualWindow,
+  isSilanHerSearchCapped,
   matchesMemoryFocus,
   memoryEntryKey,
   parseSilanHerScopeFilter,
@@ -175,6 +176,7 @@ export function useSilanHerMemoryController({
           ? searchState.entries
           : null;
   const searchError = currentSearchState?.status === "error" ? currentSearchState.error : null;
+  const searchCapped = isSearchActive && isSilanHerSearchCapped(searchResults?.length ?? null);
 
   const activeEntries = isSearchActive ? (searchResults ?? mergedListEntries) : mergedListEntries;
   const nextCursor = isSearchActive
@@ -464,6 +466,7 @@ export function useSilanHerMemoryController({
     searchQuery,
     searching,
     isSearchActive,
+    searchCapped,
     searchError,
     recordOpen,
     recordBody,

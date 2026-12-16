@@ -194,7 +194,7 @@ function buildSilanPreflightRepairInstruction(
         return `${index + 1}. Do not reverse your prior stance solely because the user pushed back without new evidence; restate the tension and cite concrete evidence on both sides.`;
     }
   });
-  return `Preflight flagged issues in your previous draft. Output the corrected full reply directly (do not explain the issues):\n${directives.join("\n")}`;
+  return `Preflight flagged issues in your previous draft. The user has already seen that draft, so do not repeat or restate it. Continue with only a brief correction that fixes these points (do not explain the check):\n${directives.join("\n")}`;
 }
 
 /**
@@ -404,7 +404,9 @@ export function evaluateFinalReplyPreflight(input: {
         { role: "assistant", content: input.draft },
         {
           role: "system",
-          content: preflight.repairInstruction ?? "Rewrite your previous reply.",
+          content:
+            preflight.repairInstruction ??
+            "Continue with a brief correction to your previous reply; do not repeat it.",
         },
       ],
     };
