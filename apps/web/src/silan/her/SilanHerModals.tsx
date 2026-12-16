@@ -5,6 +5,7 @@ import { T, useGT } from "gt-react";
 import { CircleHelpIcon, GlobeIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -21,6 +22,7 @@ import { cn, isMacPlatform } from "../../lib/utils";
 import { SilanQuarterGlyph } from "../onboarding/SilanBrandMarks";
 import { SilanSpaceSeal } from "../spaces/SilanSpaceSeal";
 import type { SilanHerTab } from "./silanHer.logic";
+import type { SilanHerTypingDeleteConfirmMode } from "./silanHerTyping.logic";
 
 export function SilanHerShortcutsDialog({
   open,
@@ -296,6 +298,109 @@ export function SilanHerUndoBatchDialog({
   );
 }
 
+export function SilanHerTypingDeleteDialog({
+  open,
+  mode,
+  matchingCount,
+  filterSummary,
+  deleteUnconfirmedMemories,
+  busy,
+  onDeleteUnconfirmedMemoriesChange,
+  onOpenChange,
+  onConfirm,
+}: {
+  readonly open: boolean;
+  readonly mode: SilanHerTypingDeleteConfirmMode;
+  readonly matchingCount: number;
+  readonly filterSummary: string;
+  readonly deleteUnconfirmedMemories: boolean;
+  readonly busy: boolean;
+  readonly onDeleteUnconfirmedMemoriesChange: (checked: boolean) => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onConfirm: () => void;
+}) {
+  const gt = useGT();
+  const isAll = mode === "all";
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPopup className="max-w-105">
+        <DialogHeader>
+          <DialogTitle>
+            {isAll ? (
+              <T context="silan her typing delete dialog">Clear all typing data?</T>
+            ) : (
+              <T context="silan her typing delete dialog">Delete matching typing entries?</T>
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {isAll
+              ? gt(
+                  "This permanently removes all synced Silan IME typing entries from this computer. Confirmed long-term memories are kept.",
+                  { $context: "silan her typing delete dialog" },
+                )
+              : gt(
+                  "This permanently removes {count} matching typing entries from this computer. Confirmed long-term memories are kept.",
+                  {
+                    count: matchingCount,
+                    $context: "silan her typing delete dialog",
+                  },
+                )}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel scrollFade={false}>
+          {!isAll && filterSummary ? (
+            <div className="mb-3 rounded-lg bg-silan-mist px-3 py-2.5">
+              <div className="text-xs font-medium text-muted-foreground">
+                <T context="silan her typing delete dialog">Current filter</T>
+              </div>
+              <div className="mt-0.5 text-sm text-foreground">{filterSummary}</div>
+            </div>
+          ) : null}
+          <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-4.5 text-muted-foreground">
+            <Checkbox
+              checked={deleteUnconfirmedMemories}
+              disabled={busy}
+              onCheckedChange={(checked) => onDeleteUnconfirmedMemoriesChange(checked === true)}
+            />
+            <span>
+              <T context="silan her typing delete dialog">
+                Also delete unconfirmed candidate memories promoted from these entries
+              </T>
+            </span>
+          </label>
+        </DialogPanel>
+        <DialogFooter variant="bare">
+          <Button
+            type="button"
+            variant="ghost-muted"
+            size="compact"
+            disabled={busy}
+            onClick={() => onOpenChange(false)}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="compact"
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {busy ? (
+              <T context="silan her typing delete dialog">Deleting…</T>
+            ) : isAll ? (
+              <T context="silan her typing delete dialog">Clear all</T>
+            ) : (
+              <T context="silan her typing delete dialog">Delete matching</T>
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 export function SilanHerTopbar({
   canRunConsolidation,
   llmConsolidationEnabled,
@@ -487,6 +592,15 @@ export function SilanHerHeadingAndTabs({
             onClick={() => onSelectTab("decided")}
           >
             <T context="silan her tab">Decided for you</T>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-silan-her-tab=""
+            aria-selected={activeTab === "typing"}
+            onClick={() => onSelectTab("typing")}
+          >
+            <T context="silan her tab">Typing</T>
           </button>
         </div>
       </div>

@@ -20,6 +20,11 @@ import {
   type SilanMemoryRestorationRecord,
   type SilanMemorySuppression,
 } from "@t3tools/contracts/silan/memory";
+import type {
+  ImeTypingDeviceSummary,
+  ImeTypingEvent,
+  SilanImeListEventsInput,
+} from "@t3tools/contracts/silan/ime";
 import { SilanMemoryConsolidationError } from "@t3tools/contracts/silan/protocol";
 import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
 import * as Cause from "effect/Cause";
@@ -59,6 +64,8 @@ const { ENV_ID, CONV_ID, SPACE_SILAN, SPACE_BILLING, BOT_ARCH, commandCalls, moc
         budgetExceeded: false,
       } as SilanMemoryConsolidationDailyUsage,
       undoError: null as SilanMemoryConsolidationError | null,
+      typingEvents: [] as ImeTypingEvent[],
+      typingDevices: [] as ImeTypingDeviceSummary[],
       spaces: [] as SilanSpaceEntry[],
       isPending: false,
       error: null as Error | null,
@@ -128,6 +135,8 @@ function setup(overrides: Partial<typeof mockData> = {}) {
       budgetExceeded: false,
     },
     undoError: null,
+    typingEvents: [],
+    typingDevices: [],
     isPending: false,
     error: null,
     spaces: [
@@ -259,8 +268,28 @@ vi.mock("./silanHerQueries", () => {
   };
 });
 
+vi.mock("./silanHerTypingQueries", () => {
+  const trueAtom = Atom.make(true);
+  const makeCmd = (label: string) => ({
+    label,
+    permissionAtom: () => trueAtom,
+  });
+  return {
+    listImeEventsRpcCommand: makeCmd("listImeEvents"),
+    exportImeEventsRpcCommand: makeCmd("exportImeEvents"),
+    deleteImeEventsRpcCommand: makeCmd("deleteImeEvents"),
+    promoteImeEventRpcCommand: makeCmd("promoteImeEvent"),
+    silanImeEventsQueryAtom: (args: {
+      readonly input: { readonly params: SilanImeListEventsInput };
+    }) => Object.assign(Atom.make(null), { tag: "ime-events", params: args.input.params }),
+    downloadTypingExportFile: () => {},
+  };
+});
+
 vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: (atom: { readonly tag?: string } | null) => {
+  useEnvironmentQuery: (
+    atom: { readonly tag?: string; readonly params?: SilanImeListEventsInput } | null,
+  ) => {
     const refresh = () => {};
     if (!atom) return { data: null, error: null, isPending: false, isSuccess: false, refresh };
     switch (atom.tag) {
@@ -333,6 +362,38 @@ vi.mock("../../state/query", () => ({
           isSuccess: true,
           refresh,
         };
+      case "ime-events": {
+        const params = atom.params;
+        const q = params?.query?.trim().toLowerCase() ?? "";
+        const filtered = mockData.typingEvents.filter((event) => {
+          if (params?.deviceSessionId && event.deviceSessionId !== params.deviceSessionId) {
+            return false;
+          }
+          if (params?.scene && event.scene !== params.scene) {
+            return false;
+          }
+          if (
+            q &&
+            !event.text.toLowerCase().includes(q) &&
+            !(event.appLabel?.toLowerCase().includes(q) ?? false)
+          ) {
+            return false;
+          }
+          return true;
+        });
+        return {
+          data: {
+            events: filtered,
+            nextCursor: null,
+            totalCount: filtered.length,
+            devices: mockData.typingDevices,
+          },
+          error: null,
+          isPending: false,
+          isSuccess: true,
+          refresh,
+        };
+      }
       default:
         return { data: {}, error: null, isPending: false, isSuccess: true, refresh };
     }
@@ -410,6 +471,33 @@ vi.mock("../../state/use-atom-command", () => ({
                 acknowledgedAt: IsoDateTime.make("2026-12-02T03:00:00.000Z"),
               }
             : null,
+        },
+      };
+    }
+    if (cmd.label === "promoteImeEvent") {
+      const eventId = (payload as { input: { eventId: string } }).input.eventId;
+      const matched = mockData.typingEvents.find((event) => event.eventId === eventId);
+      const memory = makeEntry({
+        id: MEM_TWO_ID,
+        body: matched?.text ?? "Promoted typing entry",
+        status: "candidate",
+        confirmed: false,
+      });
+      return {
+        _tag: "Success" as const,
+        value: {
+          event: matched ? { ...matched, digestedMemoryId: memory.id } : undefined,
+          memory,
+          alreadyPromoted: false,
+        },
+      };
+    }
+    if (cmd.label === "deleteImeEvents") {
+      return {
+        _tag: "Success" as const,
+        value: {
+          deletedCount: 1,
+          deletedCandidateMemoryCount: 0,
         },
       };
     }
@@ -805,5 +893,102 @@ describe("SilanHerPage keyboard, focus, selection, and provenance", () => {
       expect(commandCalls.filter((c) => c.label === "undoConsolidationBatch")).toHaveLength(2);
     });
     await expect.element(conflictAlert).not.toBeInTheDocument();
+  });
+
+  it("renders, searches, promotes, and deletes IME typing entries on the Typing tab", async () => {
+    setup({
+      typingEvents: [
+        {
+          position: 2,
+          eventId: "ime-evt-1",
+          deviceSessionId: "sess-tablet-1",
+          deviceLabel: "Silan IME · Lenovo TB324ZC",
+          kind: "committed_text",
+          scene: "chat",
+          appLabel: "WeChat",
+          text: "Let's sync on Thursday afternoon about the release.",
+          meta: null,
+          occurredAt: IsoDateTime.make("2026-12-16T07:30:00.000Z"),
+          receivedAt: IsoDateTime.make("2026-12-16T07:31:00.000Z"),
+          digestedMemoryId: null,
+        },
+        {
+          position: 1,
+          eventId: "ime-evt-2",
+          deviceSessionId: "sess-phone-1",
+          deviceLabel: "Silan IME · Pixel 9",
+          kind: "voice_polish",
+          scene: "note",
+          appLabel: "Obsidian",
+          text: "Buy oat milk and coffee beans on the way home.",
+          meta: null,
+          occurredAt: IsoDateTime.make("2026-12-15T18:10:00.000Z"),
+          receivedAt: IsoDateTime.make("2026-12-15T18:11:00.000Z"),
+          digestedMemoryId: MEM_ONE_ID,
+        },
+      ],
+      typingDevices: [
+        {
+          deviceSessionId: "sess-tablet-1",
+          deviceLabel: "Silan IME · Lenovo TB324ZC",
+          eventCount: 1,
+          lastOccurredAt: IsoDateTime.make("2026-12-16T07:30:00.000Z"),
+        },
+        {
+          deviceSessionId: "sess-phone-1",
+          deviceLabel: "Silan IME · Pixel 9",
+          eventCount: 1,
+          lastOccurredAt: IsoDateTime.make("2026-12-15T18:10:00.000Z"),
+        },
+      ],
+    });
+    await using screen = await renderHerPage({ tab: "typing" });
+
+    // List renders text, app label, device label, and promoted badge.
+    const firstRow = screen.getByRole("listitem").nth(0);
+    await expect
+      .element(firstRow.getByText("Let's sync on Thursday afternoon about the release."))
+      .toBeVisible();
+    await expect.element(firstRow.getByText("WeChat")).toBeVisible();
+    await expect.element(firstRow.getByText("Silan IME · Lenovo TB324ZC")).toBeVisible();
+
+    const secondRow = screen.getByRole("listitem").nth(1);
+    await expect.element(secondRow.getByText("Promoted")).toBeVisible();
+    await expect.element(secondRow.getByText("Obsidian")).toBeVisible();
+
+    // Search filters rows after debounce.
+    const searchInput = screen.getByRole("searchbox", { name: "Search typing history" });
+    await userEvent.fill(searchInput, "Thursday");
+    await expect
+      .element(screen.getByText("Buy oat milk and coffee beans on the way home."))
+      .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Let's sync on Thursday afternoon about the release."))
+      .toBeVisible();
+
+    // Promote sends RPC and marks the row as Promoted.
+    const matchingRow = screen.getByRole("listitem").nth(0);
+    await userEvent.click(matchingRow.getByRole("button", { name: "Remember" }));
+    await vi.waitFor(() => {
+      const promoteCalls = commandCalls.filter((call) => call.label === "promoteImeEvent");
+      expect(promoteCalls).toHaveLength(1);
+      expect((promoteCalls[0]!.payload as { input: { eventId: string } }).input.eventId).toBe(
+        "ime-evt-1",
+      );
+    });
+    await expect.element(matchingRow.getByText("Promoted")).toBeVisible();
+
+    // Delete sends RPC and removes the row.
+    await userEvent.click(matchingRow.getByRole("button", { name: "Delete" }));
+    await vi.waitFor(() => {
+      const deleteCalls = commandCalls.filter((call) => call.label === "deleteImeEvents");
+      expect(deleteCalls).toHaveLength(1);
+      expect(
+        (deleteCalls[0]!.payload as { input: { eventIds?: string[] } }).input.eventIds,
+      ).toEqual(["ime-evt-1"]);
+    });
+    await expect
+      .element(screen.getByText("Let's sync on Thursday afternoon about the release."))
+      .not.toBeInTheDocument();
   });
 });

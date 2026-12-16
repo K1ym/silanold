@@ -82,6 +82,9 @@ export function createSilanHerLabelFormatters(input: {
   };
 
   const formatOriginLabel = (entry: SilanMemoryEntry): string => {
+    if (entry.source?.kind === "imeEvent") {
+      return gt("From Silan IME", { $context: "silan her memory origin" });
+    }
     if (entry.author.kind === "bot") {
       const botName = botNameById.get(entry.author.botId);
       return botName

@@ -92,6 +92,7 @@ describe("silanHer.logic", () => {
     expect(validateSilanHerSearch({ tab: "upcoming" })).toEqual({ tab: "inProgress" });
     expect(validateSilanHerSearch({ tab: "tidy" })).toEqual({ tab: "tidy" });
     expect(validateSilanHerSearch({ tab: "done" })).toEqual({ tab: "decided" });
+    expect(validateSilanHerSearch({ tab: "typing" })).toEqual({ tab: "typing" });
     expect(validateSilanHerSearch({ tab: "matters" })).toEqual({});
   });
 

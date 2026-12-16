@@ -29,7 +29,7 @@ export const SILAN_HER_MAX_BATCH_SELECTION = 50;
 export const SILAN_HER_VIRTUALIZE_THRESHOLD = 40;
 const SILAN_HER_ESTIMATED_ROW_HEIGHT = 64;
 
-export type SilanHerTab = "about" | "inProgress" | "tidy" | "decided";
+export type SilanHerTab = "about" | "inProgress" | "tidy" | "decided" | "typing";
 
 export interface SilanHerSearch {
   readonly environmentId?: EnvironmentId;
@@ -51,7 +51,9 @@ export function validateSilanHerSearch(search: Record<string, unknown>): SilanHe
           ? "tidy"
           : rawTab === "decided" || rawTab === "done"
             ? "decided"
-            : undefined;
+            : rawTab === "typing"
+              ? "typing"
+              : undefined;
   const space =
     typeof search.space === "string" && search.space.trim().length > 0
       ? search.space.trim()

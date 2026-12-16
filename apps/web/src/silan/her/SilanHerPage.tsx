@@ -43,6 +43,7 @@ import {
   SilanHerTopbar,
   SilanHerUndoBatchDialog,
 } from "./SilanHerModals";
+import { SilanHerTypingTab } from "./SilanHerTypingTab";
 import { SilanHerInProgressTab } from "./inProgress/SilanHerInProgressTab";
 import { SilanInProgressDetailPanel } from "./inProgress/SilanInProgressDetailPanel";
 import { useSilanInProgressController } from "./inProgress/useSilanInProgressController";
@@ -156,7 +157,9 @@ function SilanHerConnectedView({
         ? "tidy"
         : search.tab === "decided" || search.tab === "done"
           ? "decided"
-          : "about";
+          : search.tab === "typing"
+            ? "typing"
+            : "about";
   const scopeFilter: SilanHerScopeFilter = parseSilanHerScopeFilter(search.space);
 
   const updateUrlSearch = (patch: Partial<SilanHerSearch>) => {
@@ -315,6 +318,14 @@ function SilanHerConnectedView({
                       onInspectMemory: mem.handleInspectRestoredMemory,
                     })}
                   />
+                ) : activeTab === "typing" ? (
+                  <SilanHerTypingTab
+                    environmentId={environmentId}
+                    explicitEnvironmentId={explicitEnvironmentId}
+                    scrollContainerRef={scrollContainerRef}
+                    onInspectMemory={mem.handleInspectRestoredMemory}
+                    onMemoryChanged={mem.refreshEntries}
+                  />
                 ) : (
                   <SilanHerDecidedWorksSection
                     works={decidedWorks}
@@ -367,7 +378,7 @@ function SilanHerConnectedView({
 
       {activeTab === "inProgress" && inProgress.detailPanelProps !== null ? (
         <SilanInProgressDetailPanel {...inProgress.detailPanelProps} />
-      ) : activeTab !== "inProgress" && mem.detailEntry !== null ? (
+      ) : activeTab !== "inProgress" && activeTab !== "typing" && mem.detailEntry !== null ? (
         <SilanHerDetailPanel
           environmentId={environmentId}
           entry={mem.detailEntry}
