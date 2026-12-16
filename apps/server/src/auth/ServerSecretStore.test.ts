@@ -288,6 +288,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         Array.from(Option.getOrThrow(yield* secretStore.get("legacy-key"))),
         Array.from(legacy),
       );
+      const upgradedOnRead = yield* fileSystem.readFile(path.join(secretsDir, "legacy-key.bin"));
+      assert.equal(Buffer.from(upgradedOnRead.subarray(0, 9)).toString("latin1"), "SILANENC\u0001");
+      assert.equal(
+        Number((yield* fileSystem.stat(path.join(secretsDir, "legacy-key.bin"))).mode) & 0o777,
+        0o600,
+      );
 
       const tampered = Uint8Array.from(onDisk);
       tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 0xff;
@@ -295,6 +301,69 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
       const error = yield* Effect.flip(secretStore.get("silan-cred-tampered"));
       assert.instanceOf(error, ServerSecretStore.SecretStoreDecodeError);
     }).pipe(Effect.provide(Layer.provideMerge(ServerSecretStore.layer, layerServerConfig()))),
+  );
+
+  it.effect(
+    "sweeps pre-existing legacy plaintext secrets to SILANENC on startup and never blocks startup on write failure",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { secretsDir } = yield* ServerConfig.ServerConfig;
+        yield* fileSystem.makeDirectory(secretsDir, { recursive: true });
+
+        const apiKeyPlaintext = new TextEncoder().encode("sk-legacy-provider-api-key-987654321");
+        const apiKeyPath = path.join(secretsDir, "provider-api-key.bin");
+        yield* fileSystem.writeFile(apiKeyPath, apiKeyPlaintext);
+        yield* fileSystem.chmod(apiKeyPath, 0o644);
+
+        // Startup sweep encrypts legacy plaintext files in place without requiring a write call.
+        const store = yield* ServerSecretStore.make;
+        const sealedDisk = yield* fileSystem.readFile(apiKeyPath);
+        assert.equal(Buffer.from(sealedDisk.subarray(0, 9)).toString("latin1"), "SILANENC\u0001");
+        assert.notInclude(Buffer.from(sealedDisk).toString("latin1"), "sk-legacy-provider");
+        assert.equal(Number((yield* fileSystem.stat(apiKeyPath)).mode) & 0o777, 0o600);
+        assert.deepEqual(
+          Array.from(Option.getOrThrow(yield* store.get("provider-api-key"))),
+          Array.from(apiKeyPlaintext),
+        );
+
+        // Re-running startup on already-encrypted files is idempotent (keeps ciphertext intact).
+        const secondStore = yield* ServerSecretStore.make;
+        const sealedAfterRestart = yield* fileSystem.readFile(apiKeyPath);
+        assert.deepEqual(Array.from(sealedAfterRestart), Array.from(sealedDisk));
+        assert.deepEqual(
+          Array.from(Option.getOrThrow(yield* secondStore.get("provider-api-key"))),
+          Array.from(apiKeyPlaintext),
+        );
+
+        // A rename failure during sweep must never block startup or break reading legacy bytes.
+        const fallbackPlaintext = new TextEncoder().encode("sk-legacy-fallback-key");
+        const fallbackPath = path.join(secretsDir, "legacy-unwritable.bin");
+        yield* fileSystem.writeFile(fallbackPath, fallbackPlaintext);
+        const failRenameLayer = Layer.succeed(FileSystem.FileSystem, {
+          ...fileSystem,
+          rename: (from, to) =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "PermissionDenied",
+                module: "FileSystem",
+                method: "rename",
+                pathOrDescriptor: `${String(from)} -> ${String(to)}`,
+                description: "Simulated rename failure during startup sweep.",
+              }),
+            ),
+        } satisfies FileSystem.FileSystem);
+        const resilientStore = yield* ServerSecretStore.make.pipe(Effect.provide(failRenameLayer));
+        assert.deepEqual(
+          Array.from(
+            Option.getOrThrow(
+              yield* resilientStore.get("legacy-unwritable").pipe(Effect.provide(failRenameLayer)),
+            ),
+          ),
+          Array.from(fallbackPlaintext),
+        );
+      }).pipe(Effect.provide(layerServerConfig())),
   );
 
   it.effect("prefers the host-injected safeStorage key over the local key file", () =>

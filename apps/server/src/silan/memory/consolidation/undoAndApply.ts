@@ -551,6 +551,14 @@ export function makeConsolidationUndoAndApply(deps: {
             position: current.position,
           }),
         );
+        yield* sql`
+          DELETE FROM silan_memory_transitions
+          WHERE environment_id = ${owner.environmentId}
+            AND owner_scope = ${owner.ownerScope}
+            AND memory_id = ${snap.memoryId}
+            AND changed_at = ${batchRow.createdAt}
+            AND user_said IS NULL
+        `.pipe(Effect.orDie);
         restoredMemoryIds.push(SilanMemoryId.make(snap.memoryId));
       }
 

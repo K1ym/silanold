@@ -271,6 +271,19 @@ export const make = Effect.gen(function* () {
   );
   const seal = (name: string, value: Uint8Array) =>
     masterKeys.pipe(Effect.map((keys) => sealSecret(keys.primary, name, value)));
+  const sealLegacyIfPlaintext = (name: string, bytes: Uint8Array) =>
+    bytes.byteLength === 0 || isSecretEnvelope(bytes)
+      ? Effect.succeed<"skipped">("skipped")
+      : seal(name, bytes).pipe(
+          Effect.flatMap((sealed) => writeSealed(name, resolveSecretPath(name), sealed)),
+          Effect.as<"migrated">("migrated"),
+          Effect.catch((cause) =>
+            Effect.logWarning("Failed to encrypt legacy plaintext secret file", {
+              name,
+              cause,
+            }).pipe(Effect.as<"failed">("failed")),
+          ),
+        );
   const unseal = (name: string, bytes: Uint8Array) =>
     isSecretEnvelope(bytes)
       ? masterKeys.pipe(
@@ -286,8 +299,7 @@ export const make = Effect.gen(function* () {
               : Effect.succeed(opened);
           }),
         )
-      : // Pre-envelope files stay readable as raw bytes; the next write seals them.
-        Effect.succeed(bytes);
+      : sealLegacyIfPlaintext(name, bytes).pipe(Effect.as(bytes));
   const emptySecretRepair = yield* Semaphore.make(1);
   const isMissingOrNonEmpty = (secret: Option.Option<Uint8Array>) =>
     Option.isNone(secret) || secret.value.byteLength > 0;
@@ -463,6 +475,53 @@ export const make = Effect.gen(function* () {
       ),
       Effect.withSpan("ServerSecretStore.remove"),
     );
+
+  const sweepLegacyPlaintextSecrets = Effect.gen(function* () {
+    const entries = yield* fileSystem.readDirectory(serverConfig.secretsDir).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Unable to scan secrets directory for legacy plaintext files", {
+          cause,
+        }).pipe(Effect.as([] as ReadonlyArray<string>)),
+      ),
+    );
+    let migratedCount = 0;
+    let failedCount = 0;
+    for (const entry of entries) {
+      if (entry.startsWith(".") || !entry.endsWith(".bin")) continue;
+      const name = entry.slice(0, -4);
+      if (name.length === 0) continue;
+      const raw = yield* fileSystem.readFile(path.join(serverConfig.secretsDir, entry)).pipe(
+        Effect.map((bytes) => Option.some(Uint8Array.from(bytes))),
+        Effect.catch((cause) =>
+          cause.reason._tag === "NotFound"
+            ? Effect.succeedNone
+            : Effect.logWarning("Unable to read legacy secret file during startup sweep", {
+                name,
+                cause,
+              }).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    failedCount += 1;
+                  }),
+                ),
+                Effect.as(Option.none<Uint8Array>()),
+              ),
+        ),
+      );
+      if (Option.isNone(raw)) continue;
+      const outcome = yield* sealLegacyIfPlaintext(name, raw.value);
+      if (outcome === "migrated") migratedCount += 1;
+      else if (outcome === "failed") failedCount += 1;
+    }
+    if (migratedCount > 0 || failedCount > 0) {
+      yield* Effect.logInfo("Completed startup encryption sweep for legacy secret files", {
+        migratedCount,
+        failedCount,
+      });
+    }
+  });
+
+  yield* sweepLegacyPlaintextSecrets;
 
   return ServerSecretStore.of({
     directory: serverConfig.secretsDir,

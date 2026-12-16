@@ -408,6 +408,19 @@ it.effect(
       assert.equal(afterChallenger?.body, "Default editor: Emacs");
       assert.equal(afterChallenger?.conflictWithId, conflictAnchor.id);
 
+      // Every deterministic status change leaves an auditable transition row (without polluting survivors).
+      const transitionsAfter = yield* memoryStore.listTransitions(ownerRef);
+      const dedupeTransition = transitionsAfter.find((t) => t.memoryId === dupDrop.id);
+      assert.isDefined(dedupeTransition);
+      assert.equal(dedupeTransition?.fromMemoryId, dupKeep.id);
+      assert.equal(dedupeTransition?.fromSummary, dupDrop.summary);
+      assert.equal(dedupeTransition?.userSaid, null);
+      const conflictTransition = transitionsAfter.find((t) => t.memoryId === conflictChallenger.id);
+      assert.isDefined(conflictTransition);
+      assert.equal(conflictTransition?.fromMemoryId, conflictAnchor.id);
+      assert.equal(conflictTransition?.userSaid, null);
+      assert.isUndefined(transitionsAfter.find((t) => t.lineageId === dupKeep.lineageId));
+
       // Atomic undo restores both the deduped entry and the conflict candidate cleanly.
       const undone = yield* service.undoConsolidationBatch(ownerSession, {
         commandId: CommandId.make("undo-det-1"),
@@ -420,6 +433,7 @@ it.effect(
       assert.isTrue(yield* consolidator.hasFtsEntry(ownerRef, dupDrop.id));
       assert.equal((yield* memoryStore.get(ownerRef, conflictChallenger.id))?.status, "active");
       assert.equal((yield* memoryStore.get(ownerRef, conflictChallenger.id))?.conflictWithId, null);
+      assert.equal((yield* memoryStore.listTransitions(ownerRef)).length, 0);
 
       // Re-run deterministic consolidation, then mutate one touched entry -> undo must fail with
       // typed undoConflict and leave the OTHER touched entry completely unchanged (no partial undo).
@@ -753,6 +767,12 @@ it.effect(
       );
       assert.isDefined(idleBatch);
       assert.equal(idleBatch?.status, "applied");
+      const idleTransitions = yield* memoryStore.listTransitions(ownerRef);
+      const idleDupTransition = idleTransitions.find((t) => t.memoryId === dup.id);
+      assert.isDefined(idleDupTransition);
+      assert.equal(idleDupTransition?.fromMemoryId, keep.id);
+      assert.equal(idleDupTransition?.fromSummary, dup.summary);
+      assert.equal(idleDupTransition?.userSaid, null);
     }).pipe(Effect.scoped, Effect.provide(layer));
   },
 );

@@ -822,18 +822,22 @@ jobs:
           cp scripts/install.sh release-assets/install.sh
           cp scripts/install.ps1 release-assets/install.ps1
 
-      - name: Write CLI archive checksums
+      - name: Write release checksums
         shell: bash
         run: |
           set -euo pipefail
           cd release-assets
           shopt -s nullglob
-          archives=(silan-*.tar.gz silan-*.zip)
-          if [[ ${#archives[@]} -eq 0 ]]; then
+          cli_archives=(silan-*.tar.gz silan-*.zip)
+          if [[ ${#cli_archives[@]} -eq 0 ]]; then
             echo "No CLI archives were produced." >&2
             exit 1
           fi
-          sha256sum "${archives[@]}" > SHA256SUMS
+          desktop_installers=(Silan-*.dmg Silan-*.zip Silan-*.AppImage Silan-*.deb Silan-*.exe)
+          mapfile -t checksum_targets < <(
+            printf '%s\n' "${cli_archives[@]}" "${desktop_installers[@]}" | LC_ALL=C sort -u
+          )
+          sha256sum "${checksum_targets[@]}" > SHA256SUMS
           cat SHA256SUMS
 
       # Preview builds stay drafts without a feed; refuse updater metadata on them.

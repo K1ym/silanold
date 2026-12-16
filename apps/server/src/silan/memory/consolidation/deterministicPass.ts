@@ -67,6 +67,25 @@ export function makeDeterministicPass(deps: {
       const activeRows = yield* loadActiveRowsInScope(owner, options.scope);
       const rowById = new Map<string, EntryRow>(activeRows.map((row) => [row.id, row]));
       const touchedIds = new Set<string>();
+      let pausedExpiredCount = 0;
+      let dedupedCount = 0;
+      let flaggedConflictCount = 0;
+
+      const recordSystemTransition = (input: {
+        readonly memoryId: string;
+        readonly lineageId: string;
+        readonly fromMemoryId: string;
+        readonly fromSummary: string;
+      }) =>
+        sql`
+          INSERT OR IGNORE INTO silan_memory_transitions (
+            environment_id, owner_scope, memory_id, lineage_id,
+            from_memory_id, from_summary, user_said, changed_at
+          ) VALUES (
+            ${owner.environmentId}, ${owner.ownerScope}, ${input.memoryId}, ${input.lineageId},
+            ${input.fromMemoryId}, ${input.fromSummary}, NULL, ${now}
+          )
+        `.pipe(Effect.orDie);
 
       // 1. Auto-pause expired active entries.
       for (const row of activeRows) {
@@ -82,6 +101,12 @@ export function makeDeterministicPass(deps: {
             WHERE position = ${row.position}
           `.pipe(Effect.orDie);
           yield* shared.removeFts(row.position);
+          yield* recordSystemTransition({
+            memoryId: row.id,
+            lineageId: row.lineageId,
+            fromMemoryId: row.id,
+            fromSummary: row.summary,
+          });
           snapshots.push({
             memoryId: row.id,
             before,
@@ -94,6 +119,7 @@ export function makeDeterministicPass(deps: {
             }),
           });
           operations.push({ op: "pauseExpired", memoryId: SilanMemoryId.make(row.id) });
+          pausedExpiredCount += 1;
           touchedIds.add(row.id);
         }
       }
@@ -144,6 +170,12 @@ export function makeDeterministicPass(deps: {
               AND child_id <> ${keep.id}
           `.pipe(Effect.orDie);
           yield* shared.removeFts(dupRow.position);
+          yield* recordSystemTransition({
+            memoryId: dupRow.id,
+            lineageId: dupRow.lineageId,
+            fromMemoryId: keep.id,
+            fromSummary: dupRow.summary,
+          });
           snapshots.push({
             memoryId: dupRow.id,
             before,
@@ -158,6 +190,7 @@ export function makeDeterministicPass(deps: {
             }),
           });
           supersededIds.push(dup.id);
+          dedupedCount += 1;
           touchedIds.add(dup.id);
         }
         if (supersededIds.length > 0) {
@@ -192,6 +225,12 @@ export function makeDeterministicPass(deps: {
             WHERE position = ${challengerRow.position}
           `.pipe(Effect.orDie);
           yield* shared.removeFts(challengerRow.position);
+          yield* recordSystemTransition({
+            memoryId: challengerRow.id,
+            lineageId: challengerRow.lineageId,
+            fromMemoryId: anchor.id,
+            fromSummary: challengerRow.summary,
+          });
           snapshots.push({
             memoryId: challengerRow.id,
             before,
@@ -210,6 +249,7 @@ export function makeDeterministicPass(deps: {
             conflictWithId: anchor.id,
             reason: conflictReason,
           });
+          flaggedConflictCount += 1;
           touchedIds.add(challenger.id);
         }
       }
@@ -225,6 +265,17 @@ export function makeDeterministicPass(deps: {
       }
 
       const mutatedEntries = snapshots.length > 0;
+      if (mutatedEntries) {
+        yield* Effect.logInfo("Silan deterministic memory consolidation applied", {
+          batchId,
+          trigger: options.trigger,
+          dedupedCount,
+          pausedExpiredCount,
+          flaggedConflictCount,
+          ftsRepairedCount: ftsSync.repairedCount,
+          ftsRemovedCount: ftsSync.removedCount,
+        });
+      }
       const batch =
         mutatedEntries || options.trigger === "manual"
           ? yield* insertBatchRow({
