@@ -196,6 +196,8 @@ export interface SilanNowDoneItem {
   readonly jumpTarget: SilanNowJumpTarget | null;
 }
 
+const SILAN_NOW_UPCOMING_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 export interface SilanNowReminderItem {
   readonly key: string;
   readonly memoryId: SilanMemoryId;
@@ -208,6 +210,10 @@ export interface SilanNowReminderItem {
   readonly allDay: boolean;
   readonly overdue: boolean;
   readonly fired: boolean;
+  /** Due or set to remind within the next day; surfaced so a reopened app shows it first. */
+  readonly upcoming: boolean;
+  /** The pending reminder time, when one is armed. */
+  readonly remindAt: string | null;
   readonly sortMs: number;
 }
 
@@ -854,8 +860,20 @@ export function resolveSilanNowState(input: {
     const refMs = parseMs(temporal.dueAt ?? temporal.endAt ?? temporal.startAt);
     const derivedOverdue = temporal.overdue || (refMs > 0 && refMs < nowMs);
     const fired = temporal.reminderState === "fired";
-    if (!fired && !(derivedOverdue && temporal.reminderState !== "snoozed")) continue;
-    const sortMs = parseMs(temporal.lastFiredAt ?? temporal.sortAt ?? temporal.updatedAt) || nowMs;
+    const pendingRemindAt =
+      temporal.reminderState === "armed" ? (temporal.nextRemindAt ?? temporal.remindAt) : null;
+    const upcomingMs = parseMs(pendingRemindAt ?? temporal.dueAt ?? temporal.startAt);
+    const upcoming =
+      !fired &&
+      !derivedOverdue &&
+      temporal.reminderState !== "snoozed" &&
+      temporal.reminderState !== "dismissed" &&
+      upcomingMs > nowMs &&
+      upcomingMs <= nowMs + SILAN_NOW_UPCOMING_WINDOW_MS;
+    if (!fired && !upcoming && !(derivedOverdue && temporal.reminderState !== "snoozed")) continue;
+    const sortMs = upcoming
+      ? upcomingMs
+      : parseMs(temporal.lastFiredAt ?? temporal.sortAt ?? temporal.updatedAt) || nowMs;
     reminderItems.push({
       key: `reminder:${temporal.lineageId}`,
       memoryId: entry.id,
@@ -868,12 +886,16 @@ export function resolveSilanNowState(input: {
       allDay: temporal.allDay,
       overdue: derivedOverdue,
       fired,
+      upcoming,
+      remindAt: pendingRemindAt,
       sortMs,
     });
   }
 
   if (reminderItems.length > 0) {
-    reminderItems.sort((a, b) => (a.fired !== b.fired ? (a.fired ? -1 : 1) : a.sortMs - b.sortMs));
+    // Fired first, then overdue, then what is coming up soonest.
+    const rank = (item: SilanNowReminderItem) => (item.fired ? 0 : item.upcoming ? 2 : 1);
+    reminderItems.sort((a, b) => rank(a) - rank(b) || a.sortMs - b.sortMs);
     return { kind: "reminder", items: reminderItems };
   }
   if (doneItems.length > 0) {

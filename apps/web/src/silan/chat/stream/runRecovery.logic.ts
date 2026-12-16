@@ -1,4 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import type { SilanConversationMessage } from "@t3tools/contracts/silan/domain";
+import type { SilanRunSummary } from "@t3tools/contracts/silan/protocol";
 import type { SilanRunFailureAction } from "../../../components/silan/SilanConversation.logic";
 import { silanSettingsSearch } from "../../shell/silanSearch";
 
@@ -41,4 +43,28 @@ export function shouldRetryAsResendWithModelOverride(input: {
   const override = input.overrideModel?.trim();
   if (!override) return false;
   return override !== input.runModel?.trim();
+}
+
+/**
+ * Regenerate resends the turn's user message as a new turn (the same path as the failure
+ * card's "resend"), so it is offered only on the latest settled reply the user can act on.
+ */
+export function canRegenerateSilanReply(input: {
+  readonly runStatus: SilanRunSummary["status"];
+  readonly runOrigin: SilanRunSummary["origin"];
+  readonly messageLifecycle: SilanConversationMessage["lifecycle"];
+  readonly isLatest: boolean;
+  readonly busy: boolean;
+  readonly modelConfigured: boolean;
+  readonly canSubmit: boolean;
+}): boolean {
+  return (
+    input.isLatest &&
+    !input.busy &&
+    input.modelConfigured &&
+    input.canSubmit &&
+    input.runStatus === "completed" &&
+    input.runOrigin !== "coordinator_continuation" &&
+    input.messageLifecycle === "active"
+  );
 }

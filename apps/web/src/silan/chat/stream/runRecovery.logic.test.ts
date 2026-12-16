@@ -1,6 +1,7 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  canRegenerateSilanReply,
   resolveSilanFailureActionTarget,
   shouldRetryAsResendWithModelOverride,
 } from "./runRecovery.logic";
@@ -77,5 +78,30 @@ describe("runRecovery.logic", () => {
         overrideModel: undefined,
       }),
     ).toBe(false);
+  });
+
+  it("offers regenerate only on the latest finished reply the user can resend", () => {
+    const ready = {
+      runStatus: "completed",
+      runOrigin: "user",
+      messageLifecycle: "active",
+      isLatest: true,
+      busy: false,
+      modelConfigured: true,
+      canSubmit: true,
+    } as const;
+    expect(canRegenerateSilanReply(ready)).toBe(true);
+    expect(canRegenerateSilanReply({ ...ready, runOrigin: undefined })).toBe(true);
+    for (const blocked of [
+      { isLatest: false },
+      { busy: true },
+      { modelConfigured: false },
+      { canSubmit: false },
+      { runStatus: "failed" },
+      { runOrigin: "coordinator_continuation" },
+      { messageLifecycle: "archived" },
+    ] as const) {
+      expect(canRegenerateSilanReply({ ...ready, ...blocked })).toBe(false);
+    }
   });
 });

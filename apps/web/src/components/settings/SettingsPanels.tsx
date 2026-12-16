@@ -1905,7 +1905,7 @@ function SilanTelemetrySettingsRow({
   const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings);
 
   const telemetryConfigured = primaryConfig?.telemetryConfigured;
-  const telemetryEnabled = primaryConfig?.settings.telemetryEnabled ?? true;
+  const telemetryEnabled = primaryConfig?.settings.telemetryEnabled ?? false;
 
   const unconfigured = telemetryConfigured === false;
   const checked = telemetryOff === undefined && !unconfigured && telemetryEnabled;

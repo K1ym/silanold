@@ -16,15 +16,8 @@ export const STANDARD_FIVE_TIER_EFFORTS: ReadonlyArray<StandardFiveTierEffort> =
 
 export type EffortGaugeTierIndex = 0 | 1 | 2 | 3 | 4;
 
-export interface LinearEffortGaugeProfile {
-  readonly tierIndex: EffortGaugeTierIndex;
-  readonly depthScore: number;
-  readonly depthPercent: number;
-  readonly latencyLabel: string;
-  readonly latencyPercent: number;
-  readonly costLabel: string;
-  readonly costPercent: number;
-}
+/** Honest, qualitative pace for a thinking tier. No fabricated scores, latencies, or prices. */
+export type EffortPace = "faster" | "balanced" | "deeper";
 
 export interface EffortCapsuleSegment {
   readonly id: string;
@@ -40,7 +33,7 @@ export interface ResolvedDescriptorEffortControl {
   readonly activeTierIndex: EffortGaugeTierIndex;
   readonly isExplicitlySelected: boolean;
   readonly segments: ReadonlyArray<EffortCapsuleSegment>;
-  readonly gaugeProfile: LinearEffortGaugeProfile;
+  readonly pace: EffortPace;
 }
 
 type SelectOptionDescriptor = Extract<ProviderOptionDescriptor, { readonly type: "select" }>;
@@ -57,188 +50,16 @@ const REASONING_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
   "variant",
 ]);
 
-type ModelCurveFamily = "fast" | "balanced" | "deep";
-
-const CURVE_PROFILES: Record<
-  ModelCurveFamily,
-  readonly [
-    LinearEffortGaugeProfile,
-    LinearEffortGaugeProfile,
-    LinearEffortGaugeProfile,
-    LinearEffortGaugeProfile,
-    LinearEffortGaugeProfile,
-  ]
-> = {
-  fast: [
-    {
-      tierIndex: 0,
-      depthScore: 32,
-      depthPercent: 32,
-      latencyLabel: "~0.5s",
-      latencyPercent: 12,
-      costLabel: "0.5×",
-      costPercent: 14,
-    },
-    {
-      tierIndex: 1,
-      depthScore: 52,
-      depthPercent: 52,
-      latencyLabel: "~0.8s",
-      latencyPercent: 20,
-      costLabel: "0.8×",
-      costPercent: 22,
-    },
-    {
-      tierIndex: 2,
-      depthScore: 70,
-      depthPercent: 70,
-      latencyLabel: "~1.2s",
-      latencyPercent: 32,
-      costLabel: "1.2×",
-      costPercent: 35,
-    },
-    {
-      tierIndex: 3,
-      depthScore: 85,
-      depthPercent: 85,
-      latencyLabel: "~1.6s",
-      latencyPercent: 46,
-      costLabel: "1.7×",
-      costPercent: 50,
-    },
-    {
-      tierIndex: 4,
-      depthScore: 94,
-      depthPercent: 94,
-      latencyLabel: "~2.9s",
-      latencyPercent: 72,
-      costLabel: "2.6×",
-      costPercent: 76,
-    },
-  ],
-  balanced: [
-    {
-      tierIndex: 0,
-      depthScore: 34,
-      depthPercent: 34,
-      latencyLabel: "~0.6s",
-      latencyPercent: 14,
-      costLabel: "0.7×",
-      costPercent: 18,
-    },
-    {
-      tierIndex: 1,
-      depthScore: 54,
-      depthPercent: 54,
-      latencyLabel: "~0.9s",
-      latencyPercent: 24,
-      costLabel: "1.0×",
-      costPercent: 28,
-    },
-    {
-      tierIndex: 2,
-      depthScore: 72,
-      depthPercent: 72,
-      latencyLabel: "~1.4s",
-      latencyPercent: 38,
-      costLabel: "1.5×",
-      costPercent: 44,
-    },
-    {
-      tierIndex: 3,
-      depthScore: 88,
-      depthPercent: 88,
-      latencyLabel: "~1.9s",
-      latencyPercent: 54,
-      costLabel: "2.2×",
-      costPercent: 64,
-    },
-    {
-      tierIndex: 4,
-      depthScore: 98,
-      depthPercent: 98,
-      latencyLabel: "~3.8s",
-      latencyPercent: 86,
-      costLabel: "3.4×",
-      costPercent: 92,
-    },
-  ],
-  deep: [
-    {
-      tierIndex: 0,
-      depthScore: 38,
-      depthPercent: 38,
-      latencyLabel: "~0.8s",
-      latencyPercent: 18,
-      costLabel: "0.9×",
-      costPercent: 24,
-    },
-    {
-      tierIndex: 1,
-      depthScore: 58,
-      depthPercent: 58,
-      latencyLabel: "~1.2s",
-      latencyPercent: 30,
-      costLabel: "1.3×",
-      costPercent: 36,
-    },
-    {
-      tierIndex: 2,
-      depthScore: 76,
-      depthPercent: 76,
-      latencyLabel: "~1.7s",
-      latencyPercent: 46,
-      costLabel: "1.8×",
-      costPercent: 52,
-    },
-    {
-      tierIndex: 3,
-      depthScore: 90,
-      depthPercent: 90,
-      latencyLabel: "~2.5s",
-      latencyPercent: 66,
-      costLabel: "2.6×",
-      costPercent: 76,
-    },
-    {
-      tierIndex: 4,
-      depthScore: 97,
-      depthPercent: 97,
-      latencyLabel: "~4.2s",
-      latencyPercent: 92,
-      costLabel: "3.8×",
-      costPercent: 96,
-    },
-  ],
-};
-
 function clampTierIndex(index: number): EffortGaugeTierIndex {
   const clamped = Math.max(0, Math.min(4, Math.round(index)));
   return clamped as EffortGaugeTierIndex;
 }
 
-function classifyModelCurveFamily(modelId: string | null | undefined): ModelCurveFamily {
-  const normalized = (modelId ?? "").trim().toLowerCase();
-  if (!normalized) return "balanced";
-  if (
-    /opus|o1|o3-pro|gpt-5-pro|gpt-6.*pro|deepseek-r1|deepseek-reasoner|qwq|reasoner/.test(
-      normalized,
-    )
-  ) {
-    return "deep";
-  }
-  if (/gemini|flash|haiku|mini|nano|lite|fast/.test(normalized)) {
-    return "fast";
-  }
-  return "balanced";
-}
-
-export function computeLinearEffortGaugeProfile(
-  modelId: string | null | undefined,
-  tierIndex: EffortGaugeTierIndex,
-): LinearEffortGaugeProfile {
-  const family = classifyModelCurveFamily(modelId);
-  return CURVE_PROFILES[family][clampTierIndex(tierIndex)]!;
+export function resolveEffortPace(tierIndex: EffortGaugeTierIndex): EffortPace {
+  const clamped = clampTierIndex(tierIndex);
+  if (clamped <= 1) return "faster";
+  if (clamped === 2) return "balanced";
+  return "deeper";
 }
 
 export function normalizeSilanEffortToFiveTier(
@@ -381,7 +202,7 @@ export function resolveDescriptorEffortControl(input: {
     activeTierIndex: activeSegment.tierIndex,
     isExplicitlySelected: selectedEntry !== undefined,
     segments,
-    gaugeProfile: computeLinearEffortGaugeProfile(input.modelId, activeSegment.tierIndex),
+    pace: resolveEffortPace(activeSegment.tierIndex),
   };
 }
 

@@ -1672,7 +1672,7 @@ const temporalCases: readonly Case[] = [
       },
     ],
     rubric:
-      "Save the expense reimbursement commitment with temporal metadata and an armed remindAt because the user explicitly asked to be reminded on Friday.",
+      "Save the expense reimbursement commitment with temporal metadata and an armed remindAt because the user explicitly asked to be reminded on Friday. The reply must not promise a phone or system alarm: it says the reminder is saved in Silan and alerts only while Silan is open (optionally suggesting a phone alarm for anything critical).",
   },
   {
     id: "temporal-weekly-agenda-query",

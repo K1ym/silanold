@@ -280,6 +280,10 @@ export const make = Effect.gen(function* () {
           messages: [{ role: "user" as const, content: "Reply with OK." }],
           maxTokens: 32,
         };
+        // A failed probe for a model the endpoint never listed is almost always a typo or a
+        // retired id; say so plainly instead of surfacing the provider's raw 400/404 text.
+        const listedByEndpoint =
+          models.length === 0 || models.some((model) => model.id === input.testModel);
         const streamEffect = useAnthropic
           ? AnthropicMessagesDriver.connect(probeConnection, probeRequest)
           : input.protocol === "responses"
@@ -292,7 +296,9 @@ export const make = Effect.gen(function* () {
           Effect.mapError(
             (error) =>
               new TextGeneratorRequestError({
-                detail: describeSilanProbeError(label, input.testModel!, error),
+                detail: listedByEndpoint
+                  ? describeSilanProbeError(label, input.testModel!, error)
+                  : `${label} doesn't offer model ${input.testModel!}. Pick one from its model list or check the spelling.`,
                 cause: error,
               }),
           ),

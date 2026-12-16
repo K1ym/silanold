@@ -126,6 +126,14 @@ const SILAN_RUN_FAILURES = [
   "invalidResponse",
   "accessChanged",
   "visionUnsupported",
+  /** Upstream 5xx / 529: the provider or its gateway is overloaded. */
+  "modelOverloaded",
+  /** 401 / 403: the API key is invalid, expired, or lacks access. */
+  "modelAuthFailed",
+  /** 404: the selected model id does not exist on this endpoint. */
+  "modelNotFound",
+  /** The connection dropped or never reached the provider. */
+  "networkError",
 ] as const;
 const runFailureSet: ReadonlySet<string> = new Set(SILAN_RUN_FAILURES);
 // Writers only ever produce the literals above, so encoding stays strict.
@@ -353,6 +361,10 @@ export const SILAN_RETRYABLE_FAILURES = [
   "modelTimeout",
   "rateLimited",
   "invalidResponse",
+  "modelOverloaded",
+  "modelAuthFailed",
+  "modelNotFound",
+  "networkError",
 ] as const satisfies ReadonlyArray<SilanRunFailure>;
 
 /**

@@ -676,6 +676,7 @@ describe("silanNow", () => {
       readonly overdue?: boolean;
       readonly timeStatus?: SilanAgendaItem["temporal"]["timeStatus"];
       readonly lastFiredAt?: string | null;
+      readonly remindAt?: string | null;
     }): SilanAgendaItem => {
       const memId = SilanMemoryId.make(overrides.id.padEnd(32, "0"));
       return {
@@ -721,7 +722,7 @@ describe("silanNow", () => {
           fuzzyWhen: null,
           recurrence: null,
           nextStep: overrides.nextStep ?? null,
-          remindAt: null,
+          remindAt: overrides.remindAt ? IsoDateTime.make(overrides.remindAt) : null,
           snoozedUntil: null,
           nextRemindAt: null,
           reminderState: overrides.reminderState ?? "none",
@@ -813,6 +814,34 @@ describe("silanNow", () => {
       agendaItems: [snoozedOverdue, futureItem],
     });
     expect(idleState.kind).toBe("idle");
+
+    // Due or armed within the next day comes after fired/overdue, soonest first.
+    const dueTonight = makeAgenda({
+      id: "tonight",
+      summary: "Send rent transfer",
+      dueAt: "2026-12-04T18:00:00.000Z",
+    });
+    const armedTomorrow = makeAgenda({
+      id: "armed",
+      summary: "Call the clinic",
+      dueAt: "2026-12-12T09:00:00.000Z",
+      remindAt: "2026-12-05T08:00:00.000Z",
+      reminderState: "armed",
+    });
+    const upcomingState = resolveSilanNowState({
+      now,
+      threads: [],
+      agendaItems: [armedTomorrow, futureItem, dueTonight, overdueItem],
+    });
+    expect(upcomingState.kind).toBe("reminder");
+    if (upcomingState.kind !== "reminder") return;
+    expect(upcomingState.items.map((item) => [item.summary, item.upcoming, item.remindAt])).toEqual(
+      [
+        ["Submit expense report", false, null],
+        ["Send rent transfer", true, null],
+        ["Call the clinic", true, "2026-12-05T08:00:00.000Z"],
+      ],
+    );
   });
 
   it("forwards work.options and approval.selectedOptions on approve/retry and reflects queued_to_start autoStart", () => {

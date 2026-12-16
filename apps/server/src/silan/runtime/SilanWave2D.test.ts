@@ -672,6 +672,25 @@ it.effect("loadReentryBrief aggregates pending state after a >12h gap", () =>
         '2024-05-01T15:00:00.000Z', ${nowIso}
       )
     `;
+    const upcoming = yield* service.mutateMemoryEntry(owner, {
+      commandId: CommandId.make("mem-temporal-upcoming"),
+      change: {
+        action: "record",
+        scope: { kind: "conversation", conversationId },
+        kind: "fact",
+        body: "明早九点给房东打电话",
+      },
+    });
+    assert.isDefined(upcoming.entry);
+    yield* sql`
+      INSERT INTO silan_memory_temporal (
+        environment_id, owner_scope, lineage_id, time_status, timezone,
+        due_at, updated_at
+      ) VALUES (
+        ${environmentId}, ${ownerScope}, ${upcoming.entry.lineageId}, 'todo', 'UTC',
+        ${DateTime.formatIso(DateTime.makeUnsafe(nowMs + 3 * 60 * 60 * 1000))}, ${nowIso}
+      )
+    `;
 
     const brief = yield* loadReentryBrief(
       sql,
@@ -684,9 +703,13 @@ it.effect("loadReentryBrief aggregates pending state after a >12h gap", () =>
     expect(kinds).toContain("credentialRequest");
     expect(kinds).toContain("queuedMessage");
     expect(kinds).toContain("dueMemory");
+    // Due and upcoming time items lead the brief so a reopened app surfaces them first.
+    expect(kinds.slice(0, 2)).toEqual(["dueMemory", "upcomingMemory"]);
     const rendered = formatReentryBriefContext(brief);
     assert.include(rendered, "13h");
     assert.include(rendered, "Refactor auth");
+    assert.include(rendered, "due or reminding within the next 24h");
+    assert.include(rendered, "Lead with the due and upcoming time items");
 
     // Under the 12h gap or with no items, the brief stays silent.
     const shortGap = yield* loadReentryBrief(

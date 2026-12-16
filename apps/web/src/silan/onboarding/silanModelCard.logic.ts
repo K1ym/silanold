@@ -444,6 +444,8 @@ export function buildSilanModelPickerList(options: {
   readonly fetchedModels: ReadonlyArray<string>;
   readonly selectedModels: ReadonlyArray<string>;
   readonly defaultModel: string;
+  /** Pinned above everything else, in order (at most {@link SILAN_RECOMMENDED_MODELS_MAX}). */
+  readonly recommendedModels?: ReadonlyArray<string>;
 }): ReadonlyArray<string> {
   const selectedSet = new Set(
     options.selectedModels.map((id) => id.trim()).filter((id) => id.length > 0),
@@ -459,6 +461,9 @@ export function buildSilanModelPickerList(options: {
     ordered.push(trimmed);
   };
 
+  for (const id of (options.recommendedModels ?? []).slice(0, SILAN_RECOMMENDED_MODELS_MAX)) {
+    push(id);
+  }
   if (defaultId && selectedSet.has(defaultId)) {
     push(defaultId);
   }
@@ -519,27 +524,76 @@ export function setDefaultSilanModel(
 const NON_CHAT_MODEL_PATTERN =
   /(embedding|whisper|tts|moderation|dall-e|audio|realtime|transcribe|rerank|babbage|davinci|sora|imagen|veo)/i;
 
+const SILAN_RECOMMENDED_MODELS_MAX = 3;
+
+// Curated well-rounded chat models, best first. Matched against an endpoint's own list,
+// so only models the endpoint actually offers are ever recommended.
+const SILAN_RECOMMENDED_CHAT_MODEL_IDS: ReadonlyArray<string> = [
+  "claude-sonnet-5-5",
+  "gpt-6.2-sol",
+  "gemini-4-neon",
+  "claude-opus-5-5",
+  "gpt-5.4",
+  "gemini-3-pro",
+  "deepseek-chat",
+  "qwen3",
+  "grok-4",
+  "claude-haiku-5-5",
+];
+
+const bareModelId = (id: string) => id.slice(id.lastIndexOf("/") + 1).toLowerCase();
+
+// Unlike saved selections, fetched lists are not capped: an endpoint may list 250+ models.
+const uniqueTrimmedModels = (models: ReadonlyArray<string>) => [
+  ...new Set(models.map((id) => id.trim()).filter((id) => id.length > 0)),
+];
+
 /**
- * Picks a sensible default chat model automatically after fetching `/models`:
- * keeps an existing valid model, else prefers the preset's suggested model, else the first chat-capable ID.
+ * Up to three chat models the endpoint really lists, to pin above a long `/models` list:
+ * the preset's suggestion first, then curated picks (vendor-prefixed ids like
+ * `openai/gpt-6.2-sol` match too).
+ */
+export function recommendSilanChatModels(
+  fetchedModels: ReadonlyArray<string>,
+  presetId: SilanModelPresetId,
+): ReadonlyArray<string> {
+  const chatModels = uniqueTrimmedModels(fetchedModels).filter(
+    (id) => !NON_CHAT_MODEL_PATTERN.test(id),
+  );
+  const picks: string[] = [];
+  const add = (id: string | undefined) => {
+    if (id && !picks.includes(id) && picks.length < SILAN_RECOMMENDED_MODELS_MAX) picks.push(id);
+  };
+  const preset = SILAN_MODEL_PRESETS.find((candidate) => candidate.id === presetId);
+  if (preset?.suggestedModel) add(chatModels.find((id) => id === preset.suggestedModel));
+  for (const wanted of SILAN_RECOMMENDED_CHAT_MODEL_IDS) {
+    add(
+      chatModels.find((id) => id === wanted) ?? chatModels.find((id) => bareModelId(id) === wanted),
+    );
+  }
+  return picks;
+}
+
+/**
+ * Picks a default chat model after fetching `/models`: keeps an existing listed model, else the
+ * top recommendation, else the only chat model. Never falls back to an arbitrary first entry of a
+ * long list; returns "" so the user chooses.
  */
 export function pickAutoDefaultSilanModel(
   fetchedModels: ReadonlyArray<string>,
   presetId: SilanModelPresetId,
   currentModel: string,
 ): string {
-  const cleaned = normalizeSilanSavedModels(fetchedModels);
+  const cleaned = uniqueTrimmedModels(fetchedModels);
   if (cleaned.length === 0) return currentModel.trim();
   const trimmedCurrent = currentModel.trim();
   if (trimmedCurrent && cleaned.includes(trimmedCurrent)) {
     return trimmedCurrent;
   }
-  const preset = SILAN_MODEL_PRESETS.find((candidate) => candidate.id === presetId);
-  if (preset?.suggestedModel && cleaned.includes(preset.suggestedModel)) {
-    return preset.suggestedModel;
-  }
-  const firstChatModel = cleaned.find((id) => !NON_CHAT_MODEL_PATTERN.test(id));
-  return firstChatModel ?? cleaned[0]!;
+  const recommended = recommendSilanChatModels(cleaned, presetId)[0];
+  if (recommended) return recommended;
+  const chatModels = cleaned.filter((id) => !NON_CHAT_MODEL_PATTERN.test(id));
+  return chatModels.length === 1 ? chatModels[0]! : "";
 }
 
 /** Formats a base URL concisely as host + optional path (e.g. `api.openai.com/v1` or `api.anecumen.com`). */

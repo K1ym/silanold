@@ -53,7 +53,8 @@ export const temporalParameterJsonSchema = {
     remindAt: {
       type: ["string", "null"],
       maxLength: 64,
-      description: "ISO timestamp with timezone/offset; set ONLY on explicit reminder request.",
+      description:
+        "ISO timestamp with timezone/offset; set ONLY on explicit reminder request. Only confirm a reminder when the result includes temporal.reminder, and relay its note (in-app only, no phone alarm).",
     },
   },
   additionalProperties: false,
@@ -147,7 +148,43 @@ export function toTemporalInput(
   };
 }
 
-export function formatTemporalForModel(facet: SilanMemoryTemporalFacet) {
+/**
+ * How a saved reminder reaches the user. Silan has no OS or phone push channel yet, so a
+ * reminder only alerts while a Silan window or tab is open; the model must say so instead of
+ * promising an alarm.
+ */
+export interface SilanReminderDelivery {
+  readonly backgroundPush: boolean;
+}
+
+const SILAN_REMINDER_DELIVERY: SilanReminderDelivery = { backgroundPush: false };
+
+const IN_APP_ONLY_REMINDER_NOTE =
+  "Reminder saved in Silan. It alerts only while Silan is open on a device (desktop app or browser tab); no phone or system alarm is set, so do not say an alarm will ring. Tell the user this plainly and, for anything time-critical, suggest also setting a phone or system alarm.";
+const PUSH_REMINDER_NOTE =
+  "Reminder saved in Silan and delivered through a background notification channel even when Silan is closed.";
+
+/** Only present when a reminder is actually persisted and still pending (armed or snoozed). */
+export function formatReminderForModel(
+  facet: Pick<SilanMemoryTemporalFacet, "remindAt" | "reminderState" | "snoozedUntil">,
+  delivery: SilanReminderDelivery = SILAN_REMINDER_DELIVERY,
+) {
+  if (facet.remindAt === null) return undefined;
+  if (facet.reminderState !== "armed" && facet.reminderState !== "snoozed") return undefined;
+  return {
+    saved: true as const,
+    alertsAt:
+      facet.reminderState === "snoozed" ? (facet.snoozedUntil ?? facet.remindAt) : facet.remindAt,
+    delivery: delivery.backgroundPush ? ("backgroundPush" as const) : ("inAppOnly" as const),
+    note: delivery.backgroundPush ? PUSH_REMINDER_NOTE : IN_APP_ONLY_REMINDER_NOTE,
+  };
+}
+
+export function formatTemporalForModel(
+  facet: SilanMemoryTemporalFacet,
+  delivery: SilanReminderDelivery = SILAN_REMINDER_DELIVERY,
+) {
+  const reminder = formatReminderForModel(facet, delivery);
   return {
     timeStatus: facet.timeStatus,
     overdue: facet.overdue,
@@ -162,6 +199,7 @@ export function formatTemporalForModel(facet: SilanMemoryTemporalFacet) {
     reminderState: facet.reminderState,
     ...(facet.remindAt !== null ? { remindAt: facet.remindAt } : {}),
     ...(facet.snoozedUntil !== null ? { snoozedUntil: facet.snoozedUntil } : {}),
+    ...(reminder ? { reminder } : {}),
   };
 }
 

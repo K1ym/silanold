@@ -32,6 +32,7 @@ import {
   formatSilanModelSummary,
   formatSilanProtocolLabel,
   pickAutoDefaultSilanModel,
+  recommendSilanChatModels,
   requiresSilanApiKey,
   resolveSilanModelDraft,
   sanitizeModelTestError,
@@ -260,6 +261,11 @@ export function SilanModelCard({
       }
 
       const chosenDefault = pickAutoDefaultSilanModel(ids, draft.preset, draft.model);
+      if (!chosenDefault) {
+        // Long lists with no recognizable chat model: let the user choose instead of guessing.
+        setLayer2Open(true);
+        return;
+      }
       const nextSelected =
         selectedModels.length > 0
           ? setDefaultSilanModel(selectedModels, chosenDefault)
@@ -288,8 +294,8 @@ export function SilanModelCard({
     }
   };
 
-  const runVerifyAndUseManualModel = async () => {
-    const candidate = (manualModelDraft.trim() || draft.model.trim()).trim();
+  const runVerifyAndUseManualModel = async (candidateOverride?: string) => {
+    const candidate = (candidateOverride ?? (manualModelDraft.trim() || draft.model.trim())).trim();
     if (!candidate) {
       onValidationErrorChange("missingModel");
       return;
@@ -449,7 +455,9 @@ export function SilanModelCard({
 
   const budgetMinutes = silanRunBudgetMinutes(draft.firstOutputTimeoutSeconds);
 
+  const recommendedModels = recommendSilanChatModels(discoveredModels, draft.preset);
   const pickerModels = buildSilanModelPickerList({
+    recommendedModels,
     fetchedModels: discoveredModels,
     selectedModels,
     defaultModel: draft.model,
@@ -510,6 +518,10 @@ export function SilanModelCard({
   const handleAddManualModel = () => {
     const trimmed = manualModelDraft.trim();
     if (!trimmed) return;
+    if (canTest) {
+      void runVerifyAndUseManualModel(trimmed);
+      return;
+    }
     const next = setDefaultSilanModel(selectedModels, trimmed);
     updateDraft({ models: next.selectedModels, model: next.defaultModel }, { immediateSave: true });
     setManualModelDraft("");
@@ -622,6 +634,7 @@ export function SilanModelCard({
               modelPlaceholder={modelPlaceholder}
               pickerQuery={pickerQuery}
               pickerModels={pickerModels}
+              recommendedModels={recommendedModels}
               filteredPickerModels={filteredPickerModels}
               selectedModels={selectedModels}
               manualInputOpen={manualInputOpen}

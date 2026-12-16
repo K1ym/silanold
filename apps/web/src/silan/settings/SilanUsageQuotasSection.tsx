@@ -36,7 +36,7 @@ import { Button } from "../../components/ui/button";
 import { ResetCredits, barColor } from "../../components/usage/UsageLimits";
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { ensureLocalApi } from "../../localApi";
-import { classifyQuotaProbeError, type FriendlyQuotaErrorKind } from "./silanUsage.logic";
+import { classifyQuotaProbeError, type FriendlyQuotaErrorKind } from "./silanUsageFormat.logic";
 
 const CLI_PROXY_NAME = "CLI Proxy";
 

@@ -267,9 +267,7 @@ const SILAN_WEB_DEFAULT_LINE_CAP = 1000;
 const SILAN_WEB_RATCHET_DIRS = ["apps/web/src/silan", "apps/web/src/components/silan"] as const;
 
 // Shrink-only caps for pre-existing Silan frontend files over 1,000 lines (D-14).
-const SILAN_WEB_LINE_RATCHET: Readonly<Record<string, number>> = {
-  "apps/web/src/silan/settings/silanUsage.logic.ts": 1080,
-};
+const SILAN_WEB_LINE_RATCHET: Readonly<Record<string, number>> = {};
 
 const isTestSourceFile = (filePath: string): boolean => /\.(?:test|spec)\.tsx?$/.test(filePath);
 
@@ -385,6 +383,8 @@ it.effect("keeps split monolith facades and domain submodules below line-count c
       }
     }
     expect(measuredWebSilan.size).toBeGreaterThan(0);
+    // Every legacy oversize file has been split; new exceptions are not allowed.
+    expect(Object.keys(SILAN_WEB_LINE_RATCHET)).toEqual([]);
 
     const { violations, warnings } = evaluateLineRatchet(
       measuredWebSilan,

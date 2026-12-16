@@ -19,7 +19,7 @@ import { type SilanRunSummary } from "@t3tools/contracts/silan/protocol";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, PauseIcon, RotateCcwIcon } from "lucide-react";
+import { ArrowUpRightIcon, PauseIcon, RefreshCwIcon, RotateCcwIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { silanTopicPanelRef, type SilanWorkSubtab } from "../../../rightPanelStore";
 import { silanHomeSearch } from "../../shell/silanSearch";
@@ -27,7 +27,7 @@ import { rememberSilanRouteSelection } from "../../shell/silanShellState";
 import { InChatBotDraftCard } from "../../bots/InChatBotDraftCard";
 import { serverEnvironment } from "../../../state/server";
 import { silan } from "../../../state/silan";
-import { InlineButton } from "../../../components/ui/button";
+import { Button, InlineButton } from "../../../components/ui/button";
 import {
   CodingProviderSetupCard,
   extractCodingProviderSetupCard,
@@ -60,7 +60,7 @@ import { ForkMessage } from "./ForkMessage";
 import { SilanResponseText } from "./SilanResponseText";
 import { SilanOpenUiActionsProvider } from "../inlineBlocks/SilanOpenUiBlocks";
 import { buildInterleavedReplySegments } from "./interleavedSegments.logic";
-import { resolveSilanFailureActionTarget } from "./runRecovery.logic";
+import { canRegenerateSilanReply, resolveSilanFailureActionTarget } from "./runRecovery.logic";
 
 export function SilanResponse({
   environmentId,
@@ -276,6 +276,34 @@ export function SilanResponse({
         includeReply
       />
     ) : undefined;
+  const regenerateLabel = gt("Regenerate", { $context: "silan reply action" });
+  const regenerateButton = canRegenerateSilanReply({
+    runStatus: run.status,
+    runOrigin: run.origin,
+    messageLifecycle: message.lifecycle,
+    isLatest,
+    busy,
+    modelConfigured,
+    canSubmit,
+  }) ? (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      aria-label={regenerateLabel}
+      title={regenerateLabel}
+      data-testid="silan-reply-regenerate"
+      onClick={() => onRecover(run.id, "resend")}
+    >
+      <RefreshCwIcon strokeWidth={1.5} />
+    </Button>
+  ) : undefined;
+  const replyActions =
+    resolvedFork || regenerateButton ? (
+      <>
+        {regenerateButton}
+        {resolvedFork}
+      </>
+    ) : undefined;
   const citationRow =
     citationGroups.length > 0 ? (
       <div
@@ -365,7 +393,7 @@ export function SilanResponse({
                 onWriteReplyToNote={onWriteReplyToNote}
                 modelId={run.model}
                 modelBadge={resolvedModelBadge}
-                fork={resolvedFork}
+                fork={replyActions}
               />
             ) : null}
             {citationRow}
@@ -431,7 +459,7 @@ export function SilanResponse({
                   onWriteReplyToNote={segment.isLast ? onWriteReplyToNote : undefined}
                   modelId={segment.isLast ? run.model : undefined}
                   modelBadge={segment.isLast ? resolvedModelBadge : undefined}
-                  fork={segment.isLast ? resolvedFork : undefined}
+                  fork={segment.isLast ? replyActions : undefined}
                 />
               );
             })}
@@ -562,6 +590,10 @@ function SilanRunFailureNotice({
     budgetExceeded: gt("Reached run limit"),
     accessChanged: gt("Access changed mid-reply"),
     visionUnsupported: gt("Model does not support images"),
+    modelOverloaded: gt("Service is busy right now"),
+    modelAuthFailed: gt("API key is invalid or expired"),
+    networkError: gt("Network connection interrupted"),
+    modelNotFound: gt("Selected model is unavailable or doesn't exist"),
   }[failure.kind];
 
   const reason = (() => {
@@ -609,6 +641,18 @@ function SilanRunFailureNotice({
       case "visionUnsupported":
         return gt(
           "The selected model cannot read images. Switch to a vision-capable model and try again.",
+        );
+      case "modelOverloaded":
+        return gt("The model provider is overloaded at the moment. Wait a little and retry.");
+      case "modelAuthFailed":
+        return gt("The provider rejected the API key. Update the key in Settings, then retry.");
+      case "networkError":
+        return gt(
+          "Silan couldn't reach the model provider. Check your network or proxy, then retry.",
+        );
+      case "modelNotFound":
+        return gt(
+          "The provider doesn't recognize this model. Pick another model or check the model ID.",
         );
     }
   })();

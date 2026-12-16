@@ -48,16 +48,17 @@ import { useUsage } from "../../state/usage";
 import { useSilanSpacesState } from "../spaces";
 import {
   aggregateUnifiedSilanUsage,
-  formatSilanCompactTokens,
-  formatSilanCostUsd,
   type SilanUsagePeriod,
   type SilanUsageSample,
 } from "./silanUsage.logic";
+import { formatSilanCompactTokens, formatSilanCostUsd } from "./silanUsageFormat.logic";
 import {
   SilanUsageBreakdownSection,
   type SilanUsageBreakdownTab,
 } from "./SilanUsageBreakdownSection";
 import { SilanUsageOverviewCard } from "./SilanUsageOverviewCard";
+import { buildSilanUsageRequestRows } from "./silanUsageRequests.logic";
+import { SilanUsageRequestsSection } from "./SilanUsageRequestsSection";
 import {
   SilanUsageQuotasSection,
   UsageLimitHubsSection,
@@ -143,15 +144,19 @@ const silanUsageSamplesAtom = Atom.family((environmentId: EnvironmentId) =>
         for (const message of detail?.messages ?? []) {
           const run = runs.get(message.id);
           if (!run?.usage) continue;
+          const runModel = run.model ?? silanModelName;
           samples.push({
             actorId: "silan-self",
             actorLabel: "Silan",
-            actorSubtitle: silanModelName,
+            actorSubtitle: runModel,
             isSilanSelf: true,
             sourceKind: isLocalSilanModel ? "local" : "silan",
             providerLabel: silanProviderLabel,
-            model: silanModelName || undefined,
+            model: runModel || undefined,
             spaceId,
+            requestId: run.id,
+            requestKind: run.origin === "coordinator_continuation" ? "background" : "reply",
+            conversationTitle: conversation.title,
             occurredAt: message.createdAt,
             modelCalls: run.usage.modelCalls,
             inputTokens: run.usage.inputTokens,
@@ -188,6 +193,9 @@ const silanUsageSamplesAtom = Atom.family((environmentId: EnvironmentId) =>
               model: modelName,
               spaceId: work.spaceId ?? spaceId,
               botId: bot?.id ?? null,
+              requestId: work.id,
+              requestKind: "delegation",
+              conversationTitle: conversation.title,
               occurredAt: delegation.finishedAt ?? delegation.startedAt ?? delegation.requestedAt,
               modelCalls: 1,
               inputTokens: inputTokens ?? 0,
@@ -281,6 +289,12 @@ function EnvironmentUnifiedUsageSettings({
     referenceNow,
     providerLabelForKind: (provider: UsageProviderKind) =>
       PROVIDER_PRESENTATION[provider]?.label ?? String(provider),
+  });
+
+  const requestRows = buildSilanUsageRequestRows({
+    samples: enrichedSamples,
+    period,
+    referenceNow,
   });
 
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
@@ -476,6 +490,13 @@ function EnvironmentUnifiedUsageSettings({
             onSelectTab={setBreakdownTab}
             botAvatarById={botAvatarById}
             silanModelLabel={silanModelLabel}
+          />
+
+          <SilanUsageRequestsSection
+            key={`requests-${period}`}
+            rows={requestRows}
+            period={period}
+            referenceNow={referenceNow}
           />
         </>
       )}

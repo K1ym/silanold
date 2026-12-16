@@ -454,3 +454,50 @@ it.effect(
       ]);
     }),
 );
+
+it.effect.each([
+  { name: "404 model not found", status: 404 },
+  { name: "400 invalid model", status: 400 },
+] as const)("rejects an unlisted Silan model probe ($name) with a plain message", ({ status }) =>
+  Effect.gen(function* () {
+    const probedModels: string[] = [];
+    const upstream = vi.fn<typeof fetch>(async (url, init) => {
+      const target = String(url);
+      if (target.endsWith("/models")) {
+        return Response.json({ data: [{ id: "gpt-6.2-sol" }, { id: "gpt-5.4" }] });
+      }
+      if (target.endsWith("/chat/completions")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
+        probedModels.push(body.model ?? "");
+        return Response.json(
+          { error: { message: `The model ${body.model} does not exist`, code: "model_not_found" } },
+          { status },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const generators = yield* TextGenerators.TextGenerators.pipe(
+      Effect.provide(
+        Layer.effect(TextGenerators.TextGenerators, TextGenerators.make).pipe(
+          Layer.provideMerge(ServerSettings.layerTest({})),
+          Layer.provide(FetchHttpClient.layer),
+          Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+        ),
+      ),
+    );
+
+    const error = yield* generators
+      .listSilanModels({
+        protocol: "chatCompletions",
+        baseUrl: "https://silan.test/v1",
+        apiKey: "typed-key",
+        testModel: "no-such-model",
+      })
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream), Effect.flip);
+
+    expect([...new Set(probedModels)]).toEqual(["no-such-model"]);
+    expect(error.detail).toBe(
+      "silan.test doesn't offer model no-such-model. Pick one from its model list or check the spelling.",
+    );
+  }),
+);

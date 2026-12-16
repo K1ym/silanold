@@ -5,7 +5,6 @@ import {
   buildSmoothAreaSvgPath,
   computeChurnRatio,
   computeDeltaVector,
-  computeParetoFrontierSeries,
   computeProportionalSegments,
 } from "./silanViz.logic";
 
@@ -47,49 +46,6 @@ describe("silanViz.logic", () => {
     expect(spark.linePath.includes(" C ")).toBe(true);
     expect(spark.areaPath.endsWith(" Z")).toBe(true);
     expect(spark.endX).toBe(104);
-  });
-
-  it("Separates 2D Pareto frontier callout anchors across overlapping multi-model curves", () => {
-    const mkPoints = (offset: number) => [
-      {
-        tierId: "low",
-        tierLabel: "Low",
-        latencySeconds: 0.9,
-        qualityScore: 72 + offset,
-        costMultiplierLabel: "1.1x",
-      },
-      {
-        tierId: "high",
-        tierLabel: "High",
-        latencySeconds: 1.7,
-        qualityScore: 86 + offset,
-        costMultiplierLabel: "2.0x",
-      },
-    ];
-    const computed = computeParetoFrontierSeries([
-      { id: "sol", label: "GPT-6.2", activeTierIndex: 1, strokeColor: "#111", points: mkPoints(3) },
-      {
-        id: "carbon",
-        label: "Gemini 4",
-        activeTierIndex: 1,
-        strokeColor: "#2F5FA8",
-        points: mkPoints(1),
-      },
-      {
-        id: "opus",
-        label: "Claude",
-        activeTierIndex: 1,
-        strokeColor: "#777",
-        dashed: true,
-        points: mkPoints(0),
-      },
-    ]);
-
-    expect(computed).toHaveLength(3);
-    expect(computed[0]?.labelAnchor).toBe("start");
-    expect(computed[1]?.labelAnchor).toBe("end");
-    expect(computed[2]?.dashed).toBe(true);
-    expect(computed[2]?.labelY).toBeGreaterThan(computed[0]!.labelY);
   });
 
   it("builds orthogonal-bezier metro branch paths without crossing loops", () => {

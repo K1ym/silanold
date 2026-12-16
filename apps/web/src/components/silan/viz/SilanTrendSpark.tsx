@@ -1,12 +1,7 @@
 import { useId } from "react";
 
 import { cn } from "~/lib/utils";
-import {
-  buildSmoothAreaSvgPath,
-  computeChurnRatio,
-  computeParetoFrontierSeries,
-  type SilanFrontierSeriesInput,
-} from "./silanViz.logic";
+import { buildSmoothAreaSvgPath, computeChurnRatio } from "./silanViz.logic";
 
 interface SilanChurnSparkProps {
   readonly additions: number;
@@ -94,124 +89,6 @@ export function SilanAreaSpark({
         strokeLinecap="round"
       />
       <circle cx={geom.endX} cy={geom.endY} r="2.4" fill="var(--silan-action)" />
-    </svg>
-  );
-}
-
-interface SilanEffortFrontierPlotProps {
-  readonly series: ReadonlyArray<SilanFrontierSeriesInput>;
-  readonly recommendedZoneLabel?: string | undefined;
-  readonly fastAxisLabel?: string | undefined;
-  readonly balancedAxisLabel?: string | undefined;
-  readonly deepAxisLabel?: string | undefined;
-  readonly ariaLabel?: string | undefined;
-  readonly className?: string | undefined;
-}
-
-export function SilanEffortFrontierPlot({
-  series,
-  recommendedZoneLabel,
-  fastAxisLabel = "~0.7s",
-  balancedAxisLabel = "~1.9s",
-  deepAxisLabel = "~3.6s",
-  ariaLabel,
-  className,
-}: SilanEffortFrontierPlotProps) {
-  const computed = computeParetoFrontierSeries(series, {
-    minLatency: 0.4,
-    maxLatency: 4.0,
-    minScore: 60,
-    maxScore: 95,
-    left: 48,
-    right: 594,
-    top: 18,
-    bottom: 146,
-  });
-
-  if (computed.length === 0) return null;
-
-  return (
-    <svg
-      viewBox="0 0 620 168"
-      width="100%"
-      height="168"
-      role="img"
-      aria-label={ariaLabel}
-      className={cn("block tabular-nums", className)}
-    >
-      <rect
-        x="188"
-        y="22"
-        width="162"
-        height="122"
-        rx="8"
-        className="text-primary/10"
-        fill="currentColor"
-      />
-      {recommendedZoneLabel ? (
-        <text x="269" y="138" textAnchor="middle" fontSize="10" fill="var(--silan-action)">
-          {recommendedZoneLabel}
-        </text>
-      ) : null}
-
-      <line x1="44" y1="30" x2="596" y2="30" stroke="var(--border)" strokeDasharray="3 3" />
-      <line x1="44" y1="88" x2="596" y2="88" stroke="var(--border)" strokeDasharray="3 3" />
-      <line x1="44" y1="146" x2="596" y2="146" stroke="var(--border)" />
-
-      <text x="8" y="34" fontSize="10" fill="var(--muted-foreground)" className="font-mono">
-        92
-      </text>
-      <text x="8" y="92" fontSize="10" fill="var(--muted-foreground)" className="font-mono">
-        77
-      </text>
-      <text x="8" y="149" fontSize="10" fill="var(--muted-foreground)" className="font-mono">
-        62
-      </text>
-
-      <text x="94" y="162" textAnchor="middle" fontSize="10" fill="var(--muted-foreground)">
-        {fastAxisLabel}
-      </text>
-      <text x="276" y="162" textAnchor="middle" fontSize="10" fill="var(--muted-foreground)">
-        {balancedAxisLabel}
-      </text>
-      <text x="534" y="162" textAnchor="middle" fontSize="10" fill="var(--muted-foreground)">
-        {deepAxisLabel}
-      </text>
-
-      {computed.map((item) => (
-        <g key={item.id}>
-          <path
-            d={item.pathD}
-            fill="none"
-            stroke={item.strokeColor}
-            strokeWidth="1.8"
-            strokeDasharray={item.dashed ? "4 2.5" : undefined}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {item.coords.map((coord, idx) => (
-            <circle
-              key={`${item.id}-${String(idx)}`}
-              cx={coord.x}
-              cy={coord.y}
-              r={coord.active ? 5 : 2.4}
-              fill={coord.active ? "var(--silan-paper)" : item.strokeColor}
-              stroke={coord.active ? item.strokeColor : "none"}
-              strokeWidth={coord.active ? 2.3 : 0}
-            />
-          ))}
-          <text
-            x={item.labelX}
-            y={item.labelY}
-            textAnchor={item.labelAnchor}
-            fontSize="10.5"
-            fill="var(--foreground)"
-            fontWeight="500"
-          >
-            {item.label} · {item.activePoint.tierLabel} ({item.activePoint.qualityScore})
-          </text>
-        </g>
-      ))}
     </svg>
   );
 }

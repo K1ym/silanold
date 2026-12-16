@@ -272,6 +272,30 @@ function GroupSilanAssistantRow({
           text: gt("Silan's selected model doesn't support images. Switch models in Settings."),
           showSettings: true,
         };
+      case "modelOverloaded":
+        return {
+          text: gt("The model provider is overloaded at the moment. Wait a little and retry."),
+          showSettings: false,
+        };
+      case "modelAuthFailed":
+        return {
+          text: gt("The provider rejected the API key. Update the key in Settings, then retry."),
+          showSettings: true,
+        };
+      case "networkError":
+        return {
+          text: gt(
+            "Silan couldn't reach the model provider. Check your network or proxy, then retry.",
+          ),
+          showSettings: false,
+        };
+      case "modelNotFound":
+        return {
+          text: gt(
+            "The provider doesn't recognize this model. Pick another model or check the model ID.",
+          ),
+          showSettings: true,
+        };
       case "budgetExceeded":
         return {
           text: gt("Silan stopped after reaching the run limit."),

@@ -71,7 +71,7 @@ export function SilanNowReminderCard({
     {
       startAt: item.startAt,
       endAt: null,
-      dueAt: item.dueAt,
+      dueAt: item.upcoming && item.remindAt !== null ? item.remindAt : item.dueAt,
       allDay: item.allDay,
       timezone: resolveLocalTimeZone(),
       fuzzyWhen: null,
@@ -91,7 +91,9 @@ export function SilanNowReminderCard({
     subtitleParts.push(
       item.overdue
         ? gt("Overdue · {when}", { when: whenLabel, $context: "silan temporal overdue label" })
-        : whenLabel,
+        : item.upcoming
+          ? gt("Coming up · {when}", { when: whenLabel, $context: "silan temporal upcoming label" })
+          : whenLabel,
     );
   }
 
@@ -230,6 +232,14 @@ export function SilanNowReminderCard({
         {subtitleParts.length > 0 ? (
           <div className="text-2xs leading-3.75 text-muted-foreground wrap-anywhere tabular-nums">
             {subtitleParts.join(" · ")}
+          </div>
+        ) : null}
+
+        {item.upcoming && item.remindAt !== null ? (
+          <div className="text-2xs leading-3.75 text-muted-foreground">
+            {gt("Alerts only while Silan is open. Use a phone alarm for anything critical.", {
+              $context: "silan now reminder delivery note",
+            })}
           </div>
         ) : null}
 

@@ -23,7 +23,7 @@ import {
   formatSilanCacheHitRate,
   formatSilanCompactTokens,
   formatSilanCostUsd,
-} from "../../../silan/settings/silanUsage.logic";
+} from "../../../silan/settings/silanUsageFormat.logic";
 import { SilanCompanionAvatar } from "../../../silan/silanAvatars";
 import { ThreadDetailsControl } from "../../chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../../chat/ThreadDetailsSection";
