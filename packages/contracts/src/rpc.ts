@@ -66,6 +66,16 @@ import {
   SilanSpaceReadError,
 } from "./silan/spaces.ts";
 import {
+  SilanImeDeleteEventsInput,
+  SilanImeDeleteEventsResult,
+  SilanImeExportEventsInput,
+  SilanImeExportEventsResult,
+  SilanImeListEventsInput,
+  SilanImeListEventsResult,
+  SilanImePromoteEventToMemoryInput,
+  SilanImePromoteEventToMemoryResult,
+} from "./silan/ime.ts";
+import {
   SilanListMemoryAccessLogInput,
   SilanListMemoryAccessLogResult,
   SilanListMemoryEntriesInput,
@@ -94,6 +104,8 @@ import {
 import {
   SILAN_WS_METHODS,
   SilanAccessDeniedError,
+  SilanImePromoteEventRpcError,
+  SilanImeRpcError,
   SilanMemoryEntryMutationError,
   SilanMemoryTemporalRpcError,
   SilanMutationError,
@@ -2764,6 +2776,30 @@ const WsSilanListConsolidationRunsRpc = Rpc.make(WS_METHODS.silanListConsolidati
   error: SilanReadError,
 });
 
+const WsSilanImeListEventsRpc = Rpc.make(WS_METHODS.silanImeListEvents, {
+  payload: SilanImeListEventsInput,
+  success: SilanImeListEventsResult,
+  error: SilanAccessDeniedError,
+});
+
+const WsSilanImeExportEventsRpc = Rpc.make(WS_METHODS.silanImeExportEvents, {
+  payload: SilanImeExportEventsInput,
+  success: SilanImeExportEventsResult,
+  error: SilanAccessDeniedError,
+});
+
+const WsSilanImeDeleteEventsRpc = Rpc.make(WS_METHODS.silanImeDeleteEvents, {
+  payload: SilanImeDeleteEventsInput,
+  success: SilanImeDeleteEventsResult,
+  error: SilanImeRpcError,
+});
+
+const WsSilanImePromoteEventToMemoryRpc = Rpc.make(WS_METHODS.silanImePromoteEventToMemory, {
+  payload: SilanImePromoteEventToMemoryInput,
+  success: SilanImePromoteEventToMemoryResult,
+  error: SilanImePromoteEventRpcError,
+});
+
 const WsSilanRunMemoryConsolidationRpc = Rpc.make(WS_METHODS.silanRunMemoryConsolidation, {
   payload: SilanRunMemoryConsolidationInput,
   success: SilanRunMemoryConsolidationResult,
@@ -2948,6 +2984,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsSilanRunMemoryConsolidationRpc,
   WsSilanUndoConsolidationBatchRpc,
   WsSilanAcknowledgeMemoryRestorationRpc,
+  WsSilanImeListEventsRpc,
+  WsSilanImeExportEventsRpc,
+  WsSilanImeDeleteEventsRpc,
+  WsSilanImePromoteEventToMemoryRpc,
   WsSilanGetBotRosterRpc,
   WsSilanListBotTemplatesRpc,
   WsSilanCreateBotFromTemplateRpc,

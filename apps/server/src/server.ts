@@ -61,6 +61,7 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as Silan from "./silan/layer.ts";
 import * as SilanDeskHttp from "./silan/desk/SilanDeskHttp.ts";
 import * as SilanDeskService from "./silan/desk/SilanDeskService.ts";
+import * as SilanImeHttp from "./silan/ime/http.ts";
 import { SilanRuntime } from "./silan/runtime/SilanRuntime.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -929,6 +930,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
+      Layer.provide(SilanImeHttp.layerApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
@@ -939,6 +941,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     SilanDeskHttp.layerRoutes,
+    SilanImeHttp.layerRoutes,
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,

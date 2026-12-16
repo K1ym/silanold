@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   authScopeResponse,
   AuthAdministrativeClientScopes,
+  AuthImeClientScopes,
   connectDeviceVerificationCode,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
@@ -525,6 +526,52 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         yield* TestClock.adjust("31 days");
         expect(yield* refused(idle.access_token, key.thumbprint)).toBe(
           "ServerAuthInvalidCredentialError",
+        );
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("exchanges and renews a narrow IME-scoped DPoP pairing session in place", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const admin = yield* serverAuth.issueSession({ label: "Owner" });
+        const key = makeDpopKey();
+        const pairing = yield* serverAuth.issuePairingCredential({
+          label: "Silan IME",
+          scopes: [...AuthImeClientScopes],
+        });
+        const paired = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          pairing.credential,
+          undefined,
+          { ...requestMetadata, deviceType: "tablet", os: "Android 16" },
+          { proofKeyThumbprint: key.thumbprint },
+        );
+
+        expect(paired.token_type).toBe("DPoP");
+        expect(paired.expires_in).toBe(60 * 60);
+        expect(paired.scope).toBe(AuthImeClientScopes.join(" "));
+        const initial = yield* sessions.verify(paired.access_token);
+        expect(initial.scopes).toEqual(AuthImeClientScopes);
+
+        yield* TestClock.adjust("14 days");
+        const renewed = yield* serverAuth.renewAccessToken(
+          paired.access_token,
+          key.thumbprint,
+          Effect.void,
+        );
+        expect(renewed.token_type).toBe("DPoP");
+        expect(renewed.scope).toBe(AuthImeClientScopes.join(" "));
+        const verified = yield* sessions.verify(renewed.access_token);
+        expect(verified.sessionId).toBe(initial.sessionId);
+        expect(verified.scopes).toEqual(AuthImeClientScopes);
+
+        const listed = yield* serverAuth.listClientSessions(admin.sessionId);
+        const imeClient = listed.find((entry) => entry.sessionId === initial.sessionId);
+        expect(imeClient?.client.label).toBe("Silan IME");
+        expect(imeClient?.permissions).toEqual(AuthImeClientScopes);
+        expect(imeClient?.scopes).toEqual([]);
+        expect(yield* serverAuth.revokeClientSession(admin.sessionId, initial.sessionId)).toBe(
+          true,
         );
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );

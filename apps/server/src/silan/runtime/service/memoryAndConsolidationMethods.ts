@@ -1,4 +1,16 @@
+import { IsoDateTime } from "@t3tools/contracts";
 import { SilanMemoryId } from "@t3tools/contracts/silan/domain";
+import {
+  SilanImeTypingError,
+  type SilanImeDeleteEventsInput,
+  type SilanImeDeleteEventsResult,
+  type SilanImeExportEventsInput,
+  type SilanImeExportEventsResult,
+  type SilanImeListEventsInput,
+  type SilanImeListEventsResult,
+  type SilanImePromoteEventToMemoryInput,
+  type SilanImePromoteEventToMemoryResult,
+} from "@t3tools/contracts/silan/ime";
 import {
   SilanMemoryEntryError,
   type SilanListMemoryAccessLogInput,
@@ -25,6 +37,8 @@ import type {
 import {
   SilanAccessDeniedError,
   type SilanAcknowledgeMemoryRestorationInput,
+  type SilanImePromoteEventRpcError,
+  type SilanImeRpcError,
   type SilanListConsolidationRunsInput,
   type SilanMemoryEntryMutationError,
   type SilanMemoryTemporalRpcError,
@@ -49,6 +63,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
 import type * as SilanActionGate from "../../execution/SilanActionGate.ts";
 import { WORKING_RULE_JOB_PREFIX, type SilanJob } from "../../foundation/SilanOutbox.ts";
@@ -58,6 +73,8 @@ import {
   type SilanProposeWorkingRuleResult,
 } from "../../memory/SilanMemoryStore.ts";
 import type { SilanServiceContext } from "./shared.ts";
+
+const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
 export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
   const {
@@ -71,6 +88,7 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
     consolidator,
     unifiedMemory,
     memoryTemporal,
+    imeTyping,
     gate,
     publishLiveEvent,
   } = ctx;
@@ -876,6 +894,81 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
     (effect) => gate.withPermit(Effect.uninterruptible(effect)),
   );
 
+  const imeListEvents = Effect.fn("SilanService.imeListEvents")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanImeListEventsInput,
+  ): Effect.fn.Return<SilanImeListEventsResult, SilanAccessDeniedError> {
+    const owner = yield* actions.authorizeClient(caller);
+    if (!imeTyping) {
+      return { events: [], nextCursor: null, totalCount: 0, devices: [] };
+    }
+    return yield* imeTyping.list(owner, input);
+  });
+
+  const imeExportEvents = Effect.fn("SilanService.imeExportEvents")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanImeExportEventsInput,
+  ): Effect.fn.Return<SilanImeExportEventsResult, SilanAccessDeniedError> {
+    const owner = yield* actions.authorizeClient(caller);
+    if (!imeTyping) {
+      const exportedAt = IsoDateTime.make(DateTime.formatIso(yield* DateTime.now));
+      const dateSlug = exportedAt.slice(0, 10);
+      return input.format === "json"
+        ? {
+            format: "json",
+            filename: `silan-ime-typing-${dateSlug}.json`,
+            mimeType: "application/json; charset=utf-8",
+            content: encodePrettyJson({ version: 1, exportedAt, eventCount: 0, events: [] }),
+            eventCount: 0,
+            exportedAt,
+          }
+        : {
+            format: "markdown",
+            filename: `silan-ime-typing-${dateSlug}.md`,
+            mimeType: "text/markdown; charset=utf-8",
+            content: `# Silan IME Typing Data Export\n\n- Exported at: ${exportedAt}\n- Total events: 0\n\n_No typing events matched the export filter._\n`,
+            eventCount: 0,
+            exportedAt,
+          };
+    }
+    return yield* imeTyping.exportEvents(owner, input);
+  });
+
+  const imeDeleteEvents = Effect.fn("SilanService.imeDeleteEvents")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanImeDeleteEventsInput,
+  ): Effect.fn.Return<SilanImeDeleteEventsResult, SilanImeRpcError> {
+    const owner = yield* actions.authorizeClient(caller);
+    if (!imeTyping) {
+      return { deletedCount: 0, deletedCandidateMemoryCount: 0 };
+    }
+    const result = yield* imeTyping.deleteEvents(owner, input);
+    if (result.deletedCandidateMemoryCount > 0) {
+      yield* publishMemoryChanged(owner);
+    }
+    return result;
+  });
+
+  const imePromoteEventToMemory = Effect.fn("SilanService.imePromoteEventToMemory")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanImePromoteEventToMemoryInput,
+  ): Effect.fn.Return<SilanImePromoteEventToMemoryResult, SilanImePromoteEventRpcError> {
+    const owner = yield* actions.authorizeClient(caller);
+    if (!imeTyping) {
+      return yield* new SilanImeTypingError({ reason: "memoryUnavailable" });
+    }
+    const result = yield* imeTyping.promoteToMemory(owner, input).pipe(
+      Effect.catchTags({
+        SilanMemoryStoreError: (error) =>
+          Effect.fail(new SilanMemoryEntryError({ reason: error.reason })),
+      }),
+    );
+    if (!result.alreadyPromoted) {
+      yield* publishMemoryChanged(owner);
+    }
+    return result;
+  });
+
   return {
     listMemoryEntries,
     searchMemoryEntries,
@@ -899,5 +992,9 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
     acknowledgeMemoryRestoration,
     proposeRunWorkingRule,
     mergeRunWorkingRule,
+    imeListEvents,
+    imeExportEvents,
+    imeDeleteEvents,
+    imePromoteEventToMemory,
   };
 }

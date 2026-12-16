@@ -27,6 +27,10 @@
       "types": "./src/silan/domain.ts",
       "import": "./src/silan/domain.ts"
     },
+    "./silan/ime": {
+      "types": "./src/silan/ime.ts",
+      "import": "./src/silan/ime.ts"
+    },
     "./silan/memory": {
       "types": "./src/silan/memory.ts",
       "import": "./src/silan/memory.ts"

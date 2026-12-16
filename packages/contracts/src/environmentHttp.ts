@@ -95,6 +95,12 @@ import {
   RelayEnvironmentMintResponse,
   RelayLinkProofRequest,
 } from "./relay.ts";
+import {
+  ImeDeleteDeviceEventsQuery,
+  ImeDeleteDeviceEventsResponse,
+  ImeDisconnectResponse,
+  ImeHealthResponse,
+} from "./silan/ime.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -1081,6 +1087,30 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.patch("webhookPatch", WEBHOOK_PATH, webhookEndpoint))
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint)) {}
 
+class EnvironmentImeHttpApi extends HttpApiGroup.make("ime")
+  .add(
+    HttpApiEndpoint.get("health", "/api/ime/health", {
+      headers: OptionalBearerHeaders,
+      success: ImeHealthResponse,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("disconnect", "/api/ime/disconnect", {
+      headers: OptionalBearerHeaders,
+      success: ImeDisconnectResponse,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.delete("deleteEvents", "/api/ime/events", {
+      headers: OptionalBearerHeaders,
+      query: ImeDeleteDeviceEventsQuery,
+      success: ImeDeleteDeviceEventsResponse,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1090,4 +1120,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
-  .add(EnvironmentWebhooksHttpApi) {}
+  .add(EnvironmentWebhooksHttpApi)
+  .add(EnvironmentImeHttpApi) {}

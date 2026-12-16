@@ -3,6 +3,7 @@ import { SilanMemoryId, SilanRevision } from "@t3tools/contracts/silan/domain";
 import type {
   SilanMemoryConsolidationBatchId,
   SilanMemoryConsolidationOperation,
+  SilanMemorySource,
 } from "@t3tools/contracts/silan/memory";
 import { SilanMemoryConsolidationError } from "@t3tools/contracts/silan/protocol";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -71,22 +72,9 @@ export function makeConsolidationUndoAndApply(deps: {
         const keepEntry = entryFromRow(keepRow);
         const createdId = SilanMemoryId.make(yield* random.uuidV4());
 
-        const mergedSupporting: Array<{
-          readonly kind: "userMessage" | "workResult" | "workVerification" | "note";
-          readonly id: string;
-          readonly revision: SilanRevision;
-        }> = [];
+        const mergedSupporting: Array<SilanMemorySource> = [];
         const seenSources = new Set<string>();
-        const pushSource = (
-          source:
-            | {
-                readonly kind: "userMessage" | "workResult" | "workVerification" | "note";
-                readonly id: string;
-                readonly revision: SilanRevision;
-              }
-            | null
-            | undefined,
-        ) => {
+        const pushSource = (source: SilanMemorySource | null | undefined) => {
           if (!source) return;
           const key = `${source.kind}:${source.id}:${source.revision}`;
           if (seenSources.has(key)) return;

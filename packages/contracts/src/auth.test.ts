@@ -6,6 +6,10 @@ import {
   AuthEnvironmentScope,
   authScopeRequiredResponse,
   AuthGrantScopes,
+  AuthImeAssistScope,
+  AuthImeClientScopes,
+  AuthImeMemoryWriteScope,
+  AuthImeVoiceTranscribeScope,
   AuthStandardClientScopes,
   authScopeResponse,
   AuthSessionState,
@@ -74,6 +78,23 @@ describe("authorization grants", () => {
     expect(sessionGrantsScope(session, "settings:write")).toBe(false);
   });
 
+  it("defines narrow IME scopes delegatable by standard clients without legacy expansion", () => {
+    const decodeAuthGrantScopes = Schema.decodeUnknownSync(AuthGrantScopes);
+
+    expect(AuthImeClientScopes).toEqual([
+      AuthImeAssistScope,
+      AuthImeMemoryWriteScope,
+      AuthImeVoiceTranscribeScope,
+    ]);
+    expect(decodeAuthGrantScopes(AuthImeClientScopes)).toEqual(AuthImeClientScopes);
+    for (const scope of AuthImeClientScopes) {
+      expect(AuthStandardClientScopes).toContain(scope);
+    }
+    const response = authScopeResponse(AuthImeClientScopes);
+    expect(response.scopes).toEqual([]);
+    expect(response.permissions).toEqual(AuthImeClientScopes);
+  });
+
   it.each([
     {
       label: "exact permissions over the legacy presentation",
@@ -124,6 +145,24 @@ describe("authorization grants", () => {
       label: "no parent for scopes that were never split",
       session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
       scope: "access:write",
+      expected: false,
+    },
+    {
+      label: "no legacy parent for ime:assist",
+      session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
+      scope: AuthImeAssistScope,
+      expected: false,
+    },
+    {
+      label: "no legacy parent for ime:memory:write",
+      session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
+      scope: AuthImeMemoryWriteScope,
+      expected: false,
+    },
+    {
+      label: "no legacy parent for ime:voice:transcribe",
+      session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
+      scope: AuthImeVoiceTranscribeScope,
       expected: false,
     },
   ] as const)("sessionGrantsScope accepts $label", ({ session, scope, expected }) => {

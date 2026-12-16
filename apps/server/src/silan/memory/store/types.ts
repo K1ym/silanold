@@ -19,6 +19,7 @@ import {
   SILAN_MEMORY_EVIDENCE_QUOTE_MAX_LENGTH,
   SILAN_MEMORY_TRANSITION_USER_SAID_MAX_LENGTH,
   SilanMemoryEntry,
+  SilanMemorySourceKind,
   SilanMemorySuppression,
   SilanMemoryTransition,
   summarizeSilanMemoryBody,
@@ -56,7 +57,7 @@ export const encodeTags = Schema.encodeSync(tagsJsonSchema);
 const sourcesJsonSchema = Schema.fromJsonString(
   Schema.Array(
     Schema.Struct({
-      kind: Schema.Literals(["userMessage", "workResult", "workVerification", "note"]),
+      kind: SilanMemorySourceKind,
       id: Schema.String,
       revision: SilanRevision,
       blockId: Schema.optionalKey(SilanNoteBlockId),

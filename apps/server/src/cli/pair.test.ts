@@ -838,11 +838,27 @@ describe("auth session revoke", () => {
 
 describe("auth scope options", () => {
   it.effect.each([
-    { group: "pairing", action: "create" },
-    { group: "session", action: "issue" },
+    {
+      group: "pairing",
+      action: "create",
+      requested: ["orchestration:read", "access:read", "orchestration:read"],
+      expected: ["orchestration:read", "access:read"],
+    },
+    {
+      group: "pairing",
+      action: "create",
+      requested: ["ime:assist", "ime:memory:write", "ime:voice:transcribe"],
+      expected: ["ime:assist", "ime:memory:write", "ime:voice:transcribe"],
+    },
+    {
+      group: "session",
+      action: "issue",
+      requested: ["orchestration:read", "access:read", "orchestration:read"],
+      expected: ["orchestration:read", "access:read"],
+    },
   ] as const)(
-    "issues and persists only the selected scopes for auth $group $action",
-    ({ group, action }) =>
+    "issues and persists only the selected scopes for auth $group $action ($expected)",
+    ({ group, action, requested, expected }) =>
       Effect.gen(function* () {
         const baseDir = NodeFS.mkdtempSync(
           NodePath.join(NodeOS.tmpdir(), "t3-cli-auth-scopes-test-"),
@@ -855,12 +871,7 @@ describe("auth scope options", () => {
             "--base-dir",
             baseDir,
             "--json",
-            "--scope",
-            "orchestration:read",
-            "--scope",
-            "access:read",
-            "--scope",
-            "orchestration:read",
+            ...requested.flatMap((scope) => ["--scope", scope]),
           ]),
         );
         const issued = JSON.parse(output) as { readonly scopes: ReadonlyArray<string> };
@@ -871,7 +882,7 @@ describe("auth scope options", () => {
           readonly scopes: ReadonlyArray<string>;
         }>;
 
-        assert.deepEqual(issued.scopes, ["orchestration:read", "access:read"]);
+        assert.deepEqual(issued.scopes, expected);
         assert.lengthOf(listed, 1);
         assert.deepEqual(listed[0]?.scopes, issued.scopes);
       }),

@@ -8,6 +8,7 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
+  AuthImeClientScopes,
   AuthOrchestrationReadScope,
   AuthFilesystemReadScope,
   AuthRelayConfigureScope,
@@ -31,6 +32,7 @@ import { formatElapsedDurationLabel, formatExpiresInLabel } from "../../timestam
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 import {
   canRevokeOtherClients,
+  isImeScopedGrant,
   isQrShareableEndpoint,
   selectQrEndpointOption,
   togglePairingScopeSelection,
@@ -261,7 +263,8 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
 
   const expiresAbsolute = formatAccessTimestamp(pairingLink.expiresAt);
 
-  const primaryLabel = pairingLink.label ?? gt("Pairing link");
+  const isImeLink = isImeScopedGrant(pairingLink.scopes);
+  const primaryLabel = pairingLink.label ?? (isImeLink ? gt("Silan IME") : gt("Pairing link"));
   const selectedQrOption = selectQrEndpointOption(
     endpointCopyOptions,
     qrEndpointId,
@@ -285,6 +288,11 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
               dotClassName="bg-warning"
             />
             <h3 className="text-sm font-medium text-foreground">{primaryLabel}</h3>
+            {isImeLink ? (
+              <span className="text-3xs text-muted-foreground/80 rounded-md border border-border/50 bg-muted/50 px-1 py-0.5">
+                {gt("Silan IME")}
+              </span>
+            ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
             <Tooltip>
@@ -537,10 +545,11 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     clientSession.client.browser ?? null,
     clientSession.client.ipAddress ?? null,
   ].filter((value): value is string => value !== null);
+  const isImeClient = isImeScopedGrant(clientSession.scopes);
   const primaryLabel =
     clientSession.client.label ??
     ([clientSession.client.os, clientSession.client.browser].filter(Boolean).join(" · ") ||
-      clientSession.subject);
+      (isImeClient ? gt("Silan IME") : clientSession.subject));
 
   return (
     <div className={ITEM_ROW_CLASSNAME}>
@@ -553,6 +562,11 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
               pingClassName={isLive ? "bg-success/60 duration-2000" : null}
             />
             <h3 className="text-sm font-medium text-foreground">{primaryLabel}</h3>
+            {isImeClient ? (
+              <span className="text-3xs text-muted-foreground/80 rounded-md border border-border/50 bg-muted/50 px-1 py-0.5">
+                {gt("Silan IME")}
+              </span>
+            ) : null}
             {clientSession.current ? (
               <span className="text-3xs text-muted-foreground/80 rounded-md border border-border/50 bg-muted/50 px-1 py-0.5">
                 <T>This device</T>
@@ -619,6 +633,10 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
     ...AuthStandardClientScopes,
   ]);
   const selectedScopes = pairingScopes.filter((scope) => delegatableScopes.includes(scope));
+  const delegatableImeScopes = AuthImeClientScopes.filter((scope) =>
+    delegatableScopes.includes(scope),
+  );
+  const defaultImeLabel = gt("Silan IME");
   const terminalSelected = selectedScopes.includes(AuthTerminalOperateScope);
   const relayAdminSelected = selectedScopes.includes(AuthRelayConfigureScope);
   const [isCreatingPairingLink, setIsCreatingPairingLink] = useState(false);
@@ -733,7 +751,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
               />
             </label>
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-medium text-foreground">
                     <T>Permissions</T>
@@ -742,12 +760,12 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                     <T>Limit what the paired device can do.</T>
                   </p>
                 </div>
-                <div className="flex gap-1">
+                <div className="flex flex-wrap justify-end gap-1">
                   <Button
                     size="xs"
                     variant="outline"
                     disabled={isCreatingPairingLink}
-                    onClick={() =>
+                    onClick={() => {
                       setPairingScopes(
                         [
                           AuthOrchestrationReadScope,
@@ -755,8 +773,9 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                           AuthDiagnosticsReadScope,
                           AuthTerminalReadScope,
                         ].filter((scope) => delegatableScopes.includes(scope)),
-                      )
-                    }
+                      );
+                      setPairingLabel((current) => (current === defaultImeLabel ? "" : current));
+                    }}
                   >
                     <T>Read only</T>
                   </Button>
@@ -764,15 +783,29 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                     size="xs"
                     variant="outline"
                     disabled={isCreatingPairingLink}
-                    onClick={() =>
+                    onClick={() => {
                       setPairingScopes(
                         AuthStandardClientScopes.filter((scope) =>
                           delegatableScopes.includes(scope),
                         ),
-                      )
-                    }
+                      );
+                      setPairingLabel((current) => (current === defaultImeLabel ? "" : current));
+                    }}
                   >
                     {gt("Standard", { $context: "standard permission preset" })}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={isCreatingPairingLink || delegatableImeScopes.length === 0}
+                    onClick={() => {
+                      setPairingScopes(delegatableImeScopes);
+                      setPairingLabel((current) =>
+                        current.trim().length === 0 ? defaultImeLabel : current,
+                      );
+                    }}
+                  >
+                    {defaultImeLabel}
                   </Button>
                 </div>
               </div>

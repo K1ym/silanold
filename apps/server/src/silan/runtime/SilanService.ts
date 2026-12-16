@@ -74,6 +74,16 @@ import type {
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import type {
+  SilanImeDeleteEventsInput,
+  SilanImeDeleteEventsResult,
+  SilanImeExportEventsInput,
+  SilanImeExportEventsResult,
+  SilanImeListEventsInput,
+  SilanImeListEventsResult,
+  SilanImePromoteEventToMemoryInput,
+  SilanImePromoteEventToMemoryResult,
+} from "@t3tools/contracts/silan/ime";
+import type {
   SilanConfigureMcpError,
   SilanConfigureMcpInput,
   SilanConfigureMcpResult,
@@ -137,6 +147,8 @@ import type {
   SilanEditAndResendLastMessageInput,
   SilanEditAndResendLastMessageResult,
   SilanForkConversationInput,
+  SilanImePromoteEventRpcError,
+  SilanImeRpcError,
   SilanListConsolidationRunsInput,
   SilanListConsolidationRunsResult,
   SilanListQueueInput,
@@ -840,6 +852,22 @@ export class SilanService extends Context.Service<
       caller: SilanStore.SilanCaller,
       input: SilanAcknowledgeMemoryRestorationInput,
     ) => Effect.Effect<SilanAcknowledgeMemoryRestorationResult, SilanReadError>;
+    readonly imeListEvents: (
+      caller: SilanStore.SilanCaller,
+      input: SilanImeListEventsInput,
+    ) => Effect.Effect<SilanImeListEventsResult, SilanAccessDeniedError>;
+    readonly imeExportEvents: (
+      caller: SilanStore.SilanCaller,
+      input: SilanImeExportEventsInput,
+    ) => Effect.Effect<SilanImeExportEventsResult, SilanAccessDeniedError>;
+    readonly imeDeleteEvents: (
+      caller: SilanStore.SilanCaller,
+      input: SilanImeDeleteEventsInput,
+    ) => Effect.Effect<SilanImeDeleteEventsResult, SilanImeRpcError>;
+    readonly imePromoteEventToMemory: (
+      caller: SilanStore.SilanCaller,
+      input: SilanImePromoteEventToMemoryInput,
+    ) => Effect.Effect<SilanImePromoteEventToMemoryResult, SilanImePromoteEventRpcError>;
     readonly publishMemoryChanged: (owner: SilanStore.SilanOwner) => Effect.Effect<void>;
     readonly publishMemoryRestorations: (
       owner: SilanStore.SilanOwner,

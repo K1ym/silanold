@@ -1,7 +1,16 @@
-import { type DesktopWslState, EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthImeAssistScope,
+  AuthImeClientScopes,
+  AuthImeMemoryWriteScope,
+  AuthOrchestrationReadScope,
+  AuthStandardClientScopes,
+  type DesktopWslState,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   applyWslEnableSelection,
+  isImeScopedGrant,
   isServerNetworkAccessible,
   parseManualDesktopSshTarget,
   resolveAccessEnvironmentId,
@@ -10,6 +19,27 @@ import {
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
+
+describe("isImeScopedGrant", () => {
+  it.each([
+    { label: "full IME preset", scopes: AuthImeClientScopes, expected: true },
+    { label: "single IME scope", scopes: [AuthImeAssistScope], expected: true },
+    {
+      label: "subset of IME scopes",
+      scopes: [AuthImeAssistScope, AuthImeMemoryWriteScope],
+      expected: true,
+    },
+    { label: "empty scopes", scopes: [], expected: false },
+    { label: "standard client scopes", scopes: AuthStandardClientScopes, expected: false },
+    {
+      label: "mixed IME and non-IME scopes",
+      scopes: [AuthImeAssistScope, AuthOrchestrationReadScope],
+      expected: false,
+    },
+  ] as const)("$label", ({ scopes, expected }) => {
+    expect(isImeScopedGrant(scopes)).toBe(expected);
+  });
+});
 
 describe("togglePairingScopeSelection", () => {
   it.each([

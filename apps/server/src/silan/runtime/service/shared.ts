@@ -34,6 +34,7 @@ import { SilanMemoryConsolidator } from "../../memory/SilanMemoryConsolidator.ts
 import { SilanMemoryIndex } from "../../memory/SilanMemoryIndex.ts";
 import { SilanMemoryStore as UnifiedMemoryStore } from "../../memory/SilanMemoryStore.ts";
 import { SilanMemoryTemporal } from "../../memory/SilanMemoryTemporal.ts";
+import { SilanImeTypingStore } from "../../ime/SilanImeTypingStore.ts";
 import { SilanModelDriver } from "../../model/SilanModelDriver.ts";
 import * as SilanNoteRewrite from "../../workspace/SilanNoteRewrite.ts";
 import * as SilanNotes from "../../workspace/SilanNotes.ts";
@@ -67,6 +68,7 @@ export const buildSilanServiceContext = Effect.gen(function* () {
   const consolidator = yield* SilanMemoryConsolidator;
   const unifiedMemory = Option.getOrUndefined(yield* Effect.serviceOption(UnifiedMemoryStore));
   const memoryTemporal = Option.getOrUndefined(yield* Effect.serviceOption(SilanMemoryTemporal));
+  const imeTyping = Option.getOrUndefined(yield* Effect.serviceOption(SilanImeTypingStore));
   const memoryIndex = yield* SilanMemoryIndex;
   const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
   const attachmentServices = yield* captureSilanAttachmentServices;
@@ -178,6 +180,7 @@ export const buildSilanServiceContext = Effect.gen(function* () {
     consolidator,
     unifiedMemory,
     memoryTemporal,
+    imeTyping,
     memoryIndex,
     config,
     random,

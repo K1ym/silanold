@@ -27,6 +27,7 @@ import {
 } from "../baseSchemas.ts";
 import { SilanCredentialId, SilanCredentialRequestRecord } from "./credentialSchemas.ts";
 import { SilanWorkId, SilanWorkValidationKind, SilanWorkValidationProgress } from "./delegation.ts";
+import { SilanImeTypingError } from "./ime.ts";
 import {
   SilanBotDecision,
   SilanBotId,
@@ -195,6 +196,10 @@ export const SILAN_WS_METHODS = {
   silanRunMemoryConsolidation: "silan.runMemoryConsolidation",
   silanUndoConsolidationBatch: "silan.undoConsolidationBatch",
   silanAcknowledgeMemoryRestoration: "silan.acknowledgeMemoryRestoration",
+  silanImeListEvents: "silan.imeListEvents",
+  silanImeExportEvents: "silan.imeExportEvents",
+  silanImeDeleteEvents: "silan.imeDeleteEvents",
+  silanImePromoteEventToMemory: "silan.imePromoteEventToMemory",
   silanListWork: "silan.listWork",
   silanApproveWork: "silan.approveWork",
   silanRevokeWork: "silan.revokeWork",
@@ -604,6 +609,16 @@ export const SilanMemoryTemporalRpcError = Schema.Union([
   SilanMemoryTemporalError,
 ]);
 export type SilanMemoryTemporalRpcError = typeof SilanMemoryTemporalRpcError.Type;
+
+export const SilanImeRpcError = Schema.Union([SilanAccessDeniedError, SilanImeTypingError]);
+export type SilanImeRpcError = typeof SilanImeRpcError.Type;
+
+export const SilanImePromoteEventRpcError = Schema.Union([
+  SilanAccessDeniedError,
+  SilanImeTypingError,
+  SilanMemoryEntryError,
+]);
+export type SilanImePromoteEventRpcError = typeof SilanImePromoteEventRpcError.Type;
 
 export class SilanEditMessageError extends Schema.TaggedError<SilanEditMessageError>()(
   "SilanEditMessageError",

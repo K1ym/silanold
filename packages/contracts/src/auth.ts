@@ -48,6 +48,9 @@ export const AuthAccessWriteScope = "access:write" as const;
 export const AuthRelayReadScope = "relay:read" as const;
 export const AuthRelayWriteScope = "relay:write" as const;
 export const AuthRelayConfigureScope = "relay:configure" as const;
+export const AuthImeAssistScope = "ime:assist" as const;
+export const AuthImeMemoryWriteScope = "ime:memory:write" as const;
+export const AuthImeVoiceTranscribeScope = "ime:voice:transcribe" as const;
 export const AuthEnvironmentScope = Schema.Literals([
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
@@ -67,6 +70,9 @@ export const AuthEnvironmentScope = Schema.Literals([
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthRelayConfigureScope,
+  AuthImeAssistScope,
+  AuthImeMemoryWriteScope,
+  AuthImeVoiceTranscribeScope,
 ]);
 export type AuthEnvironmentScope = typeof AuthEnvironmentScope.Type;
 export const AuthEnvironmentScopes = Schema.Array(AuthEnvironmentScope);
@@ -112,13 +118,20 @@ const legacyParents: Partial<Record<AuthEnvironmentScope, AuthEnvironmentScope>>
   [AuthTerminalReadScope]: AuthTerminalOperateScope,
 };
 
+const legacyErrorFallbackScopes: Partial<Record<AuthEnvironmentScope, AuthEnvironmentScope>> = {
+  [AuthRelayConfigureScope]: AuthRelayWriteScope,
+  [AuthImeAssistScope]: AuthOrchestrationOperateScope,
+  [AuthImeMemoryWriteScope]: AuthOrchestrationOperateScope,
+  [AuthImeVoiceTranscribeScope]: AuthOrchestrationOperateScope,
+};
+
 /** Keep permission denials decodable by clients with the original scope enum. */
 export function authScopeRequiredResponse(requiredPermission: AuthEnvironmentScope) {
   return {
     requiredScope:
-      requiredPermission === AuthRelayConfigureScope
-        ? AuthRelayWriteScope
-        : (legacyParents[requiredPermission] ?? requiredPermission),
+      legacyErrorFallbackScopes[requiredPermission] ??
+      legacyParents[requiredPermission] ??
+      requiredPermission,
     requiredPermission,
   };
 }
@@ -152,6 +165,12 @@ export function sessionHasLegacyPermissions(session: SessionGrantInput): boolean
   );
 }
 
+export const AuthImeClientScopes = [
+  AuthImeAssistScope,
+  AuthImeMemoryWriteScope,
+  AuthImeVoiceTranscribeScope,
+] as const;
+
 // Shell and full-access agent scopes already confer access and relay authority.
 export const AuthStandardClientScopes = [
   AuthOrchestrationReadScope,
@@ -170,6 +189,7 @@ export const AuthStandardClientScopes = [
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthRelayWriteScope,
+  ...AuthImeClientScopes,
 ] as const;
 
 export const AuthAdministrativeClientScopes = [
