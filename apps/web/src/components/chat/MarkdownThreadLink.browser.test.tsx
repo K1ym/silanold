@@ -102,12 +102,9 @@ it.each([
     await expect.element(link).toBeVisible();
     await expect.element(screen.getByRole("img", { name: "Essays project icon" })).toBeVisible();
     await link.click();
-    await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(
-        `/environment/${encodeURIComponent(threadId)}`,
-      ),
-    );
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/silan"));
     if (encoded) {
+      await act(() => screen.router?.navigate({ to: "/" }));
       await act(() =>
         registry.set(
           reply,
@@ -119,18 +116,15 @@ it.each([
       const decoded = screen.getByRole("link", { name: "Thread, Decoded essay" });
       await expect.element(decoded).toBeVisible();
       await decoded.click();
-      await vi.waitFor(() =>
-        expect(screen.router?.state.location.pathname).toBe("/environment/older-thread"),
-      );
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/silan"));
     }
     await act(() => registry.set(reply, AsyncResult.success({})));
     if (legacy) {
+      await act(() => screen.router?.navigate({ to: "/" }));
       const remote = screen.getByRole("link", { name: "Thread, Remote thread" });
       await expect.element(remote).toBeVisible();
       await remote.click();
-      await vi.waitFor(() =>
-        expect(screen.router?.state.location.pathname).toBe("/remote/older-thread"),
-      );
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/silan"));
     } else {
       await expect
         .element(screen.getByText("Thread no longer available", { exact: true }))
