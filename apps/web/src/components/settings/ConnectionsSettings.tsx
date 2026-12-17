@@ -38,6 +38,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   applyWslEnableSelection,
   connectDeviceName,
+  describeServiceAddress,
   hasNetworkProxyChanges,
   isWslSettingsRowVisible,
   missingTailscaleEndpointDescription,
@@ -1490,7 +1491,7 @@ function ConnectionsSettingsContent({
                   ) : (
                     [
                       primaryServerConfig?.environment.serverVersion ?? null,
-                      primaryEnvironment?.displayUrl ?? null,
+                      describeServiceAddress(primaryEnvironment?.displayUrl, m),
                     ]
                       .filter((value): value is string => value !== null)
                       .join(" · ") || gt("Loading…")

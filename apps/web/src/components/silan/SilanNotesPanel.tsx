@@ -41,6 +41,7 @@ import {
   isNotePinned,
   resolveNoteEffectiveSpaceId,
   SILAN_NOTE_PINNED_PROP,
+  silanNotePageTitle,
   withNotePropertyPatch,
   type SilanNotesSpaceDescriptor,
 } from "../../silan/notes/silanNotes.logic";
@@ -394,8 +395,9 @@ export default function SilanNotesPanel({
         });
         return;
       }
-      const rawTitle = targetPage ? pageName(targetPage).trim() : "";
-      const displayTitle = rawTitle || untitledLabel;
+      const displayTitle = targetPage
+        ? silanNotePageTitle(targetPage, untitledLabel)
+        : untitledLabel;
       const tabTitle = gt("Chat: {title}", {
         title: displayTitle,
         $context: "silan notes right panel chat tab title",
@@ -507,7 +509,7 @@ export default function SilanNotesPanel({
           pageId={pageId}
           pages={pages.map((item) => ({
             id: item.id,
-            label: pageName(item) || untitledLabel,
+            label: silanNotePageTitle(item, untitledLabel),
           }))}
           choosePage={choosePage}
           canWrite={canWrite && online}

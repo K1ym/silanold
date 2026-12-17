@@ -7,6 +7,7 @@ import {
 import {
   compileResolvedKeybindingsConfig,
   parseKeybindingShortcut,
+  parseKeybindingWhenExpression,
 } from "@t3tools/shared/keybindings";
 
 import { resolveShortcutCommand } from "../../keybindings";
@@ -15,6 +16,7 @@ import {
   buildKeybindingCommandOptions,
   buildKeybindingRows,
   buildWhenVariableOptions,
+  describeWhenExpression,
   isSilanVisibleKeybindingCommand,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
@@ -431,5 +433,20 @@ describe("KeybindingsSettings.logic", () => {
     expect(commandOptions).not.toContain("preview.toggle");
     expect(commandOptions).not.toContain("composer.previousWorktree");
     expect(commandOptions).not.toContain("composer.sendBackground");
+  });
+
+  it.each([
+    [undefined, "Always"],
+    ["!terminalFocus", "Not typing in the terminal"],
+    ["composerFocus && turnRunning", "Typing in the message box, and a reply is in progress"],
+    ["terminalFocus || previewFocus", "Typing in the terminal, or using the preview"],
+    ["!(terminalFocus && previewOpen)", "Not when typing in the terminal, and preview is open"],
+    ["customFlag", "“customFlag” is on"],
+    ["false", "Never"],
+  ])("describes %j in plain words for the shortcut table", (expression, expected) => {
+    const node = expression === undefined ? undefined : parseKeybindingWhenExpression(expression);
+    const described = describeWhenExpression(node ?? undefined);
+    expect(described).toBe(expected);
+    expect(described).not.toMatch(/&&|\|\||!/);
   });
 });

@@ -13,7 +13,6 @@ import {
   type SilanNoteBlockData,
 } from "@t3tools/contracts/silan/notes";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { pageName } from "@t3tools/notes/core/block-tree";
 import { createId } from "@t3tools/notes/core/ids";
 import { markdownToBlockTree } from "@t3tools/notes/editor/adapters";
 import { appendFragment } from "@t3tools/notes/editor/editor-commands";
@@ -32,6 +31,7 @@ import { SilanForkOriginRow } from "../../silan/chat/SilanForkOriginRow";
 import {
   computeInPlaceWritebackBlockChanges,
   resolveNoteEffectiveSpaceId,
+  silanNotePageTitle,
 } from "../../silan/notes/silanNotes.logic";
 import { useSilanSpacesState } from "../../silan/spaces";
 import { createChatCanvasStore } from "../chat/canvasStore";
@@ -107,7 +107,9 @@ export default function SilanChatSurfacePanel({
     notesPanel?.pageId && validWorkObjectId(notesPanel.pageId) ? notesPanel.pageId : null;
   const targetWritePageId = contextPageId ?? fallbackPageId;
   const contextPage = contextPageId ? workspace.pages[contextPageId] : undefined;
-  const contextTitle = (contextPage ? pageName(contextPage).trim() : "") || gt("Untitled");
+  const contextTitle = contextPage
+    ? silanNotePageTitle(contextPage, gt("Untitled"))
+    : gt("Untitled");
 
   const draftSpaceId = contextPageId
     ? resolveNoteEffectiveSpaceId({

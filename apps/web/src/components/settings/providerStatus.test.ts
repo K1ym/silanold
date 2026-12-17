@@ -5,6 +5,7 @@ import {
   getProviderSummary,
   getProviderVersionAdvisoryPresentation,
   getProviderStatusKey,
+  localizeProviderMessage,
 } from "./providerStatus";
 
 const provider: ServerProvider = {
@@ -231,5 +232,35 @@ it("shows compatibility in the version popover even when the installed version i
     updateCommand: null,
     emphasis: "normal",
     targetVersion: null,
+  });
+});
+
+describe("localizeProviderMessage", () => {
+  it.each([
+    [
+      "Codex CLI is not authenticated. Run `codex login` and try again.",
+      "Codex is not signed in yet. Run codex login in a terminal on this device, then check again.",
+    ],
+    [
+      "Claude Code is not authenticated. Run `claude auth login` and try again.",
+      "Claude Code is not signed in yet. Run claude auth login in a terminal on this device, then check again.",
+    ],
+    [
+      "Claude Agent CLI (`claude`) was not found on PATH.",
+      "This coding tool is not installed on this device yet. Install it, then check again.",
+    ],
+    [
+      "Codex CLI is not installed.",
+      "This coding tool is not installed on this device yet. Install it, then check again.",
+    ],
+    // A message carrying a specific fix keeps its own wording.
+    [
+      "Codex CLI is not authenticated. Run `codex login` with CODEX_HOME set to '/srv/codex' and try again.",
+      "Codex CLI is not authenticated. Run `codex login` with CODEX_HOME set to '/srv/codex' and try again.",
+    ],
+    ["   ", null],
+    [undefined, null],
+  ])("maps %j to plain guidance", (message, expected) => {
+    expect(localizeProviderMessage(message)).toBe(expected);
   });
 });

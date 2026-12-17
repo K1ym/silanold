@@ -104,6 +104,29 @@ describe("SilanTurnTrace.logic", () => {
     expect(reduced).toEqual({ displayedLength: 100, carry: 0, draining: false });
   });
 
+  it.each([
+    ["offLimits", false],
+    ["recordingBlocked", false],
+    ["writeFailed", true],
+  ])("treats a saveMemory refused with %s as a failure: %s", (error, isFailure) => {
+    const trace = projectSilanTurnTrace({
+      run: {
+        status: "completed",
+        failure: null,
+        materialNames: [],
+        activity: [{ kind: "tool", tool: "saveMemory", error }],
+      },
+      hasVisibleText: true,
+      bufferDraining: false,
+      combinedText: "按你的设置，财务类内容我不保存。",
+      notes: [],
+    });
+    const steps = trace.items.filter((item) => item.kind === "step");
+    expect(trace.metrics.failedToolCount).toBe(isFailure ? 1 : 0);
+    expect(steps.some((item) => item.status === "error")).toBe(isFailure);
+    if (!isFailure) expect(steps.map((item) => item.verb)).toEqual(["skippedMemoryBySetting"]);
+  });
+
   it("projects thinking + coalesced inspections + clickable note and bot capsules", () => {
     const noteId = SilanWorkObjectId.make("note-checklist");
     const botId = SilanBotId.make("bot-qa");

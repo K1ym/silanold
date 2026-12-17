@@ -11,6 +11,7 @@ import {
   resolveSilanNotesUrlSync,
   searchSilanNotePages,
   SILAN_NOTE_PINNED_PROP,
+  silanNotePageTitle,
 } from "./silanNotes.logic";
 
 function makeNote(
@@ -126,6 +127,22 @@ describe("silanNotes.logic", () => {
     });
     expect(unfiledCrumbs.space).toBeNull();
     expect(unfiledCrumbs.prefix).toEqual([{ id: null, label: "其他（随手笔记）" }]);
+  });
+
+  it("shows the localized untitled label for a brand-new note, never the English fallback", () => {
+    const pages = {
+      parent: makeNote("parent", ""),
+      fresh: makeNote("fresh", "", { parentId: "parent" }),
+    };
+    const crumbs = buildNoteBreadcrumbSegments({
+      pages,
+      pageId: "fresh",
+      otherLabel: "其他",
+      untitledLabel: "无标题",
+    });
+    expect(crumbs.currentTitle).toBe("无标题");
+    expect(crumbs.prefix.at(-1)).toEqual({ id: "parent", label: "无标题" });
+    expect(silanNotePageTitle(makeNote("named", "周报"), "无标题")).toBe("周报");
   });
 
   it("extracts TOC entries for heading blocks", () => {

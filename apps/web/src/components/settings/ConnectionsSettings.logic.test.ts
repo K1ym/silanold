@@ -2,6 +2,7 @@ import { type DesktopWslState, EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   applyWslEnableSelection,
+  describeServiceAddress,
   hasNetworkProxyChanges,
   isServerNetworkAccessible,
   parseManualDesktopSshTarget,
@@ -304,5 +305,18 @@ describe("network proxy helpers", () => {
         savedNoProxy: "127.0.0.1,localhost",
       }),
     ).toBe(true);
+  });
+});
+
+describe("describeServiceAddress", () => {
+  it.each([
+    ["http://127.0.0.1:3773/", "This computer (local service)"],
+    ["http://localhost:3773", "This computer (local service)"],
+    ["http://[::1]:3773/", "This computer (local service)"],
+    ["https://studio.tailnet.ts.net/", "https://studio.tailnet.ts.net/"],
+    ["not a url", "not a url"],
+    [null, null],
+  ])("describes %j", (url, expected) => {
+    expect(describeServiceAddress(url)).toBe(expected);
   });
 });

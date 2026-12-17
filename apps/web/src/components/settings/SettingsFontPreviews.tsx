@@ -21,18 +21,22 @@ const PREVIEW_SKILLS: ReadonlyArray<ServerProviderSkill> = [
   { name: "weekly-summary", path: "skills/weekly-summary/SKILL.md", enabled: true },
 ];
 
-const PROMPT_PREVIEW_TEXT =
-  "Use $weekly-summary to distill the highlights in " +
-  "[weekly-brief.md](notes/weekly-brief.md) and tidy the helper in " +
-  "[formatUser.ts](src/formatUser.ts) before sharing.";
-
 function noop() {}
 
 export function PromptFontPreview() {
   const gt = useGT();
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
-  const [prompt, setPrompt] = useState(PROMPT_PREVIEW_TEXT);
-  const [cursor, setCursor] = useState(PROMPT_PREVIEW_TEXT.length);
+  const previewText = gt(
+    "Use {skill} to distill the highlights in {brief} and tidy the helper in {file} before sharing.",
+    {
+      skill: "$weekly-summary",
+      brief: "[weekly-brief.md](notes/weekly-brief.md)",
+      file: "[formatUser.ts](src/formatUser.ts)",
+      $context: "sample prompt in the font preview; keep the placeholders",
+    },
+  );
+  const [prompt, setPrompt] = useState(previewText);
+  const [cursor, setCursor] = useState(previewText.length);
   const onChange = (nextValue: string, nextCursor: number) => {
     setPrompt(nextValue);
     setCursor(nextCursor);

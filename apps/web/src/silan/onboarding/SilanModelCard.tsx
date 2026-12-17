@@ -29,12 +29,12 @@ import {
   canReuseSavedSilanApiKey,
   formatEndpointDisplay,
   formatModelTestSeconds,
-  formatSilanModelSummary,
   formatSilanProtocolLabel,
   pickAutoDefaultSilanModel,
   recommendSilanChatModels,
   requiresSilanApiKey,
   resolveSilanModelDraft,
+  resolveSilanModelEndpointDisplay,
   sanitizeModelTestError,
   selectAllSilanModels,
   setDefaultSilanModel,
@@ -477,18 +477,7 @@ export function SilanModelCard({
     defaultModel: draft.model,
   });
 
-  const summaryInfo = formatSilanModelSummary(
-    {
-      preset: draft.preset,
-      baseUrl: draft.baseUrl,
-      model: draft.model.trim() || modelPlaceholder,
-    },
-    m,
-  );
-  const hostDisplay =
-    formatEndpointDisplay(draft.baseUrl, false) ||
-    summaryInfo?.providerLabel ||
-    gt("OpenAI-compatible");
+  const endpointDisplay = resolveSilanModelEndpointDisplay(draft.baseUrl);
   const presetUrlDisplay = formatEndpointDisplay(draft.baseUrl, true);
 
   const handleToggleModel = (modelId: string) => {
@@ -559,7 +548,8 @@ export function SilanModelCard({
         title={title}
         subtitle={subtitle}
         isFirstTimeView={isFirstTimeView}
-        hostDisplay={hostDisplay}
+        endpointLabel={endpointDisplay.providerLabel ?? gt("Custom endpoint")}
+        endpointHost={endpointDisplay.host}
         saving={saving}
         autoSaveStatus={autoSaveStatus}
         effectiveImportedCount={effectiveImportedCount}

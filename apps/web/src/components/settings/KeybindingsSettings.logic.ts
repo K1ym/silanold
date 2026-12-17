@@ -118,6 +118,75 @@ export function whenNodeRemoveLabel(
   return resolve(msg("Remove group and its conditions"));
 }
 
+// Plain phrases for the shortcut table; the raw expression stays in the editor popover.
+type WhenPhrase = { readonly on: string; readonly off: string };
+const WHEN_VARIABLE_PHRASES: Readonly<Record<string, WhenPhrase>> = {
+  terminalFocus: { on: msg("typing in the terminal"), off: msg("not typing in the terminal") },
+  terminalOpen: { on: msg("terminal is open"), off: msg("terminal is closed") },
+  previewFocus: { on: msg("using the preview"), off: msg("not using the preview") },
+  previewOpen: { on: msg("preview is open"), off: msg("preview is closed") },
+  composerFocus: {
+    on: msg("typing in the message box"),
+    off: msg("not typing in the message box"),
+  },
+  editableFocus: { on: msg("typing in a text field"), off: msg("not typing in a text field") },
+  turnRunning: { on: msg("a reply is in progress"), off: msg("no reply in progress") },
+  draftThreadRoute: { on: msg("in a new conversation"), off: msg("not in a new conversation") },
+  modelPickerOpen: { on: msg("model picker is open"), off: msg("model picker is closed") },
+  rightPanelOpen: { on: msg("side panel is open"), off: msg("side panel is closed") },
+  usagePageOpen: { on: msg("on the usage page"), off: msg("not on the usage page") },
+  silanSurface: { on: msg("on a Silan page"), off: msg("outside Silan pages") },
+  isDesktop: { on: msg("in the desktop app"), off: msg("not in the desktop app") },
+  isWeb: { on: msg("in the browser"), off: msg("not in the browser") },
+  true: { on: msg("always"), off: msg("never") },
+  false: { on: msg("never"), off: msg("always") },
+};
+
+/** A when clause as a short phrase people can read, e.g. "Not typing in the terminal". */
+export function describeWhenExpression(
+  node: KeybindingWhenNode | undefined,
+  resolve: MessageResolver = m,
+): string {
+  const text = node ? describeWhenNode(node, resolve) : resolve(msg("always"));
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+}
+
+function describeWhenNode(node: KeybindingWhenNode, resolve: MessageResolver): string {
+  switch (node.type) {
+    case "identifier":
+    case "not": {
+      const negated = node.type === "not";
+      const inner = node.type === "not" ? node.node : node;
+      if (inner.type !== "identifier") {
+        return resolve(
+          msg("not when {condition}", { condition: describeWhenNode(inner, resolve) }),
+        );
+      }
+      const phrase = WHEN_VARIABLE_PHRASES[inner.name];
+      if (phrase) return resolve(negated ? phrase.off : phrase.on);
+      return resolve(
+        negated
+          ? msg("“{name}” is off", { name: inner.name })
+          : msg("“{name}” is on", { name: inner.name }),
+      );
+    }
+    case "and":
+      return resolve(
+        msg("{left}, and {right}", {
+          left: describeWhenNode(node.left, resolve),
+          right: describeWhenNode(node.right, resolve),
+        }),
+      );
+    case "or":
+      return resolve(
+        msg("{left}, or {right}", {
+          left: describeWhenNode(node.left, resolve),
+          right: describeWhenNode(node.right, resolve),
+        }),
+      );
+  }
+}
+
 function wrapWhenExpression(node: KeybindingWhenNode): string {
   if (node.type === "identifier" || node.type === "not") return whenAstToExpression(node);
   return `(${whenAstToExpression(node)})`;

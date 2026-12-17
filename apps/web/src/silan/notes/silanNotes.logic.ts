@@ -7,6 +7,15 @@ import type { NotePage, PropertyValue } from "@t3tools/notes/core/types";
 
 export const SILAN_NOTE_PINNED_PROP = "silan_pinned";
 
+/** `pageName` falls back to the English word "Untitled"; show the reader's own word instead. */
+export function silanNotePageTitle(
+  page: Parameters<typeof pageName>[0],
+  untitledLabel: string,
+): string {
+  const name = pageName(page).trim();
+  return name && name !== "Untitled" ? name : untitledLabel;
+}
+
 export type SilanNotesSpaceFilter =
   | { readonly kind: "all" }
   | { readonly kind: "space"; readonly spaceId: SilanSpaceId }
@@ -123,13 +132,13 @@ export function buildNoteBreadcrumbSegments(input: {
   for (const ancestor of trail.slice(0, -1)) {
     prefix.push({
       id: ancestor.id,
-      label: pageName(ancestor) || input.untitledLabel,
+      label: silanNotePageTitle(ancestor, input.untitledLabel),
     });
   }
   return {
     space,
     prefix,
-    currentTitle: pageName(page) || input.untitledLabel,
+    currentTitle: silanNotePageTitle(page, input.untitledLabel),
   };
 }
 
@@ -150,7 +159,7 @@ export function searchSilanNotePages(input: {
 
   for (const page of Object.values(input.pages)) {
     if (!page || page.archived) continue;
-    const title = pageName(page) || input.untitledLabel;
+    const title = silanNotePageTitle(page, input.untitledLabel);
     const lower = title.toLowerCase();
     const index = lower.indexOf(needle);
     if (index < 0) continue;
@@ -253,7 +262,7 @@ export function extractNoteTocEntries(
   page: NotePage,
   untitledLabel: string,
 ): readonly SilanNoteTocEntry[] {
-  const title = pageName(page) || untitledLabel;
+  const title = silanNotePageTitle(page, untitledLabel);
   const headings: SilanNoteTocEntry[] = [];
 
   const walk = (parentId: string | null) => {
