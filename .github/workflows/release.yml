@@ -20,16 +20,17 @@ on:
         required: false
         type: string
       targets:
-        description: "Target platforms to build (use web for standalone app.silan.io deploy, or mac-and-win-x64 / mac / win-x64 for low-cost private test runs)"
+        description: "Target platforms to build (auto: linux-x64 for preview, all for stable; use web for standalone app.silan.io deploy)"
         required: false
-        default: all
+        default: auto
         type: choice
         options:
+          - auto
+          - linux-x64
           - all
           - mac-and-win-x64
           - mac
           - win-x64
-          - linux-x64
           - linux-arm64
           - win-arm64
           - web
@@ -150,9 +151,15 @@ jobs:
           SKIP_TESTS: ${{ github.event.inputs.skip_tests }}
         run: |
           set -euo pipefail
-          targets="${DISPATCH_TARGETS:-all}"
+          targets="${DISPATCH_TARGETS:-auto}"
           if [[ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ]]; then
             targets="all"
+          elif [[ "$targets" == "auto" ]]; then
+            if [[ "${DISPATCH_CHANNEL:-preview}" == "preview" ]]; then
+              targets="linux-x64"
+            else
+              targets="all"
+            fi
           fi
 
           run_mac=false
