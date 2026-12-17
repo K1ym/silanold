@@ -59,6 +59,14 @@
       "types": "./src/silan/protocol.ts",
       "import": "./src/silan/protocol.ts"
     },
+    "./silan/workspaceSearch": {
+      "types": "./src/silan/workspaceSearch.ts",
+      "import": "./src/silan/workspaceSearch.ts"
+    },
+    "./silan/dataPackage": {
+      "types": "./src/silan/dataPackage.ts",
+      "import": "./src/silan/dataPackage.ts"
+    },
     "./silan/streamBlocks": {
       "types": "./src/silan/streamBlocks.ts",
       "import": "./src/silan/streamBlocks.ts"

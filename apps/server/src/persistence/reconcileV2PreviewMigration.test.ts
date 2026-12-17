@@ -128,6 +128,7 @@ describe("V2 preview upgrade", () => {
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -310,6 +311,7 @@ describe("V2 preview upgrade", () => {
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -443,6 +445,7 @@ it.effect(
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
       assert.deepEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name IN ('silan_matters', 'silan_matter_fts')`,
@@ -507,6 +510,7 @@ it.effect(
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
 
       assert.deepEqual(
@@ -583,6 +587,7 @@ it.effect(
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -691,6 +696,7 @@ it.effect(
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1157,6 +1163,7 @@ it.effect(
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1311,6 +1318,7 @@ it.effect(
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1474,6 +1482,7 @@ it.effect(
         [140, "SilanCoordinatorEvents"],
         [141, "SilanMemoryProvenanceTiers"],
         [142, "SilanFileSnapshots"],
+        [143, "SilanConversationMessageFts"],
       ]);
       assert.deepEqual(yield* runMigrations(), []);
 
@@ -1543,5 +1552,93 @@ it.effect(
         `,
       );
       assert.isTrue(Exit.isFailure(invalidOrigin));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "upgrades from migration 142 to 143 backfilling conversation message FTS5 and maintaining triggers for CJK queries",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ silanToMigrationInclusive: 142 });
+      const ts = "2026-12-16T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO silan_scope_states VALUES ('env', 'owner', 'owner', 1, 0, ${ts}, ${ts})
+      `;
+      yield* sql`
+        INSERT INTO silan_conversations (
+          environment_id, conversation_id, owner_scope, created_by_principal_id,
+          title, lifecycle, revision, message_count, last_message_at, created_sequence,
+          created_at, updated_at
+        ) VALUES (
+          'env', 'conv-fts', 'owner', 'owner', '日常', 'active', 1, 2, ${ts}, 1, ${ts}, ${ts}
+        )
+      `;
+      yield* sql`
+        INSERT INTO silan_conversation_messages (
+          environment_id, owner_scope, conversation_id, message_id, author_principal_id,
+          kind, ordinal, sequence, content, lifecycle, revision, created_at, updated_at
+        ) VALUES
+          ('env', 'owner', 'conv-fts', 'msg-1', 'owner', 'user', 1, 1, '今天要整理周末待办清单和买一副羽毛球拍', 'active', 1, ${ts}, ${ts}),
+          ('env', 'owner', 'conv-fts', 'msg-archived', 'owner', 'user', 2, 2, '已归档待办清单', 'archived', 1, ${ts}, ${ts})
+      `;
+
+      assert.deepEqual(yield* runMigrations(), [[143, "SilanConversationMessageFts"]]);
+      assert.deepEqual(yield* runMigrations(), []);
+
+      const backfilled = yield* sql<{ readonly messageId: string }>`
+        SELECT message_id AS messageId
+        FROM silan_conversation_message_fts
+        WHERE silan_conversation_message_fts MATCH '"待办清单"'
+      `;
+      assert.deepEqual(backfilled, [{ messageId: "msg-1" }]);
+
+      const cjkRacket = yield* sql<{ readonly messageId: string }>`
+        SELECT message_id AS messageId
+        FROM silan_conversation_message_fts
+        WHERE silan_conversation_message_fts MATCH '"羽毛球拍"'
+      `;
+      assert.deepEqual(cjkRacket, [{ messageId: "msg-1" }]);
+
+      // Insert trigger indexes new active messages.
+      yield* sql`
+        INSERT INTO silan_conversation_messages (
+          environment_id, owner_scope, conversation_id, message_id, author_principal_id,
+          kind, ordinal, sequence, content, lifecycle, revision, created_at, updated_at
+        ) VALUES
+          ('env', 'owner', 'conv-fts', 'msg-2', 'owner', 'user', 3, 3, '顺便查看新的待办清单进度', 'active', 1, ${ts}, ${ts})
+      `;
+      const afterInsert = yield* sql<{ readonly messageId: string }>`
+        SELECT message_id AS messageId
+        FROM silan_conversation_message_fts
+        WHERE silan_conversation_message_fts MATCH '"待办清单"'
+        ORDER BY message_id ASC
+      `;
+      assert.deepEqual(afterInsert, [{ messageId: "msg-1" }, { messageId: "msg-2" }]);
+
+      // Update trigger updates content and removes archived messages.
+      yield* sql`
+        UPDATE silan_conversation_messages
+        SET lifecycle = 'archived'
+        WHERE environment_id = 'env' AND conversation_id = 'conv-fts' AND message_id = 'msg-2'
+      `;
+      const afterArchive = yield* sql<{ readonly messageId: string }>`
+        SELECT message_id AS messageId
+        FROM silan_conversation_message_fts
+        WHERE silan_conversation_message_fts MATCH '"待办清单"'
+      `;
+      assert.deepEqual(afterArchive, [{ messageId: "msg-1" }]);
+
+      // Delete trigger removes deleted messages.
+      yield* sql`
+        DELETE FROM silan_conversation_messages
+        WHERE environment_id = 'env' AND conversation_id = 'conv-fts' AND message_id = 'msg-1'
+      `;
+      const afterDelete = yield* sql<{ readonly messageId: string }>`
+        SELECT message_id AS messageId
+        FROM silan_conversation_message_fts
+        WHERE silan_conversation_message_fts MATCH '"待办清单"'
+      `;
+      assert.deepEqual(afterDelete, []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

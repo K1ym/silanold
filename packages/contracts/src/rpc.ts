@@ -138,6 +138,13 @@ import {
   SilanListConversationsResult,
   SilanListMessagesInput,
   SilanListMessagesResult,
+  SilanSearchWorkspaceInput,
+  SilanSearchWorkspaceResult,
+  SilanExportDataPackageInput,
+  SilanExportDataPackageResult,
+  SilanImportDataPackageInput,
+  SilanImportDataPackageResult,
+  SilanDataPackageError,
 } from "./silan/protocol.ts";
 import {
   SilanApplyNoteRewriteInput,
@@ -2652,6 +2659,24 @@ const WsSilanFindNotePagesRpc = Rpc.make(WS_METHODS.silanFindNotePages, {
   error: SilanNoteReadError,
 });
 
+const WsSilanSearchWorkspaceRpc = Rpc.make(WS_METHODS.silanSearchWorkspace, {
+  payload: SilanSearchWorkspaceInput,
+  success: SilanSearchWorkspaceResult,
+  error: SilanAccessDeniedError,
+});
+
+const WsSilanExportDataPackageRpc = Rpc.make(WS_METHODS.silanExportDataPackage, {
+  payload: SilanExportDataPackageInput,
+  success: SilanExportDataPackageResult,
+  error: Schema.Union([SilanAccessDeniedError, SilanDataPackageError]),
+});
+
+const WsSilanImportDataPackageRpc = Rpc.make(WS_METHODS.silanImportDataPackage, {
+  payload: SilanImportDataPackageInput,
+  success: SilanImportDataPackageResult,
+  error: Schema.Union([SilanAccessDeniedError, SilanDataPackageError]),
+});
+
 const WsSilanGetNoteRpc = Rpc.make(WS_METHODS.silanGetNote, {
   payload: SilanGetNoteInput,
   success: SilanGetNoteResult,
@@ -2973,6 +2998,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSilanGetConversationRpc,
   WsSilanListConversationsRpc,
   WsSilanListMessagesRpc,
+  WsSilanSearchWorkspaceRpc,
+  WsSilanExportDataPackageRpc,
+  WsSilanImportDataPackageRpc,
   WsSilanSubscribeRpc,
   WsSilanSubscribeRunsRpc,
   WsIssuesListRpc,

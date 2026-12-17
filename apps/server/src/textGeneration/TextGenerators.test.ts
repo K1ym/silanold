@@ -97,7 +97,7 @@ it.effect("a turned-off text generator fails instead of calling its API", () =>
     const failure = yield* Effect.flip(
       run!(request).pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
     );
-    expect(failure.detail).toBe("OpenRouter is off. Turn it on in Settings → Coding providers.");
+    expect(failure.detail).toBe("OpenRouter is off. Turn it on in Settings → Coding Tools.");
     expect(upstream).not.toHaveBeenCalled();
   }),
 );
@@ -499,5 +499,48 @@ it.effect.each([
     expect(error.detail).toBe(
       "silan.test doesn't offer model no-such-model. Pick one from its model list or check the spelling.",
     );
+    expect(error.code).toBe("model_not_found");
   }),
+);
+
+it.effect.each([
+  { status: 401, expectedCode: "auth_failed" as const },
+  { status: 429, expectedCode: "rate_limited" as const },
+  { status: 500, expectedCode: "provider_error" as const },
+  { status: "network" as const, expectedCode: "network_unreachable" as const },
+])(
+  "classifies testModel probe errors deterministically for status $status -> $expectedCode",
+  ({ status, expectedCode }) =>
+    Effect.gen(function* () {
+      const upstream = vi.fn(async (input: string | URL | Request) => {
+        const url = input instanceof URL ? input.toString() : String(input);
+        if (url === "https://silan.test/v1/models") {
+          return Response.json({ data: [{ id: "gpt-5.4" }] });
+        }
+        if (status === "network") {
+          throw new TypeError("fetch failed: ECONNREFUSED");
+        }
+        return Response.json({ error: { message: `upstream failure ${status}` } }, { status });
+      });
+      const generators = yield* TextGenerators.TextGenerators.pipe(
+        Effect.provide(
+          Layer.effect(TextGenerators.TextGenerators, TextGenerators.make).pipe(
+            Layer.provideMerge(ServerSettings.layerTest({})),
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+          ),
+        ),
+      );
+
+      const error = yield* generators
+        .listSilanModels({
+          protocol: "chatCompletions",
+          baseUrl: "https://silan.test/v1",
+          apiKey: "typed-key",
+          testModel: "gpt-5.4",
+        })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream), Effect.flip);
+
+      expect(error.code).toBe(expectedCode);
+    }),
 );

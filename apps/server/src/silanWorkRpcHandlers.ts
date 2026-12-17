@@ -23,6 +23,7 @@ export function silanWorkRpcHandlers(
     | "steerWork"
     | "requestWorkRework"
     | "releaseWorktree"
+    | "cleanupWorktree"
     | "runWorkEval"
     | "getWorkValidationStatus"
     | "cancelWorkValidation"
@@ -48,6 +49,7 @@ export function silanWorkRpcHandlers(
     [WS_METHODS.silanSteerWork]: (input) => silan.steerWork(session, input),
     [WS_METHODS.silanRequestWorkRework]: (input) => silan.requestWorkRework(session, input),
     [WS_METHODS.silanReleaseWorktree]: (input) => silan.releaseWorktree(session, input),
+    [WS_METHODS.silanCleanupWorktree]: (input) => silan.cleanupWorktree(session, input),
     [WS_METHODS.silanRunWorkEval]: (input) => silan.runWorkEval(session, input),
     [WS_METHODS.silanGetWorkValidationStatus]: (input) =>
       silan.getWorkValidationStatus(session, input),

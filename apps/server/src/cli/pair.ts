@@ -147,7 +147,7 @@ export class TailscaleOperatorRequiredError extends Schema.TaggedError<Tailscale
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Tailscale refused the Serve config because this user is not its operator. Run `sudo tailscale set --operator=$USER` once, then run this command again.";
+    return "Tailscale refused the Serve config because this user is not its operator. Ask a system administrator to run `tailscale set --operator=$USER` once, then run this command again.";
   }
 }
 

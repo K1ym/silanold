@@ -1310,9 +1310,29 @@ export const ListSilanModelsResult = Schema.Struct({
 });
 export type ListSilanModelsResult = typeof ListSilanModelsResult.Type;
 
+export const SilanModelProbeErrorCode = Schema.Literals([
+  "model_not_found",
+  "auth_failed",
+  "network_unreachable",
+  "rate_limited",
+  "provider_error",
+]);
+export type SilanModelProbeErrorCode = typeof SilanModelProbeErrorCode.Type;
+
+export const SilanMemoryOffLimitsCategorySetting = Schema.Literals([
+  "health",
+  "finance",
+  "credentials",
+  "intimate",
+]);
+export type SilanMemoryOffLimitsCategorySetting = typeof SilanMemoryOffLimitsCategorySetting.Type;
+
 export class TextGeneratorError extends Schema.TaggedError<TextGeneratorError>()(
   "TextGeneratorError",
-  { detail: Schema.String },
+  {
+    detail: Schema.String,
+    code: Schema.optionalKey(SilanModelProbeErrorCode),
+  },
 ) {
   override get message(): string {
     return this.detail;
@@ -1905,6 +1925,9 @@ export const ServerSettings = Schema.Struct({
   silanMemoryConsolidation: SilanMemoryConsolidationSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SILAN_MEMORY_CONSOLIDATION_SETTINGS)),
   ),
+  silanMemoryOffLimitsCategories: Schema.Array(SilanMemoryOffLimitsCategorySetting).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   secretProviders: Schema.Record(SecretProviderId, SecretProviderConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2328,6 +2351,9 @@ export const ServerSettingsPatch = Schema.Struct({
   silanModel: Schema.optionalKey(Schema.NullOr(SilanModelSettingsWrite)),
   silanDelegation: Schema.optionalKey(SilanDelegationSettingsWrite),
   silanMemoryConsolidation: Schema.optionalKey(SilanMemoryConsolidationSettingsWrite),
+  silanMemoryOffLimitsCategories: Schema.optionalKey(
+    Schema.Array(SilanMemoryOffLimitsCategorySetting),
+  ),
   secretProviders: Schema.optionalKey(
     Schema.Record(SecretProviderId, Schema.NullOr(SecretProviderConfigWrite)),
   ),

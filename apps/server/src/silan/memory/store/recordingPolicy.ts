@@ -2,6 +2,7 @@ import type { SilanConversationId, SilanInferenceCategory } from "@t3tools/contr
 import {
   SILAN_MEMORY_RECORDING_KEYS,
   SILAN_MEMORY_TAGS_MAX,
+  type SilanMemoryOffLimitsCategory,
 } from "@t3tools/contracts/silan/memory";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -34,15 +35,24 @@ export const checkAutomaticRecording = Effect.fn("SilanMemoryStore.checkAutomati
     conversationId: SilanConversationId | null,
     text: string,
     category?: SilanInferenceCategory,
+    configuredOffLimits?: ReadonlyArray<SilanMemoryOffLimitsCategory>,
   ) {
     const normalized = text.normalize("NFKC");
     const keys: string[] = [SILAN_MEMORY_RECORDING_KEYS.conversation];
+    const matchedOffLimits = new Set<SilanMemoryOffLimitsCategory>();
     if (category) keys.push(`inference:${category}`);
     for (const key of Object.keys(categories) as (keyof typeof categories)[]) {
       const inferred = key === "finance" ? "finances" : key === "intimate" ? "relationship" : key;
       if (category === inferred || categories[key].test(normalized)) {
+        matchedOffLimits.add(key);
         keys.push(SILAN_MEMORY_RECORDING_KEYS[key], `inference:${inferred}`);
       }
+    }
+    if (
+      configuredOffLimits &&
+      configuredOffLimits.some((offLimitsCategory) => matchedOffLimits.has(offLimitsCategory))
+    ) {
+      return yield* new SilanMemoryStoreError({ reason: "recordingBlocked" });
     }
     const [blocked] = yield* sql`
     SELECT 1 FROM silan_memory_suppressions

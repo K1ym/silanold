@@ -247,9 +247,11 @@ import { makeCredentialMethods } from "./service/credentialMethods.ts";
 import { makeMemoryAndConsolidationMethods } from "./service/memoryAndConsolidationMethods.ts";
 import { buildSilanServiceContext } from "./service/shared.ts";
 import { makeSpacesAndNotesMethods } from "./service/spacesAndNotesMethods.ts";
+import { makeDataPackageMethods } from "./service/dataPackage.ts";
 import { makeSubscriptions } from "./service/subscriptions.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { makeWorkAndBotsMethods } from "./service/workAndBotsMethods.ts";
+import { makeWorkspaceSearch } from "./service/workspaceSearch.ts";
 
 type NoteRun = SilanActionGate.SilanRunAuthority & { readonly id: SilanJob["runId"] };
 type NoteRunRead<Input, A> = (
@@ -281,6 +283,7 @@ type SilanWorkMethods = Pick<
   | "steerWork"
   | "requestWorkRework"
   | "releaseWorktree"
+  | "cleanupWorktree"
   | "runWorkEval"
   | "getWorkValidationStatus"
   | "cancelWorkValidation"
@@ -293,7 +296,9 @@ type StoreMethods = Pick<
   SilanStore.SilanStore["Service"],
   "getConversation" | "listConversations" | "listMessages"
 > &
-  SilanWorkMethods;
+  SilanWorkMethods &
+  ReturnType<typeof makeWorkspaceSearch> &
+  ReturnType<typeof makeDataPackageMethods>;
 
 export class SilanService extends Context.Service<
   SilanService,
@@ -914,17 +919,17 @@ export class SilanService extends Context.Service<
 
 const make = Effect.gen(function* () {
   const ctx = yield* buildSilanServiceContext;
+  const sql = yield* SqlClient.SqlClient;
   const conversationMethods = makeConversationMethods(ctx);
   const memoryMethods = makeMemoryAndConsolidationMethods(ctx);
   const spacesAndNotesMethods = makeSpacesAndNotesMethods(ctx);
-  const { publishWorkChange, ...workAndBotsMethods } = makeWorkAndBotsMethods(
-    ctx,
-    yield* SqlClient.SqlClient,
-  );
+  const workspaceSearch = makeWorkspaceSearch(ctx, sql);
+  const dataPackage = makeDataPackageMethods(ctx, sql);
+  const { publishWorkChange, ...workAndBotsMethods } = makeWorkAndBotsMethods(ctx, sql);
   const credentialMethods = makeCredentialMethods(ctx, publishWorkChange);
   const subscriptions = makeSubscriptions(ctx);
   const spokenControls = createSpokenControls({
-    sql: yield* SqlClient.SqlClient,
+    sql,
     outbox: ctx.outbox,
     runs: ctx.runs,
     store: ctx.store,
@@ -945,6 +950,8 @@ const make = Effect.gen(function* () {
     ...spokenControls,
     ...memoryMethods,
     ...spacesAndNotesMethods,
+    ...workspaceSearch,
+    ...dataPackage,
     ...workAndBotsMethods,
     ...credentialMethods,
     ...subscriptions,

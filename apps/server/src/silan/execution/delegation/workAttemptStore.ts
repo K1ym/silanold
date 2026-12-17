@@ -127,8 +127,12 @@ export function makeWorkAttemptStore({
 
   const list = Effect.fn("SilanDelegationService.list")(
     function* (authorize: Authorize, input: SilanListWorkInput) {
-      const { works } = yield* policy.list(authorize, input);
-      if (works.length === 0) return { works };
+      const { works, hasMore, totalCount } = yield* policy.list(authorize, input);
+      const pagination = {
+        ...(hasMore !== undefined ? { hasMore } : {}),
+        ...(totalCount !== undefined ? { totalCount } : {}),
+      };
+      if (works.length === 0) return { works, ...pagination };
       const rows = yield* sql<{ readonly workId: SilanWorkId; readonly json: string }>`
         SELECT d.work_id AS workId, d.delegation_json AS json
         FROM silan_work_delegations d
@@ -144,6 +148,7 @@ export function makeWorkAttemptStore({
           const delegation = byWork.get(work.id);
           return delegation ? { ...work, delegation } : work;
         }),
+        ...pagination,
       };
     },
     Effect.catchTags({ SqlError: failed }),

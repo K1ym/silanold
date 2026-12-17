@@ -62,6 +62,11 @@ import {
   type SilanProposeBotMemoryResult,
   type SilanProposeWorkingRuleResult,
 } from "../../memory/SilanMemoryStore.ts";
+import {
+  applyOffLimitsCategories,
+  readOffLimitsCategoriesFromState,
+  syncOffLimitsSettingsFromSuppressions,
+} from "./memoryOffLimits.ts";
 import type { SilanServiceContext } from "./shared.ts";
 
 export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
@@ -78,6 +83,7 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
     memoryTemporal,
     bots,
     gate,
+    settingsService,
     publishLiveEvent,
   } = ctx;
 
@@ -91,18 +97,22 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
         entries: [],
         nextCursor: null,
         ...(input.includeSuppressed ? { suppressions: [] } : {}),
+        offLimitsCategories: [],
         stats: { activeCount: 0, pinnedCount: 0, waitingCount: 0 },
       };
     }
     const page = yield* unifiedMemory.list(owner, input);
     const stats = yield* unifiedMemory.getStats(owner);
-    const suppressions = input.includeSuppressed
-      ? yield* unifiedMemory.listSuppressions(owner, { mode: "block" })
-      : undefined;
+    const allBlockSuppressions = yield* unifiedMemory.listSuppressions(owner, { mode: "block" });
+    const offLimitsCategories = yield* readOffLimitsCategoriesFromState(
+      allBlockSuppressions,
+      settingsService,
+    );
     return {
       entries: page.entries,
       nextCursor: page.nextCursor,
-      ...(suppressions !== undefined ? { suppressions } : {}),
+      ...(input.includeSuppressed ? { suppressions: allBlockSuppressions } : {}),
+      offLimitsCategories,
       stats,
     };
   });
@@ -280,6 +290,20 @@ export function makeMemoryAndConsolidationMethods(ctx: SilanServiceContext) {
             } else {
               yield* unifiedMemory.unblockSuppression(owner, suppression);
             }
+            if (target.kind !== "conversation") {
+              yield* syncOffLimitsSettingsFromSuppressions(owner, unifiedMemory, settingsService);
+            }
+            return { deleted: false } satisfies SilanMutateMemoryEntryResult;
+          }
+          case "setOffLimitsCategories": {
+            yield* store.ensureScopeState(owner, DateTime.formatIso(yield* DateTime.now));
+            yield* applyOffLimitsCategories(
+              owner,
+              change.categories,
+              yield* nextCutoffSequence(),
+              unifiedMemory,
+              settingsService,
+            );
             return { deleted: false } satisfies SilanMutateMemoryEntryResult;
           }
           case "record": {

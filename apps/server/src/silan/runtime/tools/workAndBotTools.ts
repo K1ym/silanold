@@ -399,6 +399,18 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
           proposalTarget,
         );
       }
+      if (error._tag === "SilanWorkError" && error.reason === "providerUnavailable") {
+        return respond(
+          {
+            error: error.reason,
+            message:
+              "No ready coding tool is configured right now. Tell the user plainly that coding and file execution requires setting up a coding tool in Settings → Coding Tools (设置 → 编码工具), and do not claim the work was created or started.",
+          },
+          undefined,
+          false,
+          proposalTarget,
+        );
+      }
       if (error._tag === "SilanWorkError" && error.reason === "invalidScope") {
         return respond(
           {
@@ -507,7 +519,7 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
         return respond({
           error: error.reason,
           message:
-            "No ready coding provider is available right now. Tell the user plainly to install or sign in to one in Settings → Coding providers (设置 → 编码 Provider), and do not claim a Bot was created.",
+            "No ready coding tool is available right now. Tell the user plainly to install or sign in to one in Settings → Coding Tools (设置 → 编码工具), and do not claim a Bot was created.",
         });
       }
       return respond({ error: error._tag === "SilanBotError" ? error.reason : error._tag });
@@ -520,7 +532,7 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
           reason: "providerUnavailable",
           card,
           message:
-            "No ready coding provider is available right now. A setup card has been shown inline in chat so the user can install or sign in to a coding provider (or open Settings → Coding providers / 设置 → 编码 Provider). Do not claim a Bot was created, and never ask the user to paste credentials into chat.",
+            "No ready coding tool is available right now. A setup card has been shown inline in chat so the user can install or sign in to a coding tool (or open Settings → Coding Tools / 设置 → 编码工具). Do not claim a Bot was created, and never ask the user to paste credentials into chat.",
         },
         { kind: "providerSetup", reason: "needsCodingProvider", card },
       );
@@ -548,7 +560,7 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
         return respond({
           error: error.reason,
           message:
-            "No ready coding provider is available right now. Tell the user plainly to install or sign in to one in Settings → Coding providers (设置 → 编码 Provider), and do not claim a Bot was proposed.",
+            "No ready coding tool is available right now. Tell the user plainly to install or sign in to one in Settings → Coding Tools (设置 → 编码工具), and do not claim a Bot was proposed.",
         });
       }
       return respond({ error: error._tag === "SilanBotError" ? error.reason : error._tag });
@@ -561,7 +573,7 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
           reason: "providerUnavailable",
           card,
           message:
-            "No ready coding provider is available right now. A setup card has been shown inline in chat so the user can install or sign in to a coding provider (or open Settings → Coding providers / 设置 → 编码 Provider). Do not claim a Bot was proposed, and never ask the user to paste credentials into chat.",
+            "No ready coding tool is available right now. A setup card has been shown inline in chat so the user can install or sign in to a coding tool (or open Settings → Coding Tools / 设置 → 编码工具). Do not claim a Bot was proposed, and never ask the user to paste credentials into chat.",
         },
         { kind: "providerSetup", reason: "needsCodingProvider", card },
       );
@@ -647,6 +659,13 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
           error: error.reason,
           message:
             "The selected executor does not support runtime credential injection. Use a Claude or Codex executor instead.",
+        });
+      }
+      if (error._tag === "SilanWorkError" && error.reason === "providerUnavailable") {
+        return respond({
+          error: error.reason,
+          message:
+            "No ready coding tool is configured right now. Tell the user plainly to configure a coding tool in Settings → Coding Tools (设置 → 编码工具) before starting code or file execution work.",
         });
       }
       if (error._tag === "SilanWorkError" && error.reason === "credentialRevoked") {

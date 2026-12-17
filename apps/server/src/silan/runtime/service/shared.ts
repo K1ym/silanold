@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 
-import { ServerConfig } from "../../ports/HostPort.ts";
+import { ServerConfig, ServerSettings } from "../../ports/HostPort.ts";
 import * as SilanActionGate from "../../execution/SilanActionGate.ts";
 import { SilanBotService } from "../../execution/SilanBotService.ts";
 import { SilanDelegationService } from "../../execution/SilanDelegationService.ts";
@@ -69,6 +69,9 @@ export const buildSilanServiceContext = Effect.gen(function* () {
   const memoryTemporal = Option.getOrUndefined(yield* Effect.serviceOption(SilanMemoryTemporal));
   const memoryIndex = yield* SilanMemoryIndex;
   const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
+  const settingsService = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
   const attachmentServices = yield* captureSilanAttachmentServices;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -180,6 +183,7 @@ export const buildSilanServiceContext = Effect.gen(function* () {
     memoryTemporal,
     memoryIndex,
     config,
+    settingsService,
     random,
     digest,
     encoder,

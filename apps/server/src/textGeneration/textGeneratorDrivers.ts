@@ -1,4 +1,8 @@
-import type { TextGeneratorKind, TextGeneratorModel } from "@t3tools/contracts";
+import {
+  SilanModelProbeErrorCode,
+  type TextGeneratorKind,
+  type TextGeneratorModel,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -23,6 +27,7 @@ export class TextGeneratorRequestError extends Schema.TaggedError<TextGeneratorR
   "TextGeneratorRequestError",
   {
     detail: Schema.String,
+    code: Schema.optionalKey(SilanModelProbeErrorCode),
     status: Schema.optionalKey(Schema.Number),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -69,6 +74,13 @@ const describeStatus = (label: string, status: number, message: string | undefin
 const endpoint = (connection: TextGeneratorConnection, path: string) =>
   `${connection.baseUrl.replace(/\/+$/, "")}${path}`;
 
+const classifyHttpStatus = (status: number): SilanModelProbeErrorCode => {
+  if (status === 401 || status === 403) return "auth_failed";
+  if (status === 404) return "model_not_found";
+  if (status === 429) return "rate_limited";
+  return "provider_error";
+};
+
 /** Sends a request and decodes a 2xx JSON body; anything else becomes a readable error. */
 const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema.Top>(
   label: string,
@@ -84,6 +96,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
       (cause) =>
         new TextGeneratorRequestError({
           detail: `Couldn't reach ${label}. Check the base URL and your connection.`,
+          code: "network_unreachable",
           cause,
         }),
     ),
@@ -95,6 +108,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
     );
     return yield* new TextGeneratorRequestError({
       detail: describeStatus(label, response.status, message),
+      code: classifyHttpStatus(response.status),
       status: response.status,
     });
   }
@@ -103,6 +117,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
       (cause) =>
         new TextGeneratorRequestError({
           detail: `${label} returned a reply Silan couldn't read.`,
+          code: "provider_error",
           cause,
         }),
     ),
@@ -117,7 +132,10 @@ const withTimeout =
         duration,
         orElse: () =>
           Effect.fail(
-            new TextGeneratorRequestError({ detail: `${label} took too long to respond.` }),
+            new TextGeneratorRequestError({
+              detail: `${label} took too long to respond.`,
+              code: "network_unreachable",
+            }),
           ),
       }),
     );

@@ -688,7 +688,8 @@ describe("silan pair", () => {
         ),
       );
 
-      assert.include(String(error), "sudo tailscale set --operator=$USER");
+      assert.include(String(error), "tailscale set --operator=$USER");
+      assert.notInclude(String(error), "sudo ");
       assert.notInclude(String(error), "by hand to see why");
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
