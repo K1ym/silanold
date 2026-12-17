@@ -1,13 +1,16 @@
 import {
+  silanWorkingRuleKeys,
   workingRuleParts,
   type SilanInferenceCategory,
   type SilanSpaceId,
+  type SilanWorkingRuleKey,
 } from "@t3tools/contracts/silan/domain";
-import type {
-  SilanMemoryEntry,
-  SilanMemoryEntryKind,
-  SilanMemorySensitivity,
-  SilanMemorySuppression,
+import {
+  SILAN_MEMORY_RECORDING_KEYS,
+  type SilanMemoryEntry,
+  type SilanMemoryEntryKind,
+  type SilanMemorySensitivity,
+  type SilanMemorySuppression,
 } from "@t3tools/contracts/silan/memory";
 import type { useGT } from "gt-react";
 
@@ -141,8 +144,20 @@ export function createSilanHerLabelFormatters(
   };
 
   const formatSuppressionLabel = (item: SilanMemorySuppression): string => {
+    const ctx = { $context: "silan her off limits row" };
+    switch (item.ruleKey) {
+      case SILAN_MEMORY_RECORDING_KEYS.conversation:
+        return gt("This topic · Not remembered", ctx);
+      case SILAN_MEMORY_RECORDING_KEYS.health:
+        return gt("Health & wellbeing · Excluded by your settings", ctx);
+      case SILAN_MEMORY_RECORDING_KEYS.finance:
+        return gt("Finances · Excluded by your settings", ctx);
+      case SILAN_MEMORY_RECORDING_KEYS.credentials:
+        return gt("Passwords & account details · Excluded by your settings", ctx);
+      case SILAN_MEMORY_RECORDING_KEYS.intimate:
+        return gt("Intimate & private life · Excluded by your settings", ctx);
+    }
     if (item.ruleKey.startsWith("inference:")) {
-      const cat = item.ruleKey.slice("inference:".length) as SilanInferenceCategory;
       const categoryLabels: Record<SilanInferenceCategory, string> = {
         personal: gt("Personal preferences", { $context: "silan blocked inference category" }),
         identity: gt("Personal background", { $context: "silan blocked inference category" }),
@@ -153,10 +168,11 @@ export function createSilanHerLabelFormatters(
         belief: gt("Beliefs & values", { $context: "silan blocked inference category" }),
         thirdParty: gt("Notes about others", { $context: "silan blocked inference category" }),
       };
-      return categoryLabels[cat] ?? item.ruleKey;
+      const category = categoryLabels[item.ruleKey.slice("inference:".length) as SilanInferenceCategory];
+      if (category) return gt("{category} · Not inferred", { category, ...ctx });
     }
-    try {
-      const parts = workingRuleParts(item.ruleKey as Parameters<typeof workingRuleParts>[0]);
+    if ((silanWorkingRuleKeys as ReadonlyArray<string>).includes(item.ruleKey)) {
+      const parts = workingRuleParts(item.ruleKey as SilanWorkingRuleKey);
       const artifacts = {
         reply: gt("Reply"),
         document: gt("Document"),
@@ -165,9 +181,9 @@ export function createSilanHerLabelFormatters(
       };
       const dimensions = { format: gt("Format"), length: gt("Length"), language: gt("Language") };
       return `${artifacts[parts.artifact]} · ${dimensions[parts.dimension]}`;
-    } catch {
-      return item.ruleKey;
     }
+    // Unknown or future rule keys: never surface the raw internal key.
+    return gt("Excluded by your settings", ctx);
   };
 
   const formatScopeReason = (entry: SilanMemoryEntry): string | null => {

@@ -287,7 +287,8 @@ export function SilanHerSuppressionsSection({
               const label = labels.formatSuppressionLabel(item);
               const scopeText =
                 item.scopeKind === "space"
-                  ? (spacesById.get(item.scopeId as SilanSpaceId)?.title ?? item.scopeId)
+                  ? (spacesById.get(item.scopeId as SilanSpaceId)?.title ??
+                    gt("Space", { $context: "silan her scope label" }))
                   : item.scopeKind === "conversation"
                     ? gt("Topic temporary", {
                         $context: "silan her scope label",
