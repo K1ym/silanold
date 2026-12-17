@@ -481,7 +481,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       expect(defaultSilanPrompts.system.content).toContain(
-        "Keep any visible reasoning, thinking summary, or step-by-step trace strictly in the user's conversation language",
+        "Reply and keep any visible thinking in their language",
       );
 
       let responded: Record<string, unknown> | undefined;
