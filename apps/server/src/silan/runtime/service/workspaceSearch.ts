@@ -29,7 +29,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import { silanFtsLiteralQuery } from "../../foundation/SilanFtsTerms.ts";
+import { silanFtsTerms } from "../../foundation/SilanFtsTerms.ts";
 import type * as SilanStore from "../../foundation/SilanStore.ts";
 import { memoryFactIdentity } from "../../memory/SilanMemoryGuard.ts";
 import { buildNoteSnippet } from "../../workspace/noteSearchText.ts";
@@ -39,6 +39,12 @@ const DEFAULT_LIMIT_PER_KIND = 10;
 const MAX_LIMIT_PER_KIND = 50;
 
 const quoteFtsExact = (query: string) => `"${query.replaceAll('"', '""')}"`;
+
+// Cmd+K user queries require all segmented terms (AND) so CJK phrases never false-match on a single shared character or digit.
+function buildStrictFtsAndQuery(query: string): string | undefined {
+  const tokens = [...new Set(silanFtsTerms(query))].slice(0, 32);
+  return tokens.length === 0 ? undefined : tokens.map(quoteFtsExact).join(" AND ");
+}
 
 function buildScope(row: {
   readonly scopeKind: SilanMemoryScopeKind;
@@ -91,7 +97,7 @@ export function makeWorkspaceSearch(ctx: SilanServiceContext, sql: SqlClient.Sql
       return { query: trimmedQuery, notes: [], messages: [], memories: [], spaces: [] };
     }
     const now = DateTime.formatIso(yield* DateTime.now);
-    const literal = silanFtsLiteralQuery(trimmedQuery);
+    const strictFtsMatch = buildStrictFtsAndQuery(trimmedQuery);
     const spaceFilterNotes =
       input.spaceId === undefined
         ? sql``
@@ -136,7 +142,7 @@ export function makeWorkspaceSearch(ctx: SilanServiceContext, sql: SqlClient.Sql
       LIMIT ${limit * 2}
     `.pipe(Effect.orDie);
 
-    const noteBodyFtsRows = literal
+    const noteBodyFtsRows = strictFtsMatch
       ? yield* sql<{
           readonly objectId: SilanWorkObjectId;
           readonly title: string;
@@ -167,7 +173,7 @@ export function makeWorkspaceSearch(ctx: SilanServiceContext, sql: SqlClient.Sql
               ON o.environment_id = p.environment_id
              AND o.owner_scope = p.owner_scope
              AND o.object_id = p.object_id
-            WHERE silan_note_block_fts MATCH ${literal.match}
+            WHERE silan_note_block_fts MATCH ${strictFtsMatch}
               AND fts.environment_id = ${owner.environmentId}
               AND fts.owner_scope = ${owner.ownerScope}
               AND o.lifecycle = 'active'
@@ -370,7 +376,7 @@ export function makeWorkspaceSearch(ctx: SilanServiceContext, sql: SqlClient.Sql
     }
 
     const memoryCandidateCap = Math.min(limit * 6, 200);
-    const memoryFtsRows = literal
+    const memoryFtsRows = strictFtsMatch
       ? yield* sql<MemoryHitRow>`
           SELECT
             e.memory_id AS memoryId,
@@ -385,7 +391,7 @@ export function makeWorkspaceSearch(ctx: SilanServiceContext, sql: SqlClient.Sql
             e.updated_at AS updatedAt
           FROM silan_memory_entry_fts fts
           JOIN silan_memory_entries e ON e.position = fts.rowid
-          WHERE silan_memory_entry_fts MATCH ${literal.match}
+          WHERE silan_memory_entry_fts MATCH ${strictFtsMatch}
             AND e.environment_id = ${owner.environmentId}
             AND e.owner_scope = ${owner.ownerScope}
             AND e.status = 'active'

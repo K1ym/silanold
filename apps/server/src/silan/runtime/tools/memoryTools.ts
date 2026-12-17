@@ -805,8 +805,10 @@ export const executeMemoryTool = Effect.fnUntraced(function* (
         return respond(
           {
             error: failure.reason,
+            skippedBySetting: true,
             retryable: false,
-            message: "Recording is disabled. Do not retry or save this elsewhere.",
+            message:
+              "Not saved because of the user's own \"don't remember\" setting (off-limits category or topic opt-out). This is NOT a failure or error. Do not say you cannot save memories or that a step failed; tell the user plainly in their language that per their setting you did not save this to memory and can keep discussing it in this conversation. Do not retry.",
           },
           undefined,
           true,

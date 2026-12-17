@@ -175,6 +175,13 @@ it.effect(
       expect(todoResult.spaces.map((s) => s.spaceId)).toContain(spaceId);
       expect(todoResult.notes.map((n) => n.objectId)).toContain(noteId);
       expect(todoResult.messages.map((m) => m.messageId)).toContain(conv.message.id);
+
+      // P2-04: non-existent CJK phrase sharing one word ("羽毛球拍") must NOT false-match via OR.
+      const missResult = yield* service.searchWorkspace(owner, { query: "不存在的词羽毛球拍" });
+      expect(missResult.notes).toHaveLength(0);
+      expect(missResult.messages).toHaveLength(0);
+      expect(missResult.memories).toHaveLength(0);
+      expect(missResult.spaces).toHaveLength(0);
     }).pipe(Effect.provide(layerWithSettings())),
 );
 
