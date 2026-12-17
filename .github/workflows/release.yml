@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Release channel (preview builds stay draft and never publish to npm)"
+        description: "Release channel (preview builds publish as public prereleases and never publish to npm)"
         required: false
         default: preview
         type: choice
@@ -906,7 +906,7 @@ jobs:
           > [!WARNING]
           > **This is a maintainer preview build (${VERSION}).**
           >
-          > Preview builds stay as drafts and are intended to verify the release pipeline.
+          > Preview builds publish as public prereleases for verification and never update \`releases/latest\` or npm.
 
           Built from \`${REF_SHA}\`.
           EOF
@@ -960,12 +960,12 @@ jobs:
           token: ${{ github.token }}
 
       - name: Publish prerelease
-        if: needs.preflight.outputs.is_prerelease == 'true' && needs.preflight.outputs.release_channel != 'preview'
+        if: needs.preflight.outputs.is_prerelease == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
-        run: gh release edit "$RELEASE_TAG" --draft=false
+        run: gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
 
   # Publishes `@eremion/silan` (CLI command `silan`) once the GitHub Release
   # archives exist. Skipped for preview and partial-target test runs.
