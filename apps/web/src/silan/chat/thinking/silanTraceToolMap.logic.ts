@@ -78,7 +78,18 @@ export type SilanTraceVerbKind =
   | "renamedTopic"
   | "callingTool"
   | "calledTool"
-  | "failedTool";
+  | "failedTool"
+  | "skippedMemoryBySetting";
+
+// Saves the user's own "don't remember" settings refused: an honest outcome, never a failure.
+const MEMORY_SAVE_SKIPPED_BY_SETTING: ReadonlySet<string> = new Set([
+  "offLimits",
+  "recordingBlocked",
+]);
+
+export function isMemorySaveSkippedBySetting(tool: string, error: string | undefined): boolean {
+  return tool === "saveMemory" && error !== undefined && MEMORY_SAVE_SKIPPED_BY_SETTING.has(error);
+}
 
 export type SilanTraceSpaceScope =
   | { readonly kind: "global" }

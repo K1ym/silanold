@@ -137,6 +137,8 @@ export function formatSilanTraceVerb(
       return gt("Called tool");
     case "failedTool":
       return gt("Step didn't go through", { $context: "silan trace step verb" });
+    case "skippedMemoryBySetting":
+      return gt("Not saved to memory, per your settings", { $context: "silan trace step verb" });
   }
 }
 

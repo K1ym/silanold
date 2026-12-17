@@ -17,6 +17,7 @@ describe("hasRetryableMemorySaveFailure", () => {
     [[failedSave("SqlError")], "completed", true],
     [[failedSave("toolTimeout")], "running", false],
     [[failedSave("recordingBlocked")], "completed", false],
+    [[failedSave("offLimits")], "completed", false],
     [[failedSave("unconfirmedWebContent")], "completed", false],
     [[{ kind: "tool", tool: "searchNotes", error: "toolTimeout" } as Activity], "completed", false],
     [

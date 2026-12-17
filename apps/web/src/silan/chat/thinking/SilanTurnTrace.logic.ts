@@ -26,6 +26,7 @@ import {
   buildTraceToolPill,
   formatNoteTargetTitle,
   formatReasoningThoughtText,
+  isMemorySaveSkippedBySetting,
   mapToolNameToStep,
   MUTATION_TOOL_DUPLICATES,
   parseFileTarget,
@@ -639,6 +640,16 @@ export function projectSilanTurnTrace(input: {
       }
       case "tool": {
         const toolDuration = formatTraceDurationSeconds(entry.durationMs);
+        if (isMemorySaveSkippedBySetting(entry.tool, entry.error)) {
+          items.push({
+            kind: "step",
+            key: `tool-skipped-${index}`,
+            status: "done",
+            verb: "skippedMemoryBySetting",
+            ...(toolDuration !== null ? { durationSeconds: toolDuration } : {}),
+          });
+          break;
+        }
         if (entry.error !== undefined) {
           failedToolCount += 1;
           const errPill = buildToolPill(entry.tool, entry.target, `tool-err-${index}`, entry.error);
@@ -712,6 +723,15 @@ export function projectSilanTurnTrace(input: {
   }
 
   for (const live of input.liveTools ?? []) {
+    if (live.status === "error" && isMemorySaveSkippedBySetting(live.tool, live.error)) {
+      items.push({
+        kind: "step",
+        key: `live-${live.id}`,
+        status: "done",
+        verb: "skippedMemoryBySetting",
+      });
+      continue;
+    }
     const mapped = mapToolNameToStep(live.tool);
     const liveDuration = formatTraceDurationSeconds(live.durationMs);
     const pill = buildToolPill(
