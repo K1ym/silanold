@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import { detectThirdPartyMemoryClaim, isSemanticMemoryDuplicate } from "./SilanMemoryGuard.ts";
 import { layer, SilanMemoryStore } from "./SilanMemoryStore.ts";
 
 const owner = {
@@ -256,4 +257,38 @@ it.effect("converges legacy duplicates on the next write without creating an ext
       userSaid: null,
     });
   }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "deduplicates CJK sub-clause paraphrases against active compound memories without collapsing revised facts",
+  () =>
+    Effect.gen(function* () {
+      assert.isTrue(isSemanticMemoryDuplicate("我每周三打羽毛球", "每周三羽毛球，周五常加班"));
+      assert.isTrue(isSemanticMemoryDuplicate("每周三打羽毛球", "每周三羽毛球，周五常加班"));
+      assert.isFalse(isSemanticMemoryDuplicate("我每周三不打羽毛球", "每周三羽毛球，周五常加班"));
+      assert.isFalse(isSemanticMemoryDuplicate("我每周四打羽毛球", "每周三羽毛球，周五常加班"));
+      assert.isTrue(detectThirdPartyMemoryClaim("小雨爱吃辣"));
+      assert.isFalse(detectThirdPartyMemoryClaim("我每周三打羽毛球"));
+
+      const memory = yield* setup();
+      const compound = yield* memory.record(owner, {
+        ...fact,
+        body: "每周三羽毛球，周五常加班",
+      });
+      const subFact = yield* memory.record(owner, {
+        ...fact,
+        body: "我每周三打羽毛球",
+      });
+      assert.equal(subFact.id, compound.id);
+      assert.equal(subFact.body, "每周三羽毛球，周五常加班");
+      assert.equal((yield* memory.getStats(owner)).activeCount, 1);
+
+      // Different weekday is NOT a duplicate and creates a distinct active fact.
+      const thursday = yield* memory.record(owner, {
+        ...fact,
+        body: "每周四游泳",
+      });
+      assert.notEqual(thursday.id, compound.id);
+      assert.equal((yield* memory.getStats(owner)).activeCount, 2);
+    }).pipe(Effect.provide(testLayer)),
 );

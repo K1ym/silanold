@@ -31,6 +31,7 @@ import type {
   RuntimeRun,
   RuntimeRunText,
 } from "./SilanForegroundContext.ts";
+import type { TurnToolLimitReason } from "./SilanForegroundTurnBudget.ts";
 import {
   buildForegroundToolActions,
   resolveToolStartTarget,
@@ -137,9 +138,11 @@ export interface RoundToolExecutorDeps {
   readonly checkTurnLimit: (
     call: SilanModelToolCall,
     key: string,
+    target: ReadonlyArray<unknown> | undefined,
     repeatedWrite: boolean,
     consecutiveReads: number,
-  ) => "memoryWriteLimit" | "repeatedIdenticalCall" | undefined;
+  ) => TurnToolLimitReason | undefined;
+  readonly recordToolOutcome?: (call: SilanModelToolCall, responseContent: string) => void;
   readonly exchange: ReadonlyArray<RunExchange>;
   readonly recallFinished: ReadonlySet<string>;
   readonly recalledResults: ReadonlyMap<string, string>;
@@ -225,7 +228,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
     const trackReads = fingerprint === undefined && call.toolName !== "checkWork";
     const consecutiveReads = trackReads ? (identicalCallCounts.get(key) ?? 0) + 1 : 0;
     if (trackReads) identicalCallCounts.set(key, consecutiveReads);
-    const limit = deps.checkTurnLimit(call, key, repeated, consecutiveReads);
+    const limit = deps.checkTurnLimit(call, key, target, repeated, consecutiveReads);
     const commandId = CommandId.make(
       `silan:${run.id}:${initial.sequence}:${iteration}:${call.index}`,
     );
@@ -261,15 +264,18 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
       return { echoedCall, reference, nextEpoch, preserveExchange, ...outcome };
     }
     if (limit || consecutiveReads >= 3) {
+      const limitMessage =
+        limit === "memoryWriteLimit"
+          ? "Memory write limit reached for this turn. Do not retry. Finish your reply using completed results."
+          : limit === "discoveryLimit" || limit === "delegationStepLimit"
+            ? "Discovery and delegation step limit reached for this turn. Do not retry. Finish your reply using completed results."
+            : "Identical tool call repeated 3 times without state change. Do not retry. Finish your reply using existing evidence.";
       const outcome = toolResult(
         call,
         {
           error: limit ?? "repeatedIdenticalCall",
           retryable: false,
-          message:
-            limit === "memoryWriteLimit"
-              ? "At most three memory writes per turn. Do not retry. Finish your reply using completed results."
-              : "Identical tool call repeated 3 times without state change. Do not retry. Finish your reply using existing evidence.",
+          message: limitMessage,
         },
         undefined,
         isPrivateToolCall(call),
@@ -405,12 +411,96 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
         .pipe(Effect.result);
       if (Result.isSuccess(result)) {
         markHasRunProposedWork();
-        const pendingApproval = result.success.work.status === "proposed";
+        const proposed = result.success;
+        if (proposed.rejected) {
+          return toolResult(
+            call,
+            {
+              error: "userRejected",
+              retryable: false,
+              workId: proposed.work.id,
+              status: proposed.work.status,
+              message:
+                "The user explicitly rejected this MCP write. Do not re-propose or execute it; acknowledge the rejection cleanly.",
+            },
+            undefined,
+            false,
+            target,
+          );
+        }
+        if (proposed.alreadyCompleted) {
+          const mcpResult = proposed.work.mcpResult;
+          return toolResult(
+            call,
+            {
+              workId: proposed.work.id,
+              status: proposed.work.status,
+              executed: true,
+              alreadyCompleted: true,
+              ...(mcpResult
+                ? {
+                    result: {
+                      ok: mcpResult.ok,
+                      ...(mcpResult.content !== undefined ? { content: mcpResult.content } : {}),
+                      ...(mcpResult.structuredContent !== undefined
+                        ? { structuredContent: mcpResult.structuredContent }
+                        : {}),
+                      ...(mcpResult.summary !== undefined ? { summary: mcpResult.summary } : {}),
+                    },
+                  }
+                : {}),
+              notice:
+                "This approved MCP write already completed. Report the result directly to the user without proposing another approval.",
+            },
+            {
+              kind: "tool",
+              tool: "proposeMcpWrite",
+              ...(target === undefined ? {} : { target }),
+              mutating: true,
+            },
+          );
+        }
+        if (proposed.alreadyApproved) {
+          const executed = yield* service.invokeApprovedMcpWork(job, run, proposed.work.id);
+          if (executed && executed.work.status === "completed") {
+            const mcpResult = executed.mcpResult;
+            return toolResult(
+              call,
+              {
+                workId: executed.work.id,
+                status: executed.work.status,
+                executed: true,
+                ...(mcpResult
+                  ? {
+                      result: {
+                        ok: mcpResult.ok,
+                        ...(mcpResult.content !== undefined ? { content: mcpResult.content } : {}),
+                        ...(mcpResult.structuredContent !== undefined
+                          ? { structuredContent: mcpResult.structuredContent }
+                          : {}),
+                        ...(mcpResult.summary !== undefined ? { summary: mcpResult.summary } : {}),
+                      },
+                    }
+                  : {}),
+                notice:
+                  "This approved MCP write has now executed. Report the exact result clearly to the user without proposing another approval.",
+              },
+              {
+                kind: "tool",
+                tool: proposed.work.mcpOperation?.tool ?? "proposeMcpWrite",
+                ...(target === undefined ? {} : { target }),
+                mutating: true,
+              },
+            );
+          }
+        }
+        const pendingApproval = proposed.work.status === "proposed";
         return toolResult(
           call,
           {
-            workId: result.success.work.id,
-            status: result.success.work.status,
+            workId: proposed.work.id,
+            status: proposed.work.status,
+            ...(proposed.deduplicated ? { reusedExisting: true } : {}),
             ...(pendingApproval
               ? {
                   executed: false,
@@ -515,6 +605,7 @@ export function createRoundToolExecutor(deps: RoundToolExecutorDeps) {
       ...rawOutcome,
       activity: attachActivityDuration(rawOutcome.activity, toolDurationMs, toolTextOffset),
     };
+    deps.recordToolOutcome?.(call, outcome.response.content);
     const activityHasError =
       outcome.activity?.kind === "tool" && outcome.activity.error !== undefined;
     if (

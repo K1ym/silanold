@@ -25,9 +25,16 @@ import type { SilanModelBinding } from "../model/SilanModelDriver.ts";
 import type { SilanOwner } from "../foundation/SilanStore.ts";
 import type { SilanExperiences } from "../memory/SilanExperiences.ts";
 import type { SilanBotService, PublishBotEvent } from "./SilanBotService.ts";
+import type * as SilanExecutionPort from "./port/SilanExecutionPort.ts";
 import type { SilanWorkPolicy } from "./SilanWorkPolicy.ts";
 import type { SilanWorkerScheduler } from "./SilanWorkerScheduler.ts";
 import { canonicalWorkPath, collectChangedWorkFiles, collectWorkFiles } from "./SilanWorkFiles.ts";
+import { collectCompletionArtifacts } from "./workGitHandoff.ts";
+import {
+  autoCommitWorktreeBranch,
+  hasWorkBranchCommitAhead,
+  workRequestsGitCommit,
+} from "./workGitAutoCommit.ts";
 import type { makeSilanFileSnapshots } from "./SilanFileSnapshots.ts";
 import type { makeWorkAttemptStore } from "./delegation/workAttemptStore.ts";
 import {
@@ -55,6 +62,7 @@ const FINAL_MESSAGE_CAP = 16_384;
 export function makeSilanLightWorkRunner({
   sql,
   policy,
+  execution,
   bots,
   experiences,
   snapshots,
@@ -67,6 +75,7 @@ export function makeSilanLightWorkRunner({
 }: {
   readonly sql: SqlClient.SqlClient;
   readonly policy: SilanWorkPolicy["Service"];
+  readonly execution: SilanExecutionPort.SilanExecutionPort["Service"];
   readonly bots: SilanBotService["Service"] | undefined;
   readonly experiences: SilanExperiences["Service"];
   readonly snapshots: ReturnType<typeof makeSilanFileSnapshots>;
@@ -196,6 +205,9 @@ export function makeSilanLightWorkRunner({
     const { owner, work, row, binding, canWrite, notify, notifyBot } = input;
     const directory = row.directory;
     const written = new Set<string>();
+    const conflictedPaths = new Set<string>();
+    let conflictCount = 0;
+    let conflictHardStopped = false;
 
     const notifyWork = (event: SilanWorkEvent) =>
       update(owner, work.id, row, event, 0, notify).pipe(
@@ -255,6 +267,10 @@ export function makeSilanLightWorkRunner({
         if (rel === undefined || rel === "")
           return "error: invalid path (must stay inside the Work directory)";
         if (typeof content !== "string") return "error: writeFile requires a string 'content'";
+        if (conflictedPaths.has(rel) || conflictCount >= 2) {
+          conflictHardStopped = true;
+          return `conflict_limit: '${rel}' already had a write conflict in this Work; stop retrying writeFile and summarize the saved conflict draft instead.`;
+        }
         const outcome = yield* snapshots
           .writeFile(owner, {
             root: snapshotRoot,
@@ -285,8 +301,10 @@ export function makeSilanLightWorkRunner({
           return `ok: wrote ${outcome.relPath} (snapshot ${outcome.snapshotId})`;
         }
         if (outcome.status === "conflictSavedToDraft") {
+          conflictedPaths.add(rel);
+          conflictCount += 1;
           written.add(outcome.draftRelPath);
-          return `conflict: '${outcome.relPath}' changed on disk since the last recorded state; your content was saved to draft '${outcome.draftRelPath}' instead of overwriting it`;
+          return `conflict: '${outcome.relPath}' changed on disk since the last recorded state; your content was saved to draft '${outcome.draftRelPath}' instead of overwriting it. Do not retry writeFile for this path.`;
         }
         return `error: ${outcome.message}`;
       }
@@ -412,10 +430,47 @@ export function makeSilanLightWorkRunner({
           const output = yield* executeTool(call);
           messages.push({ role: "tool", toolCallId: call.toolCallId, content: output });
         }
+        if (conflictHardStopped) {
+          finalText =
+            response.text.trim().length > 0
+              ? response.text
+              : `Stopped after repeated write conflicts; draft saved for: ${[...conflictedPaths].join(", ")}.`;
+          break;
+        }
       }
 
       if (!(yield* stillActive)) return;
       const at = DateTime.formatIso(yield* DateTime.now);
+      let worktreeArtifacts =
+        work.resource.kind === "projectWorktree"
+          ? yield* collectCompletionArtifacts(execution, work, directory)
+          : undefined;
+      const requiresGitCommit =
+        work.resource.kind === "projectWorktree" && workRequestsGitCommit(work);
+      if (
+        worktreeArtifacts?.gitHandoff?.dirtyWorktree &&
+        worktreeArtifacts.gitHandoff.aheadCount === 0 &&
+        (requiresGitCommit || written.size > 0)
+      ) {
+        const autoCommitted = yield* autoCommitWorktreeBranch({
+          execution,
+          work,
+          directory,
+          gitHandoff: worktreeArtifacts.gitHandoff,
+        });
+        if (autoCommitted.committed) {
+          worktreeArtifacts = {
+            files: autoCommitted.files,
+            filesTruncated: autoCommitted.filesTruncated,
+            ...(autoCommitted.gitHandoff === undefined
+              ? {}
+              : { gitHandoff: autoCommitted.gitHandoff }),
+          };
+        }
+      }
+      const missingRequiredGitCommit =
+        requiresGitCommit && !hasWorkBranchCommitAhead(worktreeArtifacts?.gitHandoff);
+
       const committed = yield* sql
         .withTransaction(
           policy.commitResult(
@@ -432,11 +487,17 @@ export function makeSilanLightWorkRunner({
                 return yield* fail("notRunning");
               }
               // A sandbox attempt owns its whole directory; a mountedFolder
-              // attempt owns only the files it wrote (the mount stays live).
+              // attempt owns only the files it wrote (the mount stays live);
+              // a projectWorktree attempt collects git handoff artifacts.
               const collected =
-                work.resource.kind === "sandboxDirectory"
-                  ? yield* collectWorkFiles(directory, new Set(work.inputs.map(({ file }) => file)))
-                  : yield* collectChangedWorkFiles(directory, [...written]);
+                worktreeArtifacts !== undefined
+                  ? worktreeArtifacts
+                  : work.resource.kind === "sandboxDirectory"
+                    ? yield* collectWorkFiles(
+                        directory,
+                        new Set(work.inputs.map(({ file }) => file)),
+                      )
+                    : yield* collectChangedWorkFiles(directory, [...written]);
               const confirmedSelection = buildConfirmedWorkSelection({
                 instanceId: current.delegation.instanceId,
                 model: current.delegation.model,
@@ -444,7 +505,7 @@ export function makeSilanLightWorkRunner({
                 actualModel,
               });
               const result: SilanWorkResult = {
-                status: "executed",
+                status: missingRequiredGitCommit ? "verificationFailed" : "executed",
                 files: collected.files,
                 filesTruncated: collected.filesTruncated,
                 finalMessage: (finalText.trim().length > 0
@@ -453,6 +514,9 @@ export function makeSilanLightWorkRunner({
                 ).slice(0, FINAL_MESSAGE_CAP),
                 checkpoint: null,
                 confirmedSelection,
+                ...(worktreeArtifacts?.gitHandoff === undefined
+                  ? {}
+                  : { gitHandoff: worktreeArtifacts.gitHandoff }),
               };
               const experience = yield* experiences.captureWorkResult(
                 work,
@@ -469,12 +533,13 @@ export function makeSilanLightWorkRunner({
               yield* save(work.id, delegation, current.providerSequence);
               return delegation;
             }),
+            missingRequiredGitCommit ? { status: "approved" as const } : undefined,
           ),
         )
         .pipe(
           Effect.tap((done) =>
             publishWorkLifecycle({
-              kind: "completed",
+              kind: missingRequiredGitCommit ? "blocked" : "completed",
               work: { ...done.work, delegation: done.result },
               sequence: done.sequence,
             }),

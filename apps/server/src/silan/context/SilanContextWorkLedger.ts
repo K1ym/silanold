@@ -30,6 +30,7 @@ interface WorkLedgerEntry extends WorkLedgerRow {
 export interface SilanWorkLedger {
   readonly entries: ReadonlyArray<WorkLedgerEntry>;
   readonly active: number;
+  readonly pendingMerge?: number;
   readonly merged: number;
   readonly closed: number;
 }
@@ -45,6 +46,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
   const rows = yield* sql<
     WorkLedgerRow & {
       readonly active: number;
+      readonly pendingMerge: number;
       readonly merged: number;
       readonly closed: number;
     }
@@ -138,7 +140,9 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
           WHEN json_type(result, '$.mergeReceipt') = 'object' THEN 'stale'
           WHEN json_extract(result, '$.mergeProposed.headCommit') = headCommit THEN 'proposed'
           WHEN json_type(result, '$.mergeProposed') = 'object' THEN 'stale'
-          WHEN headCommit IS NOT NULL THEN 'pending'
+          WHEN headCommit IS NOT NULL
+            AND (baseCommit IS NULL OR headCommit <> baseCommit)
+            AND COALESCE(json_extract(result, '$.gitHandoff.aheadCount'), 1) > 0 THEN 'pending'
           ELSE 'unavailable'
         END AS mergeStatus
       FROM latestReceipts
@@ -146,15 +150,21 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
       SELECT *,
         CASE
           WHEN mergeStatus = 'merged' THEN 3
-          WHEN status IN ('revoked', 'expired') OR resultStatus IN ('userAccepted', 'userRejected') THEN 4
+          WHEN status IN ('revoked', 'expired') OR resultStatus = 'userRejected' THEN 4
           WHEN status = 'proposed' OR attemptStatus IN ('clarification', 'needsVerification', 'failed', 'cancelled')
             OR resultStatus IN ('verificationFailed', 'boundaryViolation') THEN 0
           WHEN status = 'approved' OR mergeStatus IN ('pending', 'proposed', 'stale') OR resultStatus = 'awaitingVerification' THEN 1
+          WHEN resultStatus = 'userAccepted' THEN 4
           ELSE 4
         END AS priority
       FROM receipts
     )
     SELECT *, count(*) FILTER (WHERE priority < 3) OVER () AS active,
+      count(*) FILTER (
+        WHERE status NOT IN ('revoked', 'expired')
+          AND COALESCE(resultStatus, '') <> 'userRejected'
+          AND mergeStatus IN ('pending', 'proposed', 'stale')
+      ) OVER () AS pendingMerge,
       count(*) FILTER (WHERE priority = 3) OVER () AS merged,
       count(*) FILTER (WHERE priority = 4) OVER () AS closed
     FROM prioritized
@@ -164,7 +174,7 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
   `.pipe(Effect.orDie);
   const first = rows[0];
   if (!first) return undefined;
-  const { active, merged, closed } = first;
+  const { active, pendingMerge, merged, closed } = first;
   const entries = rows.map(
     ({
       workId,
@@ -200,5 +210,5 @@ export const loadSilanWorkLedger = Effect.fn("SilanContext.loadWorkLedger")(func
       mergeStatus,
     }),
   );
-  return { entries, active, merged, closed };
+  return { entries, active, pendingMerge, merged, closed };
 });

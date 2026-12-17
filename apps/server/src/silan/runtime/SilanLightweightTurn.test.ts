@@ -143,5 +143,137 @@ it.effect("the runner mounts only core + discovery tools on a bare confirmation 
     const casualTokens = estimateSilanInput([], requests[0]!.tools);
     const taskTokens = estimateSilanInput([], requests[1]!.tools);
     assert.isBelow(casualTokens, taskTokens);
+    // P0 #4 (SILAN-006 / 007 / NEW-04): bare confirmation "好的，谢谢！" in a populated
+    // space must stay strictly under 2,000 estimated input tokens (was 5,038).
+    const casualTotalTokens = estimateSilanInput(requests[0]!.messages, requests[0]!.tools);
+    const taskTotalTokens = estimateSilanInput(requests[1]!.messages, requests[1]!.tools);
+    assert.isBelow(casualTotalTokens, 2_000);
+    assert.isBelow(casualTotalTokens, taskTotalTokens);
   }).pipe(Effect.provide(makeLayer(requests)));
+});
+
+it.effect(
+  "keeps bare '好的，谢谢' under 2,000 total tokens even with populated memories, notes, and recent turns",
+  () => {
+    const requests: Array<SilanModelRequest> = [];
+    return Effect.gen(function* () {
+      yield* registerOwner();
+      const service = yield* SilanService.SilanService;
+      const runtime = yield* SilanRuntime;
+      const space = (yield* service.mutateSpace(owner, {
+        commandId: CommandId.make("populated-space"),
+        change: {
+          action: "create",
+          title: "Alpha Engineering",
+          goal: "Ship release v1.3.2 with strict cost and reliability gates",
+        },
+      })).space.id;
+      for (let i = 0; i < 6; i += 1) {
+        yield* service.mutateMemoryEntry(owner, {
+          commandId: CommandId.make(`mem-${i}`),
+          change: {
+            action: "record",
+            scope: { kind: "global" },
+            kind: "fact",
+            body: `偏好记录 ${i + 1}：每周三打羽毛球，周五大概率加班，习惯喝无糖美式，使用 TypeScript 与 Effect。`,
+          },
+        });
+      }
+      yield* service.createCredential(owner, {
+        name: "GitHub Token",
+        slug: "github-pop",
+        spaceId: null,
+        serviceKind: "github",
+        envVarName: "GITHUB_TOKEN",
+        source: { kind: "local", value: "populated-fixture-secret" },
+      });
+      const conversationId = SilanConversationId.make("conv-populated-lightweight");
+      yield* service.createConversation(owner, {
+        commandId: CommandId.make("pop-turn-1"),
+        conversationId,
+        spaceId: space,
+        initialMessage: {
+          content: "帮我整理一下这个项目的发布清单和风险项",
+          runRequest: { materials: [] },
+        },
+      });
+      yield* runtime.drain("foreground");
+      yield* service.appendUserMessage(owner, {
+        commandId: CommandId.make("pop-turn-2"),
+        conversationId,
+        expectedRevision: (yield* service.getConversation(owner, { conversationId })).conversation
+          .revision,
+        content: "好的，谢谢",
+        runRequest: { materials: [] },
+      });
+      yield* runtime.drain("foreground");
+
+      assert.equal(requests.length, 2);
+      const lightweightPromptTokens = estimateSilanInput(requests[1]!.messages, requests[1]!.tools);
+      assert.isBelow(lightweightPromptTokens, 2_000);
+    }).pipe(Effect.provide(makeLayer(requests)));
+  },
+);
+
+it.effect("bounds repeated tool-discovery loops to at most 3 internal steps per turn", () => {
+  const requests: Array<SilanModelRequest> = [];
+  const toolLayer = (() => {
+    const configLayer = ServerConfig.layerTest(process.cwd(), { prefix: "silan-discover-cap-" });
+    const secretStoreLayer = ServerSecretStore.layer.pipe(
+      Layer.provide(configLayer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    const modelLayer = Layer.succeed(SilanModelDriver, {
+      binding: Effect.succeed({
+        selection,
+        stream: (request: SilanModelRequest) => {
+          requests.push(request);
+          if (!request.tools || requests.length > 6) {
+            return reply("已停止重复发现工具。");
+          }
+          return Stream.fromIterable<SilanModelStreamEvent>([
+            { type: "responseStarted", model: selection.model },
+            {
+              type: "toolCallCompleted",
+              index: 0,
+              toolCallId: `discover-${requests.length}`,
+              toolName: "discoverSilanTools",
+              arguments: { query: `work-${requests.length}` },
+            },
+            { type: "completed", finishReason: "tool_calls" },
+          ]);
+        },
+      }),
+    });
+    const identity = Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("silan-discover-cap-test")),
+    });
+    return Silan.layerServices.pipe(
+      Layer.provide(modelLayer),
+      Layer.provideMerge(secretStoreLayer),
+      Layer.provide(Layer.merge(identity, NodeCrypto.layer)),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+    );
+  })();
+  return Effect.gen(function* () {
+    yield* registerOwner();
+    const service = yield* SilanService.SilanService;
+    const runtime = yield* SilanRuntime;
+    yield* service.createConversation(owner, {
+      commandId: CommandId.make("discover-cap-create"),
+      conversationId: SilanConversationId.make("conv-discover-cap"),
+      initialMessage: {
+        content: "帮我看看有哪些工具可以做文件操作",
+        runRequest: { materials: [] },
+      },
+    });
+    yield* runtime.drain("foreground");
+    // Discovery budget caps at 2 allowed calls; 3rd trips discoveryLimit and disables tools for final reply.
+    assert.isAtMost(requests.length, 4);
+    const last = requests.at(-1)!;
+    assert.isUndefined(last.tools);
+    const lastToolOutput = last.messages.filter((m) => m.role === "tool").at(-1)?.content ?? "";
+    assert.include(lastToolOutput, '"error":"discoveryLimit"');
+  }).pipe(Effect.provide(toolLayer));
 });

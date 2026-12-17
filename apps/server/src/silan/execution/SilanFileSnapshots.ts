@@ -188,8 +188,11 @@ export function makeSilanFileSnapshots({
     owner: SilanOwner,
     root: SilanFileSnapshotRoot,
     relPath: string,
+    workId: SilanWorkId | null = null,
   ) {
     const mountId = root.mountId ?? null;
+    // Unmounted works (isolated worktrees / sandboxes) each own a separate
+    // directory, so scope snapshot conflict checks to the same `work_id`.
     const rows = yield* sql<SnapshotRow>`
       SELECT snapshot_id AS snapshotId, work_id AS workId, space_id AS spaceId,
         mount_id AS mountId, root_label AS rootLabel, rel_path AS relPath,
@@ -202,6 +205,7 @@ export function makeSilanFileSnapshots({
       WHERE environment_id = ${owner.environmentId}
         AND owner_scope = ${owner.ownerScope}
         AND mount_id IS ${mountId}
+        ${mountId === null ? sql`AND work_id IS ${workId}` : sql``}
         AND rel_path = ${relPath}
         AND restored_at IS NULL
       ORDER BY created_at DESC, revision_seq DESC, snapshot_id DESC
@@ -280,7 +284,12 @@ export function makeSilanFileSnapshots({
           catch: () => new SilanWorkError({ reason: "failed" }),
         });
         const proposedSha256 = NodeCrypto.createHash("sha256").update(input.bytes).digest("hex");
-        const latestActive = yield* latestActiveForPath(owner, input.root, relPath);
+        const latestActive = yield* latestActiveForPath(
+          owner,
+          input.root,
+          relPath,
+          input.workId ?? null,
+        );
         const expectedSha256 = input.expectedSha256 ?? latestActive?.afterSha256 ?? null;
         const allowExternalOverwrite = input.allowExternalOverwrite === true;
         if (!allowExternalOverwrite && expectedSha256 !== null && disk.sha256 !== expectedSha256) {

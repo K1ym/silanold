@@ -213,6 +213,22 @@ function workToolView(
               ? {
                   result: {
                     status: result.status === "awaitingVerification" ? "executed" : result.status,
+                    ...(result.gitHandoff
+                      ? {
+                          gitHandoff: {
+                            branch: result.gitHandoff.branch,
+                            baseCommit: result.gitHandoff.baseCommit,
+                            headCommit: result.gitHandoff.headCommit,
+                            aheadCount: result.gitHandoff.aheadCount,
+                            dirtyWorktree: result.gitHandoff.dirtyWorktree,
+                          },
+                          mergeStatus: result.mergeReceipt
+                            ? ("merged" as const)
+                            : result.gitHandoff.aheadCount > 0
+                              ? ("pendingMerge" as const)
+                              : ("noCommits" as const),
+                        }
+                      : {}),
                     ...(!summary
                       ? {
                           files: result.files,
@@ -231,10 +247,11 @@ function workToolView(
 }
 
 export interface WorkAndBotToolActions {
-  readonly proposeWork: (
-    input: SilanWorkProposal,
-  ) => Effect.Effect<
-    SilanDecideWorkResult & { readonly memoryGrants?: SilanGrantMemoriesToBotResult | undefined },
+  readonly proposeWork: (input: SilanWorkProposal) => Effect.Effect<
+    SilanDecideWorkResult & {
+      readonly memoryGrants?: SilanGrantMemoriesToBotResult | undefined;
+      readonly reusedExisting?: true | undefined;
+    },
     SilanWorkRpcError
   >;
   readonly currentSpace?: CurrentSpaceContext | undefined;
@@ -430,24 +447,52 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
         proposalTarget,
       );
     }
-    const { id, status, revision, title, expiresAt, approval, botId, spaceId, mountId, projectId } =
-      result.success.work;
+    const {
+      id,
+      status,
+      revision,
+      title,
+      expiresAt,
+      approval,
+      botId,
+      spaceId,
+      mountId,
+      projectId,
+      delegation,
+    } = result.success.work;
+    const reusedExisting = result.success.reusedExisting === true;
     const memoryGrants = result.success.memoryGrants;
     const availableExecutors =
-      status === "approved" && actions.listAvailableExecutors
+      !reusedExisting && status === "approved" && actions.listAvailableExecutors
         ? yield* actions.listAvailableExecutors()
         : [];
     const workTarget = summarizeSilanToolTarget(title);
+    const gitHandoff = delegation?.result?.gitHandoff;
     return respond(
       {
         workId: id,
         status,
         revision,
         expiresAt,
+        ...(reusedExisting ? { reusedExisting: true as const } : {}),
         ...(botId ? { botId } : {}),
         ...(spaceId ? { spaceId } : {}),
         ...(mountId ? { mountId } : {}),
         ...(projectId ? { projectId } : {}),
+        ...(gitHandoff
+          ? {
+              gitHandoff: {
+                branch: gitHandoff.branch,
+                aheadCount: gitHandoff.aheadCount,
+                dirtyWorktree: gitHandoff.dirtyWorktree,
+                mergeStatus: delegation?.result?.mergeReceipt
+                  ? ("merged" as const)
+                  : gitHandoff.aheadCount > 0
+                    ? ("pendingMerge" as const)
+                    : ("noCommits" as const),
+              },
+            }
+          : {}),
         ...(memoryGrants && memoryGrants.granted.length > 0
           ? { grantedMemoryIds: memoryGrants.granted.map((grant) => grant.memoryId) }
           : {}),
@@ -469,8 +514,11 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
             }
           : {}),
         ...(availableExecutors.length > 0 ? { availableExecutors } : {}),
-        message:
-          status === "approved"
+        message: reusedExisting
+          ? gitHandoff && !delegation?.result?.mergeReceipt
+            ? `An existing Work (${id}) already covers this target on branch '${gitHandoff.branch}' (aheadCount=${gitHandoff.aheadCount}, status=${status}). Inspect, verify, rework, or merge that Work instead of proposing a duplicate.`
+            : `An existing Work (${id}, status=${status}) already covers this target in this conversation. Inspect or continue that Work with checkWork/startWork instead of proposing a duplicate.`
+          : status === "approved"
             ? availableExecutors.length > 0
               ? "Self-approved (shown as 「代为决定」 with Undo in chat). Call startWork with expectedRevision and an entry from availableExecutors (instanceId, model) to begin it."
               : "Self-approved (shown as 「代为决定」 with Undo in chat). Call startWork to begin it."
@@ -480,7 +528,7 @@ export const executeWorkAndBotTool = Effect.fnUntraced(function* (
         kind: "tool",
         tool: "proposeWork",
         ...(workTarget === undefined ? {} : { target: workTarget }),
-        mutating: true,
+        ...(reusedExisting ? {} : { mutating: true as const }),
       },
     );
   }

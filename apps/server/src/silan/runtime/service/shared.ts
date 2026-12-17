@@ -42,7 +42,10 @@ import { snapshotWorkspaceFile } from "../SilanTools.ts";
 
 const REPLAY_BUFFER_CAPACITY = 256;
 
-export type NoteRun = SilanActionGate.SilanRunAuthority & { readonly id: SilanJob["runId"] };
+export type NoteRun = SilanActionGate.SilanRunAuthority & {
+  readonly id: SilanJob["runId"];
+  readonly origin?: "user" | "coordinator_continuation" | undefined;
+};
 export type SilanLiveEvent = Exclude<SilanStreamEvent, { readonly type: "snapshot" }>;
 
 export const buildSilanServiceContext = Effect.gen(function* () {

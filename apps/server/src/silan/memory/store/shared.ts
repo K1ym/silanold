@@ -15,7 +15,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { silanFtsTerms } from "../../foundation/SilanFtsTerms.ts";
-import { memoryFactIdentity } from "../SilanMemoryGuard.ts";
+import { isSemanticMemoryDuplicate, memoryFactIdentity } from "../SilanMemoryGuard.ts";
 import type { SilanMemoryAccessActor } from "./access.ts";
 import {
   SilanMemoryStoreError,
@@ -248,11 +248,13 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     const scope = decomposeScope(entry.scope, entry.conversationId);
     const identity = memoryFactIdentity(entry.body);
     const keyed = entry.kind === "fact" || entry.kind === "preference" || entry.kind === "skill";
+    const factOrPref = entry.kind === "fact" || entry.kind === "preference";
     // M142 has a scope index but no normalized text index. Fetch only bodies
     // and IDs, and hydrate matching rows alone.
-    const rows = yield* sql<{ readonly id: string; readonly body: string }>`
-      SELECT memory_id AS id, body FROM silan_memory_entries
-      WHERE ${scoped(owner)} AND status = 'active' AND kind = ${entry.kind}
+    const rows = yield* sql<{ readonly id: string; readonly kind: string; readonly body: string }>`
+      SELECT memory_id AS id, kind, body FROM silan_memory_entries
+      WHERE ${scoped(owner)} AND status = 'active'
+        AND ${factOrPref ? sql`kind IN ('fact', 'preference')` : sql`kind = ${entry.kind}`}
         AND scope_kind = ${scope.scopeKind} AND space_id IS ${scope.spaceId} AND bot_id IS ${scope.botId}
         ${entry.scope.kind === "conversation" ? sql`AND conversation_id = ${entry.scope.conversationId}` : sql``}
         AND rule_key IS ${entry.ruleKey ?? null} AND rule_value IS ${entry.ruleValue ?? null}
@@ -263,9 +265,15 @@ export function makeMemoryStoreShared({ sql }: SilanMemoryStoreDeps) {
     `.pipe(Effect.orDie);
     const matches: { row: EntryRow; equivalent: boolean }[] = [];
     for (const candidate of rows) {
+      const sameKind = candidate.kind === entry.kind;
       const current = memoryFactIdentity(candidate.body);
-      const equivalent = current.content === identity.content;
-      if (!equivalent && !(keyed && identity.subject && identity.subject === current.subject))
+      const equivalent =
+        (sameKind && current.content === identity.content) ||
+        (factOrPref && isSemanticMemoryDuplicate(entry.body, candidate.body));
+      if (
+        !equivalent &&
+        !(sameKind && keyed && identity.subject && identity.subject === current.subject)
+      )
         continue;
       const row = yield* loadCurrentRow(owner, SilanMemoryId.make(candidate.id));
       if (row) matches.push({ row, equivalent });

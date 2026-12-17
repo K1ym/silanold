@@ -17,7 +17,6 @@ import type {
   SilanSetSpaceGovernanceInput,
   SilanStopBotInput,
 } from "@t3tools/contracts/silan/bots";
-import type { SilanWorkAction } from "@t3tools/contracts/silan/delegation";
 import type {
   SilanConversationId,
   SilanMemoryId,
@@ -25,7 +24,7 @@ import type {
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import { SilanMcpError, type SilanConfigureMcpInput } from "@t3tools/contracts/silan/mcp";
-import { SilanAccessDeniedError, type SilanModelToolCall } from "@t3tools/contracts/silan/protocol";
+import { SilanAccessDeniedError } from "@t3tools/contracts/silan/protocol";
 import {
   SilanWorkError,
   type SilanCancelWorkInput,
@@ -59,13 +58,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 
 import { SILAN_LIGHT_WORK_INSTANCE_ID } from "../../execution/delegation/workAttemptModel.ts";
 import type { SilanJob } from "../../foundation/SilanOutbox.ts";
 import type * as SilanStore from "../../foundation/SilanStore.ts";
 import { toBotMemoryTemporal } from "../../memory/SilanMemoryTemporal.ts";
 import type { NoteRun, SilanServiceContext } from "./shared.ts";
+import { makeMcpWorkMethods } from "./mcpWorkHelpers.ts";
 
 import { makeForegroundWorkMethods } from "./workAndBotsMethods.foreground.ts";
 
@@ -76,6 +75,8 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     bots,
     mcp,
     delegation,
+    runs,
+    outbox,
     actions,
     control,
     unifiedMemory,
@@ -100,59 +101,6 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     });
   });
 
-  const invokeRunMcp = Effect.fn("SilanService.invokeRunMcp")(
-    function* (
-      job: SilanJob,
-      run: NoteRun,
-      call: SilanModelToolCall,
-      category: "read" | "write",
-      beforeWrite: Effect.Effect<void, SqlError.SqlError | SilanAccessDeniedError>,
-    ) {
-      if (!mcp) return yield* mcpUnavailable;
-      const authorize = control
-        .fenceRunning(job, run)
-        .pipe(Effect.catchTags({ SqlError: Effect.die }));
-      const owner = yield* authorize;
-      const conversation = yield* store.readConversation(owner, run.conversationId);
-      const callSpaceId = conversation.spaceId ?? null;
-      if (category === "read") {
-        return yield* mcp.invoke(
-          authorize,
-          call.toolName,
-          call.arguments,
-          "read",
-          undefined,
-          callSpaceId,
-        );
-      }
-      const { workId, claimId } = yield* Effect.acquireRelease(
-        work.claimMcp(authorize, run, call),
-        ({ workId, claimId }) => work.releaseClaim(workId, claimId).pipe(Effect.orDie),
-      );
-      const result = yield* mcp.invoke(
-        authorize,
-        call.toolName,
-        call.arguments,
-        "write",
-        work
-          .withClaim(authorize, workId, claimId, () => beforeWrite)
-          .pipe(Effect.mapError(() => new SilanMcpError({ reason: "denied" }))),
-        callSpaceId,
-      );
-      if (!result.isError) {
-        const committed = yield* work.commitResult(authorize, workId, claimId, Effect.void);
-        yield* publishWorkChange(committed.work, committed.sequence);
-      }
-      return result;
-    },
-    Effect.scoped,
-    Effect.catchTags({
-      SilanWorkError: () => Effect.fail(new SilanMcpError({ reason: "denied" })),
-      SqlError: () => Effect.fail(new SilanMcpError({ reason: "failed" })),
-      SilanConversationNotFoundError: () => Effect.fail(new SilanMcpError({ reason: "denied" })),
-    }),
-  );
-
   const publishWork = Effect.fn("SilanService.publishWork")(function* ({
     result,
     sequence,
@@ -161,6 +109,9 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     if (!replayed) yield* publishWorkChange(result.work, sequence);
     return result;
   });
+
+  const { invokeRunMcp, invokeApprovedMcpWork, runMcpTools, proposeRunMcpWrite } =
+    makeMcpWorkMethods(ctx, sql, publishWorkChange, publishWork);
 
   const decideWork = Effect.fn("SilanService.decideWork")((
     caller: SilanStore.SilanCaller,
@@ -181,18 +132,46 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     (caller: SilanStore.SilanCaller, input: SilanListWorkInput) =>
       (delegation ?? work).list(actions.authorizeClient(caller), input),
   );
+  const enqueueApprovedMcpContinuation = Effect.fn("SilanService.enqueueApprovedMcpContinuation")(
+    function* (approvedWork: SilanWork) {
+      if (approvedWork.executor.kind !== "silanMcp" || approvedWork.status !== "approved") return;
+      yield* runs
+        .enqueueCoordinatorEvent({
+          environmentId: approvedWork.environmentId,
+          ownerScope: approvedWork.ownerScope,
+          conversationId: approvedWork.conversationId,
+          workId: approvedWork.id,
+          attempt: null,
+          revision: approvedWork.revision,
+          baseCommit: null,
+          headCommit: null,
+          eventKey: `work_unblocked:${approvedWork.id}:${approvedWork.revision}`,
+          kind: "work_unblocked",
+          payload: { status: "approved" },
+        })
+        .pipe(Effect.orDie);
+      yield* outbox.wake("foreground");
+    },
+  );
+
   const approveWork = Effect.fn("SilanService.approveWork")(function* (
     caller: SilanStore.SilanCaller,
     input: SilanDecideWorkInput,
   ) {
-    if (!delegation) return yield* decideWork(caller, input, true);
+    if (!delegation) {
+      const decided = yield* decideWork(caller, input, true);
+      yield* enqueueApprovedMcpContinuation(decided.work);
+      return decided;
+    }
     const { approval, execution } = yield* delegation.approveAndPrepare(
       actions.authorizeClient(caller),
       input,
       publishWorkChange,
       publishLiveEvent,
     );
-    return { ...approval.result, ...execution };
+    const merged = { ...approval.result, ...execution };
+    yield* enqueueApprovedMcpContinuation(merged.work);
+    return merged;
   });
   const drainQueuedWork = Effect.suspend(
     () => delegation?.drainQueuedWork(publishWorkChange, publishLiveEvent) ?? Effect.void,
@@ -497,61 +476,6 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     (caller: SilanStore.SilanCaller, input: SilanConfigureMcpInput) =>
       mcp?.configure(actions.authorizeClient(caller), input) ?? mcpUnavailable,
   );
-  const runMcpTools = Effect.fn("SilanService.runMcpTools")(function* (
-    job: SilanJob,
-    run: NoteRun,
-  ) {
-    if (!mcp) return { tools: [], proposableWrites: [], canProposeWrite: false };
-    const authorize = control
-      .fenceRunning(job, run)
-      .pipe(Effect.catchTags({ SqlError: Effect.die }));
-    const approved = yield* work
-      .approvedMcp(authorize, run)
-      .pipe(Effect.catchTags({ SilanWorkError: () => Effect.succeed([]) }));
-    return yield* mcp.available(
-      authorize,
-      approved.map(({ operation }) => operation),
-    );
-  });
-  const proposeRunMcpWrite = Effect.fn("SilanService.proposeRunMcpWrite")(function* (
-    job: SilanJob,
-    run: NoteRun,
-    commandId: CommandId,
-    input: {
-      readonly server: string;
-      readonly tool: string;
-      readonly arguments: SilanModelToolCall["arguments"];
-      readonly goal: string;
-      readonly askUser: boolean;
-      readonly approvalReason?: string;
-      readonly actions?: ReadonlyArray<SilanWorkAction>;
-    },
-  ) {
-    if (!mcp) return yield* mcpUnavailable;
-    const authorize = control
-      .fenceRunning(job, run)
-      .pipe(Effect.catchTags({ SqlError: Effect.die }));
-    const operation = yield* mcp.resolveWrite(authorize, input.server, input.tool, input.arguments);
-    return yield* work
-      .propose(
-        authorize,
-        run,
-        commandId,
-        {
-          title: "MCP write",
-          goal: input.goal,
-          askUser: true,
-          ...(input.approvalReason === undefined ? {} : { approvalReason: input.approvalReason }),
-          ...(input.actions === undefined ? {} : { actions: input.actions }),
-          categories: ["write"],
-          budget: 1,
-          expiresInMinutes: 30,
-          mcpOperation: operation,
-        },
-        { server: input.server, tool: input.tool },
-      )
-      .pipe(Effect.flatMap(publishWork));
-  });
   const startRunWork = Effect.fn("SilanService.startRunWork")(
     (
       job: SilanJob,
@@ -643,11 +567,21 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
   );
   const proposeRunWork = Effect.fn("SilanService.proposeRunWork")(
     function* (job: SilanJob, run: NoteRun, commandId: CommandId, input: SilanWorkProposal) {
-      const proposed = yield* work.propose(authorizeNoteRun(job, run), run, commandId, input);
+      const proposed = yield* work.propose(
+        authorizeNoteRun(job, run),
+        run,
+        commandId,
+        input,
+        undefined,
+        undefined,
+        { deduplicateTarget: true },
+      );
       const published = yield* publishWork(proposed);
-      return proposed.memoryGrants === undefined
-        ? published
-        : { ...published, memoryGrants: proposed.memoryGrants };
+      return {
+        ...published,
+        ...(proposed.memoryGrants === undefined ? {} : { memoryGrants: proposed.memoryGrants }),
+        ...(proposed.reusedExisting ? { reusedExisting: true as const } : {}),
+      };
     },
     (effect) => gate.withPermit(Effect.uninterruptible(effect)),
   );
@@ -947,6 +881,7 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     runMcpTools,
     proposeRunMcpWrite,
     invokeRunMcp,
+    invokeApprovedMcpWork,
     startRunWork,
     checkRunWork,
     listAvailableWorkExecutors,
