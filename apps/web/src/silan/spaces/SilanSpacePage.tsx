@@ -77,6 +77,7 @@ import {
   computeSpaceCommandMetrics,
   type SpaceTopologyMountInput,
 } from "./silanSpaceTopology.logic";
+import { resolveSilanListTruncation } from "../shell/silanListTruncation.logic";
 import { silanSpaceWorksQueryAtom } from "./silanSpaceWorksQuery";
 import {
   patchSpaceRouteSearch,
@@ -763,6 +764,11 @@ export function SilanSpacePage({
                         onOpenTopic={openTopic}
                         onOpenInboxForSpace={openInboxForSpace}
                         onWorksChanged={() => spaceWorksQuery.refresh()}
+                        truncation={resolveSilanListTruncation({
+                          shown: spaceWorksQuery.data?.works.length ?? 0,
+                          hasMore: spaceWorksQuery.data?.hasMore,
+                          totalCount: spaceWorksQuery.data?.totalCount,
+                        })}
                       />
                     </>
                   ) : null}

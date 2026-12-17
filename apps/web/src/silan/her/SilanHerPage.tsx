@@ -9,7 +9,7 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { formatShortSilanMonthDay } from "../../components/silan/SilanConversation.logic";
 import { SilanPaper, SilanPaperCallout } from "../../components/silan/SilanPaper";
@@ -33,6 +33,7 @@ import {
   SilanHerConsolidationTab,
   formatConsolidationBatchSummary,
 } from "./SilanHerConsolidationTab";
+import { resolveSilanListTruncation } from "../shell/silanListTruncation.logic";
 import { SilanHerDecidedWorksSection } from "./SilanHerDecidedWorksSection";
 import { SilanHerDetailPanel } from "./SilanHerDetailPanel";
 import {
@@ -132,6 +133,8 @@ function SilanHerConnectedView({
   const navigate = useNavigate();
   const { background: sidebarBackground } = useSidebarInsetBackground();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  // Expiry labels only need the time the page opened.
+  const [openedAtMs] = useState(() => Date.now());
 
   const workSupported = useAtomValue(silan.workCapability(environmentId));
   const botsSupported = useAtomValue(silan.botsCapability(environmentId));
@@ -318,6 +321,11 @@ function SilanHerConnectedView({
                 ) : (
                   <SilanHerDecidedWorksSection
                     works={decidedWorks}
+                    truncation={resolveSilanListTruncation({
+                      shown: worksQuery.data?.works.length ?? 0,
+                      hasMore: worksQuery.data?.hasMore,
+                      totalCount: worksQuery.data?.totalCount,
+                    })}
                     spacesById={spacesById}
                     conversationTitles={conversationTitles}
                     globalLabel={globalLabel}
@@ -372,6 +380,8 @@ function SilanHerConnectedView({
           environmentId={environmentId}
           entry={mem.detailEntry}
           scopeLabel={labels.formatScopeLabel(mem.detailEntry)}
+          scopeReason={labels.formatScopeReason(mem.detailEntry)}
+          expiryLabel={labels.formatExpiry(mem.detailEntry, openedAtMs)}
           kindLabel={labels.formatKindLabel(mem.detailEntry.kind)}
           sensitivityLabel={labels.formatSensitivityLabel(mem.detailEntry.sensitivity)}
           originLabel={labels.formatOriginLabel(mem.detailEntry)}
@@ -388,6 +398,7 @@ function SilanHerConnectedView({
             mem.setEditingBody(entry.body);
           }}
           onForget={(entry) => mem.handleForgetEntries([entry.id])}
+          onChangeScope={(entry) => mem.setMoveScopeTargets([entry.id])}
           onRevokeGrant={mem.handleRevokeGrant}
           onOpenTopic={openTopic}
           onOpenNote={openNote}

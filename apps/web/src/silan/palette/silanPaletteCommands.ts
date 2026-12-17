@@ -12,3 +12,8 @@ export const setSilanConversationSpaceCommand = createEnvironmentRpcCommand(conn
   label: "silan-set-conversation-space",
   tag: WS_METHODS.silanSetConversationSpace,
 });
+
+export const searchSilanWorkspaceCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "silan-search-workspace",
+  tag: WS_METHODS.silanSearchWorkspace,
+});

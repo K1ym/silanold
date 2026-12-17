@@ -44,11 +44,8 @@ import {
   type SilanPaletteSettingsCandidate,
 } from "./silanPalette.logic";
 import { mutateSilanSpaceCommand, setSilanConversationSpaceCommand } from "./silanPaletteCommands";
-import {
-  SilanPaletteFooter,
-  SilanPaletteResultsList,
-  useSilanPaletteRemoteSearch,
-} from "./SilanPaletteSearchGroups";
+import { SilanPaletteFooter, SilanPaletteResultsList } from "./SilanPaletteSearchGroups";
+import { useSilanPaletteRemoteSearch } from "./useSilanPaletteRemoteSearch";
 import "./silanPalette.css";
 import { openSilanNote } from "../shell/silanNavigation";
 import { silanEnvironmentSearch, silanHomeSearch } from "../shell/silanSearch";
@@ -244,6 +241,9 @@ export function SilanCommandPaletteDialog(props: {
       notes,
       ftsNotes: remoteSearch.ftsNotes,
       searchedMemories: remoteSearch.searchedMemories,
+      workspaceMemories: remoteSearch.workspaceMemories,
+      workspaceMessages: remoteSearch.workspaceMessages,
+      workspaceSpaces: remoteSearch.workspaceSpaces,
       memories: localMemories,
       bots,
       botGroups,
@@ -289,6 +289,8 @@ export function SilanCommandPaletteDialog(props: {
         return gt("Spaces");
       case "topics-notes":
         return gt("Topics & notes");
+      case "messages":
+        return gt("Past messages", { $context: "silan command palette group heading" });
       case "memories":
         return gt("Memories");
       case "bots-settings":
@@ -442,7 +444,8 @@ export function SilanCommandPaletteDialog(props: {
         });
         return;
       }
-      case "topic": {
+      case "topic":
+      case "message": {
         if (!environmentId) return;
         rememberSilanRouteSelection({
           explicitEnvironmentId: explicitEnvParam,
@@ -456,6 +459,7 @@ export function SilanCommandPaletteDialog(props: {
           search: silanHomeSearch({
             explicitEnvironmentId: explicitEnvParam,
             conversationId: row.conversationId,
+            ...(row.kind === "message" ? { focusMessageId: row.messageId } : {}),
           }),
         });
         return;

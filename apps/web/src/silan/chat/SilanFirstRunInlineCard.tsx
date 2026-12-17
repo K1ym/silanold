@@ -461,6 +461,15 @@ export function SilanFirstRunInlineCard({
           >
             <T>Open Notes</T>
           </Link>
+          {readyProviders.length === 0 ? (
+            <Link
+              to="/settings/providers"
+              search={{ environmentId }}
+              className="rounded-md px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-silan-row hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <T>Settings → Coding providers</T>
+            </Link>
+          ) : null}
           <Link
             to="/settings/silan-model"
             search={{ machine: environmentId }}

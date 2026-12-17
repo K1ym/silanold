@@ -16,6 +16,7 @@ import { SilanMemoryConsolidationSettings } from "../components/settings/SilanMe
 import { SilanModelSettings } from "../components/settings/SilanModelSettings";
 import { TextGeneratorsSettings } from "../components/settings/TextGeneratorsSettings";
 import { useEnvironmentSettings } from "../hooks/useSettings";
+import { SilanMemoryOffLimitsSettings } from "../silan/settings/SilanMemoryOffLimitsSettings";
 import { useManagedPolicy } from "../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
@@ -95,6 +96,8 @@ function EnvironmentSilanModelRoute({
         settings={settings.silanMemoryConsolidation}
         readOnly={!canWrite}
       />
+
+      <SilanMemoryOffLimitsSettings environmentId={environmentId} />
 
       {/* Title & commit text generation sources stay folded by default below her primary chat model. */}
       {managedPolicy?.limits?.providers?.allowedDrivers === undefined ? (

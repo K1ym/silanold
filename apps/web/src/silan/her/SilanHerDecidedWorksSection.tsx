@@ -6,10 +6,13 @@ import { ArrowUpRightIcon } from "lucide-react";
 import { formatShortSilanMonthDay } from "../../components/silan/SilanConversation.logic";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import type { SilanListTruncation } from "../shell/silanListTruncation.logic";
+import { SilanListTruncationNotice } from "../shell/SilanListTruncationNotice";
 import { resolveSilanWorkTimestamp } from "./silanHer.logic";
 
 export function SilanHerDecidedWorksSection({
   works,
+  truncation,
   spacesById,
   conversationTitles,
   globalLabel,
@@ -19,6 +22,7 @@ export function SilanHerDecidedWorksSection({
   onRevoke,
 }: {
   readonly works: ReadonlyArray<SilanWork>;
+  readonly truncation: SilanListTruncation | null;
   readonly spacesById: ReadonlyMap<SilanSpaceId, { readonly title: string }>;
   readonly conversationTitles: ReadonlyMap<SilanConversationId, string>;
   readonly globalLabel: string;
@@ -34,6 +38,7 @@ export function SilanHerDecidedWorksSection({
         <p>
           <T>No autonomous decisions recorded yet.</T>
         </p>
+        <SilanListTruncationNotice truncation={truncation} />
       </div>
     );
   }
@@ -116,6 +121,7 @@ export function SilanHerDecidedWorksSection({
           );
         })}
       </div>
+      <SilanListTruncationNotice truncation={truncation} />
     </section>
   );
 }

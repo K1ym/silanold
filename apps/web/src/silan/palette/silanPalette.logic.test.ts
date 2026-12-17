@@ -8,6 +8,7 @@ import { SilanBotGroupId, SilanBotId } from "@t3tools/contracts/silan/bots";
 import {
   SilanConversationId,
   SilanMemoryId,
+  SilanMessageId,
   SilanNoteBlockId,
   SilanPrincipalId,
   SilanRevision,
@@ -21,6 +22,7 @@ import {
   buildSilanPaletteMoveGroups,
   buildSilanPaletteSearchGroups,
   cycleSilanPaletteScope,
+  rankSilanPaletteGroups,
   sanitizeSilanPaletteLabel,
   splitSearchHighlightSegments,
 } from "./silanPalette.logic";
@@ -149,14 +151,15 @@ describe("silanPalette.logic", () => {
       ],
     });
 
+    // SILAN-018: real matches rank above the "name a new space after the query" fallback.
     expect(groups.map((group) => group.id)).toEqual([
-      "space-actions",
       "bot-templates",
       "spaces",
       "topics-notes",
       "bots-settings",
+      "space-actions",
     ]);
-    expect(groups[0]?.rows[0]).toMatchObject({
+    expect(groups.at(-1)?.rows[0]).toMatchObject({
       kind: "create-space",
       prefillTitle: "发布",
     });
@@ -309,7 +312,6 @@ describe("silanPalette.logic", () => {
       ftsNotes: [
         {
           objectId: ftsNoteId,
-          revision: SilanRevision.make(3),
           title: "Deep Storage Design",
           match: {
             blockId: ftsBlockId,
@@ -591,5 +593,111 @@ describe("silanPalette.logic", () => {
         spaceTitle: null,
       },
     ]);
+  });
+
+  it("renders workspace search hits: messages, folded memory duplicates, server-only spaces, and ranks them above the create fallback", () => {
+    const serverSpaceId = SilanSpaceId.make("e".repeat(32));
+    const messageId = SilanMessageId.make("x".repeat(32));
+    const memoryId = SilanMemoryId.make("y".repeat(32));
+    const groups = buildSilanPaletteSearchGroups({
+      scope: "all",
+      rawQuery: "kyoto",
+      canMutateSpace: true,
+      hasMovableConversation: false,
+      spaces: [],
+      conversations: [],
+      notes: [],
+      ftsNotes: [
+        {
+          objectId: NOTE_ID,
+          title: "Trip plan",
+          spaceId: serverSpaceId,
+          match: { blockId: SilanNoteBlockId.make("blk-1"), snippet: "Day 2 in Kyoto" },
+        },
+      ],
+      workspaceMessages: [
+        {
+          conversationId: CONV_ID,
+          conversationTitle: "  Autumn trip  ",
+          spaceId: null,
+          messageId,
+          snippet: "Book the Kyoto ryokan early",
+          createdAt: "2026-11-20T00:00:00.000Z",
+        },
+        {
+          conversationId: CONV_ID,
+          conversationTitle: null,
+          spaceId: null,
+          messageId,
+          snippet: "duplicate row is ignored",
+          createdAt: "2026-11-20T00:00:00.000Z",
+        },
+      ],
+      workspaceMemories: [
+        {
+          memoryId,
+          summary: "Prefers Kyoto in autumn",
+          body: "Prefers Kyoto in autumn",
+          scope: { kind: "space", spaceId: serverSpaceId },
+          kind: "fact",
+          sensitivity: "standard",
+          updatedAt: "2026-11-20T00:00:00.000Z",
+          duplicateCount: 3 as never,
+        },
+      ],
+      workspaceSpaces: [
+        {
+          spaceId: serverSpaceId,
+          title: "Travel",
+          goal: "Plan the Kyoto trip",
+          status: "active",
+          updatedAt: "2026-11-20T00:00:00.000Z",
+        },
+      ],
+      bots: [],
+      settings: [],
+    });
+
+    expect(groups.map((group) => group.id)).toEqual([
+      "spaces",
+      "topics-notes",
+      "messages",
+      "memories",
+      "space-actions",
+    ]);
+    expect(groups[0]?.rows[0]).toMatchObject({ kind: "space", spaceId: serverSpaceId });
+    expect(groups[1]?.rows[0]).toMatchObject({
+      kind: "note",
+      spaceId: serverSpaceId,
+      spaceTitle: null,
+      snippet: "Day 2 in Kyoto",
+    });
+    expect(groups[2]?.rows).toEqual([
+      {
+        kind: "message",
+        key: `message:${messageId}`,
+        conversationId: CONV_ID,
+        messageId,
+        conversationTitle: "Autumn trip",
+        snippet: "Book the Kyoto ryokan early",
+        spaceId: null,
+        spaceTitle: null,
+      },
+    ]);
+    expect(groups[3]?.rows[0]).toMatchObject({
+      kind: "memory",
+      memoryId,
+      spaceId: serverSpaceId,
+      duplicateCount: 3,
+    });
+  });
+
+  it("keeps the create fallback first only when nothing real matched", () => {
+    const fallback = { id: "space-actions" as const, rows: [] };
+    const quick = { id: "quick-actions" as const, rows: [] };
+    const hits = { id: "messages" as const, rows: [] };
+    expect(rankSilanPaletteGroups([fallback, quick], "zzz")).toEqual([fallback, quick]);
+    expect(rankSilanPaletteGroups([fallback, hits], "")).toEqual([fallback, hits]);
+    expect(rankSilanPaletteGroups([quick, fallback, hits], "zzz")).toEqual([quick, hits, fallback]);
   });
 });

@@ -257,6 +257,46 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("storage cleanup run now results report removed kept failed")],
   },
   {
+    id: "silan-data-backup",
+    title: msg("Export a backup"),
+    to: "/settings/maintenance",
+    environmentOnly: true,
+    searchTerms: [
+      msg("export backup download data package spaces notes conversations memories"),
+      "export backup download 导出 备份 下载 数据包",
+    ],
+  },
+  {
+    id: "silan-data-restore",
+    title: msg("Restore from a backup"),
+    to: "/settings/maintenance",
+    environmentOnly: true,
+    searchTerms: [
+      msg("import restore backup file data package"),
+      "import restore backup 导入 恢复 备份 还原",
+    ],
+  },
+  {
+    id: "silan-storage-security",
+    title: msg("How your data is protected"),
+    to: "/settings/maintenance",
+    environmentOnly: true,
+    searchTerms: [
+      msg("encryption encrypted disk database credentials keys security storage"),
+      "encryption 加密 磁盘 数据库 密钥 安全 存储",
+    ],
+  },
+  {
+    id: "silan-memory-off-limits",
+    title: msg("Topics Silan should not remember"),
+    to: "/settings/silan-model",
+    environmentOnly: true,
+    searchTerms: [
+      msg("memory off-limits do not remember categories health finance credentials intimate"),
+      "memory off-limits 不要记住 禁记 记忆类别 记忆 健康 财务 凭据 私密",
+    ],
+  },
+  {
     id: "storage-worktrees",
     title: msg("Worktree cleanup"),
     to: "/settings/projects",

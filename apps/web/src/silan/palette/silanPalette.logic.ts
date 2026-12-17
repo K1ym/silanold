@@ -9,13 +9,19 @@ import type {
   SilanConversation,
   SilanConversationId,
   SilanMemoryId,
+  SilanMessageId,
   SilanNoteBlockId,
   SilanSpaceId,
   SilanWorkObjectId,
 } from "@t3tools/contracts/silan/domain";
 import type { SilanMemoryEntry } from "@t3tools/contracts/silan/memory";
-import type { SilanFindNotePagesResult, SilanNotePage } from "@t3tools/contracts/silan/notes";
+import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
 import type { SilanSpaceEntry } from "@t3tools/contracts/silan/spaces";
+import type {
+  SilanWorkspaceSearchMemoryHit,
+  SilanWorkspaceSearchMessageHit,
+  SilanWorkspaceSearchSpaceHit,
+} from "@t3tools/contracts/silan/workspaceSearch";
 
 import type { SettingsPath } from "../../components/settings/settingsSearch";
 import { matchBotTemplatesByQuery } from "../bots/botTemplates.logic";
@@ -89,6 +95,14 @@ export function sanitizeSilanPaletteLabel(label: string): string {
     .replace(/\bFolder\b/gu, "Location");
 }
 
+/** A full-text note hit from either `silan.searchWorkspace` or the legacy note page finder. */
+export interface SilanPaletteNoteHit {
+  readonly objectId: SilanWorkObjectId;
+  readonly title: string;
+  readonly spaceId?: SilanSpaceId | null | undefined;
+  readonly match?: { readonly blockId: SilanNoteBlockId; readonly snippet: string } | undefined;
+}
+
 export interface SilanPaletteSettingsCandidate {
   readonly id: string;
   readonly to: SettingsPath;
@@ -139,6 +153,16 @@ export type SilanPaletteRow =
       readonly snippet?: string | undefined;
     }
   | {
+      readonly kind: "message";
+      readonly key: string;
+      readonly conversationId: SilanConversationId;
+      readonly messageId: SilanMessageId;
+      readonly conversationTitle: string;
+      readonly snippet: string;
+      readonly spaceId: SilanSpaceId | null;
+      readonly spaceTitle: string | null;
+    }
+  | {
       readonly kind: "memory";
       readonly key: string;
       readonly memoryId: SilanMemoryId;
@@ -147,6 +171,7 @@ export type SilanPaletteRow =
       readonly spaceId: SilanSpaceId | null;
       readonly spaceTitle: string | null;
       readonly snippet?: string | undefined;
+      readonly duplicateCount?: number | undefined;
     }
   | {
       readonly kind: "create-bot";
@@ -233,6 +258,7 @@ export interface SilanPaletteGroup {
     | "bot-templates"
     | "spaces"
     | "topics-notes"
+    | "messages"
     | "memories"
     | "bots-settings"
     | "existing-spaces"
@@ -257,8 +283,11 @@ export function buildSilanPaletteSearchGroups(input: {
   readonly spaces: ReadonlyArray<SilanSpaceEntry>;
   readonly conversations: ReadonlyArray<SilanConversation>;
   readonly notes: ReadonlyArray<SilanNotePage>;
-  readonly ftsNotes?: ReadonlyArray<SilanFindNotePagesResult["pages"][number]> | undefined;
+  readonly ftsNotes?: ReadonlyArray<SilanPaletteNoteHit> | undefined;
   readonly searchedMemories?: ReadonlyArray<SilanMemoryEntry> | undefined;
+  readonly workspaceMemories?: ReadonlyArray<SilanWorkspaceSearchMemoryHit> | undefined;
+  readonly workspaceMessages?: ReadonlyArray<SilanWorkspaceSearchMessageHit> | undefined;
+  readonly workspaceSpaces?: ReadonlyArray<SilanWorkspaceSearchSpaceHit> | undefined;
   readonly memories?: ReadonlyArray<SilanMemoryEntry> | undefined;
   readonly bots: ReadonlyArray<SilanBotRosterEntry>;
   readonly botGroups?: ReadonlyArray<SilanBotGroup> | undefined;
@@ -456,8 +485,26 @@ export function buildSilanPaletteSearchGroups(input: {
   }
 
   if (input.scope === "all" || input.scope === "spaces") {
-    const spaceRows: SilanPaletteRow[] = input.spaces
-      .filter((space) => matchesQueryTerms(q, space.title, space.goal, space.nextStep))
+    const localSpaceIds = new Set(input.spaces.map((space) => space.id));
+    const matchedSpaces: ReadonlyArray<{
+      readonly id: SilanSpaceId;
+      readonly title: string;
+      readonly originConversationId: SilanConversationId | null;
+    }> = [
+      ...input.spaces
+        .filter((space) => matchesQueryTerms(q, space.title, space.goal, space.nextStep))
+        .map((space) => ({
+          id: space.id,
+          title: space.title,
+          originConversationId: space.originConversationId ?? null,
+        })),
+      ...(q
+        ? (input.workspaceSpaces ?? [])
+            .filter((hit) => !localSpaceIds.has(hit.spaceId))
+            .map((hit) => ({ id: hit.spaceId, title: hit.title, originConversationId: null }))
+        : []),
+    ];
+    const spaceRows: SilanPaletteRow[] = matchedSpaces
       .slice(0, input.scope === "spaces" ? 20 : 6)
       .map((space) => ({
         kind: "space" as const,
@@ -467,7 +514,7 @@ export function buildSilanPaletteSearchGroups(input: {
         topicCount: topicCountBySpace.get(space.id) ?? 0,
         noteCount: noteCountBySpace.get(space.id) ?? 0,
         waitingCount: input.waitingBySpaceId?.get(space.id) ?? 0,
-        latestConversationId: latestConvBySpace.get(space.id) ?? space.originConversationId ?? null,
+        latestConversationId: latestConvBySpace.get(space.id) ?? space.originConversationId,
       }));
     if (spaceRows.length > 0) {
       groups.push({ id: "spaces", rows: spaceRows });
@@ -514,7 +561,7 @@ export function buildSilanPaletteSearchGroups(input: {
           if (addedNoteIds.has(ftsPage.objectId)) continue;
           addedNoteIds.add(ftsPage.objectId);
           const localNote = activeNotesById.get(ftsPage.objectId);
-          const spaceId = localNote?.spaceId ?? null;
+          const spaceId = localNote?.spaceId ?? ftsPage.spaceId ?? null;
           const spaceTitle = spaceId ? (spaceTitleById.get(spaceId) ?? null) : null;
           const noteKind = localNote?.fields?.kind;
           topicNoteRows.push({
@@ -566,6 +613,30 @@ export function buildSilanPaletteSearchGroups(input: {
     }
   }
 
+  if (q && (input.scope === "all" || input.scope === "topics")) {
+    const messageCap = input.scope === "topics" ? 20 : 4;
+    const messageRows: SilanPaletteRow[] = [];
+    const seenMessageIds = new Set<SilanMessageId>();
+    for (const hit of input.workspaceMessages ?? []) {
+      if (seenMessageIds.has(hit.messageId)) continue;
+      seenMessageIds.add(hit.messageId);
+      messageRows.push({
+        kind: "message",
+        key: `message:${hit.messageId}`,
+        conversationId: hit.conversationId,
+        messageId: hit.messageId,
+        conversationTitle: hit.conversationTitle?.trim() || "",
+        snippet: hit.snippet,
+        spaceId: hit.spaceId,
+        spaceTitle: hit.spaceId ? (spaceTitleById.get(hit.spaceId) ?? null) : null,
+      });
+      if (messageRows.length >= messageCap) break;
+    }
+    if (messageRows.length > 0) {
+      groups.push({ id: "messages", rows: messageRows });
+    }
+  }
+
   if (
     hasEnvironment &&
     input.canViewMemory !== false &&
@@ -576,12 +647,7 @@ export function buildSilanPaletteSearchGroups(input: {
     const addedMemoryIds = new Set<SilanMemoryId>();
 
     const resolveEntrySpace = (entry: SilanMemoryEntry) => {
-      const spaceId =
-        entry.scope.kind === "space" || entry.scope.kind === "botInSpace"
-          ? entry.scope.spaceId
-          : entry.scope.kind === "conversation"
-            ? (entry.scope.spaceId ?? null)
-            : null;
+      const spaceId = resolveMemoryScopeSpaceId(entry.scope);
       const spaceTitle = spaceId ? (spaceTitleById.get(spaceId) ?? null) : null;
       return { spaceId, spaceTitle };
     };
@@ -613,7 +679,35 @@ export function buildSilanPaletteSearchGroups(input: {
       });
     };
 
-    if (q.length > 0 && input.searchedMemories && input.searchedMemories.length > 0) {
+    if (q.length > 0) {
+      for (const hit of input.workspaceMemories ?? []) {
+        if (addedMemoryIds.has(hit.memoryId)) continue;
+        addedMemoryIds.add(hit.memoryId);
+        const spaceId = resolveMemoryScopeSpaceId(hit.scope);
+        const primaryText = hit.summary || hit.body;
+        memoryRows.push({
+          kind: "memory",
+          key: `memory:${hit.memoryId}`,
+          memoryId: hit.memoryId,
+          summary: hit.summary,
+          body: hit.body,
+          spaceId,
+          spaceTitle: spaceId ? (spaceTitleById.get(spaceId) ?? null) : null,
+          ...(hit.body !== primaryText && !matchesQueryTerms(q, primaryText)
+            ? { snippet: hit.body }
+            : {}),
+          ...(hit.duplicateCount > 1 ? { duplicateCount: hit.duplicateCount } : {}),
+        });
+        if (memoryRows.length >= memoryCap) break;
+      }
+    }
+
+    if (
+      memoryRows.length < memoryCap &&
+      q.length > 0 &&
+      input.searchedMemories &&
+      input.searchedMemories.length > 0
+    ) {
       for (const entry of input.searchedMemories) {
         if (entry.status !== "active" && entry.status !== "candidate") continue;
         if (addedMemoryIds.has(entry.id)) continue;
@@ -767,7 +861,45 @@ export function buildSilanPaletteSearchGroups(input: {
     }
   }
 
-  return groups;
+  return rankSilanPaletteGroups(groups, q);
+}
+
+const SILAN_PALETTE_HIT_GROUP_IDS: ReadonlySet<SilanPaletteGroup["id"]> = new Set([
+  "spaces",
+  "topics-notes",
+  "messages",
+  "memories",
+  "bot-templates",
+  "bots-settings",
+]);
+
+/**
+ * With a typed query and at least one real match, the "name a new space after the query"
+ * fallback must sit below the matches instead of stealing the first Enter.
+ */
+export function rankSilanPaletteGroups(
+  groups: ReadonlyArray<SilanPaletteGroup>,
+  query: string,
+): ReadonlyArray<SilanPaletteGroup> {
+  if (!query.trim()) return groups;
+  const hasRealHits = groups.some((group) => SILAN_PALETTE_HIT_GROUP_IDS.has(group.id));
+  if (!hasRealHits) return groups;
+  const fallbacks = groups.filter((group) => group.id === "space-actions");
+  if (fallbacks.length === 0) return groups;
+  return [...groups.filter((group) => group.id !== "space-actions"), ...fallbacks];
+}
+
+function resolveMemoryScopeSpaceId(scope: SilanMemoryEntry["scope"]): SilanSpaceId | null {
+  switch (scope.kind) {
+    case "space":
+    case "botInSpace":
+      return scope.spaceId;
+    case "conversation":
+      return scope.spaceId ?? null;
+    case "global":
+    case "bot":
+      return null;
+  }
 }
 
 export function buildSilanPaletteMoveGroups(input: {

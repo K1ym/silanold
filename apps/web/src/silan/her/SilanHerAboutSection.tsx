@@ -558,6 +558,7 @@ export function SilanHerAboutSection(props: SilanHerAboutSectionProps) {
         canMutateMemory={canMutateMemory}
         busyKey={busyKey}
         onResolveCandidate={props.onResolveCandidate}
+        onRequestMoveScope={props.onRequestMoveScope}
         onOpenNote={props.onOpenNote}
       />
 

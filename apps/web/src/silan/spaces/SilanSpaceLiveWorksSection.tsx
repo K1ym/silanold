@@ -30,8 +30,11 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkProgressNotice } from "../chat/stream/SilanWorkNotices";
 import { formatWorkRunnerName } from "../chat/thinking/WorkApproval.logic";
+import type { SilanListTruncation } from "../shell/silanListTruncation.logic";
+import { SilanListTruncationNotice } from "../shell/SilanListTruncationNotice";
 import type { SpaceLiveWorksPartition } from "./silanSpaceLiveWorks.logic";
 import { extractWorkSpecSnapshots } from "./silanSpaceTopology.logic";
+import { SilanWorkCleanupAction } from "./SilanWorkCleanupAction";
 
 const noPermissionAtom = Atom.make(false);
 
@@ -88,6 +91,7 @@ export function SilanSpaceLiveWorksSection({
   onOpenTopic,
   onOpenInboxForSpace,
   onWorksChanged,
+  truncation = null,
 }: {
   readonly environmentId: EnvironmentId;
   readonly spaceId: SilanSpaceId;
@@ -99,6 +103,7 @@ export function SilanSpaceLiveWorksSection({
   readonly onOpenTopic: (conversationId: SilanConversationId) => void;
   readonly onOpenInboxForSpace: (spaceId: SilanSpaceId) => void;
   readonly onWorksChanged: () => void;
+  readonly truncation?: SilanListTruncation | null;
 }) {
   const gt = useGT();
   const [manualExpandedWorkId, setManualExpandedWorkId] = useState<SilanWorkId | null>(null);
@@ -573,6 +578,11 @@ export function SilanSpaceLiveWorksSection({
                     </span>
                   ) : null}
                 </button>
+                <SilanWorkCleanupAction
+                  environmentId={environmentId}
+                  work={work}
+                  onCleaned={onWorksChanged}
+                />
                 {at ? (
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {formatDayAwareTimestamp(at, "locale")}
@@ -583,6 +593,7 @@ export function SilanSpaceLiveWorksSection({
           })}
         </div>
       )}
+      <SilanListTruncationNotice truncation={truncation} />
     </section>
   );
 }

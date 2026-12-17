@@ -41,16 +41,16 @@ export function SilanCodingToolsHintStrip({
       className="mt-3 flex w-full items-center gap-2 text-xs leading-5 text-muted-foreground"
     >
       <p className="min-w-0 flex-1 truncate">
-        <T>No coding CLI configured</T>
+        <T>No coding provider set up</T>
         {" · "}
-        <T>Configure Claude Code or Codex to edit code and run commands.</T>
+        <T>Set up Claude Code or Codex so Silan can edit code and run commands.</T>
       </p>
       <Link
         to="/settings/providers"
         search={{ environmentId }}
         className="shrink-0 rounded-md px-1.5 py-0.5 font-medium whitespace-nowrap text-foreground transition-colors hover:bg-silan-row focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <T context="coding tools light hint">Set up</T>
+        <T>Settings → Coding providers</T>
       </Link>
       <button
         type="button"

@@ -32,7 +32,7 @@
 
 [data-silan-palette-popup] {
   width: 100%;
-  max-width: 39.5rem;
+  max-width: 42.5rem;
   max-height: calc(100dvh - 6.25rem);
   border-radius: 0.875rem;
   background: var(--background);

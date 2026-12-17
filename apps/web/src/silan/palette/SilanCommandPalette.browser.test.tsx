@@ -176,6 +176,10 @@ vi.mock("./silanPaletteCommands", async () => {
       label: "silan-set-conversation-space",
       permissionAtom: () => trueAtom,
     },
+    searchSilanWorkspaceCommand: {
+      label: "silan-search-workspace",
+      permissionAtom: () => trueAtom,
+    },
   };
 });
 
@@ -212,7 +216,16 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (original) => {
   const { AsyncResult } = await import("effect/reactivity");
   return {
     ...actual,
-    runAtomCommand: async () => AsyncResult.success({ pages: [], entries: [] }),
+    runAtomCommand: async () =>
+      AsyncResult.success({
+        pages: [],
+        entries: [],
+        query: "",
+        notes: [],
+        messages: [],
+        memories: [],
+        spaces: [],
+      }),
   };
 });
 

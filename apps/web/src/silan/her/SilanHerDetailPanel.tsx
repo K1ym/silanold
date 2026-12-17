@@ -36,6 +36,8 @@ export interface SilanHerDetailPanelProps {
   readonly environmentId: EnvironmentId;
   readonly entry: SilanMemoryEntry;
   readonly scopeLabel: string;
+  readonly scopeReason: string | null;
+  readonly expiryLabel: string | null;
   readonly kindLabel: string;
   readonly sensitivityLabel: string;
   readonly originLabel: string;
@@ -49,6 +51,7 @@ export interface SilanHerDetailPanelProps {
   readonly onTogglePin: (entry: SilanMemoryEntry) => void;
   readonly onStartEdit: (entry: SilanMemoryEntry) => void;
   readonly onForget: (entry: SilanMemoryEntry) => void;
+  readonly onChangeScope: (entry: SilanMemoryEntry) => void;
   readonly onRevokeGrant: (grant: SilanMemoryGrantItem) => Promise<void>;
   readonly onOpenTopic: (conversationId: SilanConversationId) => void;
   readonly onOpenNote: (pageId: SilanWorkObjectId, blockId?: SilanNoteBlockId) => void;
@@ -58,6 +61,8 @@ export function SilanHerDetailPanel({
   environmentId,
   entry,
   scopeLabel,
+  scopeReason,
+  expiryLabel,
   kindLabel,
   sensitivityLabel,
   originLabel,
@@ -71,6 +76,7 @@ export function SilanHerDetailPanel({
   onTogglePin,
   onStartEdit,
   onForget,
+  onChangeScope,
   onRevokeGrant,
   onOpenTopic,
   onOpenNote,
@@ -199,7 +205,13 @@ export function SilanHerDetailPanel({
             <p className="text-sm leading-5.75 text-foreground break-words">{entry.body}</p>
             <div className="mt-1.5 text-xs text-muted-foreground tabular-nums">
               {`${scopeLabel} · ${kindLabel} · ${sensitivityLabel} · v${entry.revision} · ${formatShortSilanMonthDay(entry.updatedAt)}`}
+              {expiryLabel ? ` · ${expiryLabel}` : ""}
             </div>
+            {scopeReason ? (
+              <p data-silan-her-scope-reason="" className="mt-1 text-xs text-muted-foreground">
+                {scopeReason}
+              </p>
+            ) : null}
             {canMutate ? (
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 {entry.status === "active" ? (
@@ -226,6 +238,19 @@ export function SilanHerDetailPanel({
                     onClick={() => onStartEdit(entry)}
                   >
                     <T context="silan her row action">Revise</T>
+                  </Button>
+                ) : null}
+                {entry.status === "active" ||
+                entry.status === "paused" ||
+                entry.status === "candidate" ? (
+                  <Button
+                    type="button"
+                    variant="ghost-muted"
+                    size="compact"
+                    disabled={busy}
+                    onClick={() => onChangeScope(entry)}
+                  >
+                    <T context="silan her row action">Change scope</T>
                   </Button>
                 ) : null}
                 <Button

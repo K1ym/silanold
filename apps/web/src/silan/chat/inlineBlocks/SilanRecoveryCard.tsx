@@ -214,7 +214,7 @@ export function WorkBlockedStartCard({
           <InlineButton
             tone="muted"
             onClick={onRememberSelection}
-            render={<Link to="/settings/providers" />}
+            render={<Link to="/settings/providers" search={{ environmentId }} />}
           >
             <span>{gt("Sign in or check runner")}</span>
             <ArrowUpRightIcon aria-hidden="true" className="size-3" />
@@ -347,6 +347,7 @@ export function WorkFailureCard({
           ) : null}
           <Link
             to="/settings/providers"
+            search={{ environmentId }}
             data-silan-card-btn={onRetry ? "primary" : "secondary"}
             onClick={onRememberSelection}
           >

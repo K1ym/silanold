@@ -44,6 +44,8 @@ import {
 } from "./state";
 import type { EnvironmentSelection, SilanOptimisticUserMessage } from "./types";
 import { SilanFirstRunInlineCard, SilanFolderStarterRow } from "./SilanFirstRunInlineCard";
+import { shouldShowSilanStarterShowcase } from "./silanStarterShowcase.logic";
+import { SilanStarterShowcase } from "./SilanStarterShowcase";
 import { SilanStatus } from "./SilanStatus";
 import { SilanComposer } from "./composer/SilanComposer";
 import { SilanTimeline } from "./stream/SilanTimeline";
@@ -443,6 +445,18 @@ export function SilanEnvironmentView({
                 selection.status === "ready" &&
                 selection.modelConfigured ? (
                   <SilanCodingToolsHintStrip environmentId={environmentId} />
+                ) : null}
+                {shouldShowSilanStarterShowcase({
+                  newTopicStage: showNewTopicStage,
+                  ready: status === "ready",
+                  conversationsLoaded: state.conversationCursor !== undefined,
+                  conversationCount: state.conversations.length,
+                }) ? (
+                  <SilanStarterShowcase
+                    environmentId={environmentId}
+                    explicitEnvironmentId={explicitEnvironmentId}
+                    conversationId={conversationId}
+                  />
                 ) : null}
               </div>
             </div>

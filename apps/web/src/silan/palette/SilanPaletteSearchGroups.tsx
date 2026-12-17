@@ -1,9 +1,3 @@
-import { RegistryContext } from "@effect/atom-react";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { SilanMemoryEntry } from "@t3tools/contracts/silan/memory";
-import type { SilanFindNotePagesResult } from "@t3tools/contracts/silan/notes";
-import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import {
   ArrowRightIcon,
@@ -12,20 +6,18 @@ import {
   InboxIcon,
   MessageCircleIcon,
   MessageSquareIcon,
+  MessagesSquareIcon,
   PlusIcon,
   SettingsIcon,
   SquarePenIcon,
   UsersIcon,
 } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
 
 import { PierreEntryIcon } from "../../components/chat/PierreEntryIcon";
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { hasSpecificPierreIconForFileName } from "../../pierre-icons";
-import { silan } from "../../state/silan";
 import { SilanBotAvatar } from "../bots/SilanBotAvatar";
-import { searchMemoryEntriesRpcCommand } from "../her/silanHerQueries";
 import { SilanQuarterGlyph } from "../onboarding/SilanBrandMarks";
 import { GlideMenu } from "../settings/GlideMenu";
 import { resolveSpaceNoteIconPath } from "../spaces/silanSpaces.logic";
@@ -34,132 +26,7 @@ import {
   splitSearchHighlightSegments,
   type SilanPaletteGroup,
   type SilanPaletteRow,
-  type SilanPaletteScope,
 } from "./silanPalette.logic";
-
-const REMOTE_SEARCH_DEBOUNCE_MS = 180;
-
-type FtsNotePageHit = SilanFindNotePagesResult["pages"][number];
-
-export function useSilanPaletteRemoteSearch(input: {
-  readonly environmentId: EnvironmentId | null;
-  readonly active: boolean;
-  readonly scope: SilanPaletteScope;
-  readonly query: string;
-  readonly notesSupported: boolean;
-  readonly canViewMemory: boolean;
-}): {
-  readonly ftsNotes: ReadonlyArray<FtsNotePageHit>;
-  readonly searchedMemories: ReadonlyArray<SilanMemoryEntry>;
-  readonly searching: boolean;
-} {
-  const registry = useContext(RegistryContext);
-
-  const trimmed = input.query.trim();
-  const findPagesCommand = silan.notes?.findPages;
-  const wantNotes =
-    input.active &&
-    input.environmentId !== null &&
-    trimmed.length > 0 &&
-    input.notesSupported &&
-    findPagesCommand !== undefined &&
-    (input.scope === "all" || input.scope === "notes");
-  const wantMemories =
-    input.active &&
-    input.environmentId !== null &&
-    trimmed.length > 0 &&
-    input.canViewMemory &&
-    (input.scope === "all" || input.scope === "memories");
-
-  const requestKey =
-    (wantNotes || wantMemories) && input.environmentId !== null
-      ? `${input.environmentId}\0${wantNotes ? "1" : "0"}\0${wantMemories ? "1" : "0"}\0${trimmed}`
-      : "";
-
-  const [state, setState] = useState<{
-    readonly requestKey: string;
-    readonly ftsNotes: ReadonlyArray<FtsNotePageHit>;
-    readonly searchedMemories: ReadonlyArray<SilanMemoryEntry>;
-    readonly searching: boolean;
-  }>({
-    requestKey: "",
-    ftsNotes: [],
-    searchedMemories: [],
-    searching: false,
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Concurrently fetches server FTS5 notes and memory matches as the palette query changes.
-  useEffect(() => {
-    if (!requestKey || input.environmentId === null) {
-      return;
-    }
-    let cancelled = false;
-    const environmentId = input.environmentId;
-    const timer = setTimeout(() => {
-      setState((prev) =>
-        prev.requestKey === requestKey
-          ? { ...prev, searching: true }
-          : { requestKey, ftsNotes: [], searchedMemories: [], searching: true },
-      );
-
-      const notesPromise: Promise<ReadonlyArray<FtsNotePageHit>> =
-        wantNotes && findPagesCommand
-          ? runAtomCommand(
-              registry,
-              findPagesCommand,
-              {
-                environmentId,
-                input: { query: trimmed, limit: 50 },
-              },
-              { reportFailure: false },
-            )
-              .then((res) => (AsyncResult.isSuccess(res) ? res.value.pages : []))
-              .catch(() => [])
-          : Promise.resolve([]);
-
-      const memoriesPromise: Promise<ReadonlyArray<SilanMemoryEntry>> = wantMemories
-        ? runAtomCommand(
-            registry,
-            searchMemoryEntriesRpcCommand,
-            {
-              environmentId,
-              input: { query: trimmed, limit: 20 },
-            },
-            { reportFailure: false },
-          )
-            .then((res) => (AsyncResult.isSuccess(res) ? res.value.entries : []))
-            .catch(() => [])
-        : Promise.resolve([]);
-
-      void Promise.all([notesPromise, memoriesPromise]).then(([ftsNotes, searchedMemories]) => {
-        if (cancelled) return;
-        setState({ requestKey, ftsNotes, searchedMemories, searching: false });
-      });
-    }, REMOTE_SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    findPagesCommand,
-    input.environmentId,
-    registry,
-    requestKey,
-    trimmed,
-    wantMemories,
-    wantNotes,
-  ]);
-
-  if (!requestKey || state.requestKey !== requestKey) {
-    return { ftsNotes: [], searchedMemories: [], searching: requestKey.length > 0 };
-  }
-  return {
-    ftsNotes: state.ftsNotes,
-    searchedMemories: state.searchedMemories,
-    searching: state.searching,
-  };
-}
 
 function HighlightedText({ text, query }: { readonly text: string; readonly query: string }) {
   const segments = splitSearchHighlightSegments(text, query);
@@ -219,7 +86,10 @@ export function SilanPaletteResultsList({
       ) : (
         groups.map((group) => (
           <div key={group.id} className="flex flex-col gap-0.5">
-            <div className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
+            <div
+              data-silan-palette-group-heading=""
+              className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-muted-foreground"
+            >
               {groupHeading(group.id)}
             </div>
             {group.rows.map((row) => {
@@ -470,6 +340,33 @@ function PaletteRowContent(input: {
       );
     }
 
+    case "message": {
+      const conversationTitle = row.conversationTitle || gt("Untitled conversation");
+      return (
+        <>
+          <MessagesSquareIcon className={rowIconClass} strokeWidth={1.5} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">
+            <span>{conversationTitle}</span>
+            <span className="ms-2 text-xs text-muted-foreground">
+              <HighlightedText text={row.snippet} query={query} />
+            </span>
+          </span>
+          <span className="ms-auto inline-flex max-w-44 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {row.spaceTitle ? (
+              <span className="hidden min-w-0 items-center gap-1.5 sm:inline-flex">
+                <SilanSpaceSeal space={{ id: row.spaceId, title: row.spaceTitle }} size="2xs" />
+                <span className="truncate">{row.spaceTitle}</span>
+              </span>
+            ) : (
+              <span>
+                <T context="silan command palette message badge">Message</T>
+              </span>
+            )}
+          </span>
+        </>
+      );
+    }
+
     case "memory":
       return (
         <>
@@ -483,6 +380,17 @@ function PaletteRowContent(input: {
             ) : null}
           </span>
           <span className="ms-auto inline-flex max-w-44 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {row.duplicateCount !== undefined ? (
+              <span
+                data-silan-palette-dup=""
+                className="shrink-0 rounded-md bg-silan-mist px-1.5 text-muted-foreground tabular-nums"
+              >
+                {gt("×{count}", {
+                  count: row.duplicateCount,
+                  $context: "silan command palette folded duplicate memories count",
+                })}
+              </span>
+            ) : null}
             {row.spaceTitle ? (
               <span className="hidden min-w-0 items-center gap-1.5 sm:inline-flex">
                 <SilanSpaceSeal space={{ id: row.spaceId, title: row.spaceTitle }} size="2xs" />

@@ -8,6 +8,7 @@ import type {
 import type { SilanMemoryEntry, SilanMemorySuppression } from "@t3tools/contracts/silan/memory";
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
+import { useState } from "react";
 
 import { formatShortSilanMonthDay } from "../../components/silan/SilanConversation.logic";
 import { Button, InlineButton } from "../../components/ui/button";
@@ -24,6 +25,7 @@ export function SilanHerCandidatesSection({
   canMutateMemory,
   busyKey,
   onResolveCandidate,
+  onRequestMoveScope,
   onOpenNote,
 }: {
   readonly environmentId: EnvironmentId;
@@ -36,10 +38,14 @@ export function SilanHerCandidatesSection({
     entry: SilanMemoryEntry,
     mode: "confirm" | "reject" | "block" | "keepExisting" | "replaceWithCandidate" | "keepBoth",
   ) => void;
+  readonly onRequestMoveScope: (ids: ReadonlyArray<SilanMemoryId>) => void;
   readonly onOpenNote: (pageId: SilanWorkObjectId, blockId?: SilanNoteBlockId) => void;
 }) {
   const gt = useGT();
-  const { formatKindLabel, formatScopeLabel, formatRuleLabel } = labels;
+  const { formatKindLabel, formatScopeLabel, formatRuleLabel, formatScopeReason, formatExpiry } =
+    labels;
+  // Expiry labels only need the time the review list opened.
+  const [nowMs] = useState(() => Date.now());
   if (waitingEntries.length === 0) return null;
 
   return (
@@ -67,6 +73,8 @@ export function SilanHerCandidatesSection({
           const canBlock = Boolean(cand.inferenceCategory || cand.ruleKey);
           const candSourceNote = resolveMemoryNoteSource(cand);
           const isBusy = busyKey === cand.id;
+          const scopeReason = formatScopeReason(cand);
+          const expiryLabel = formatExpiry(cand, nowMs);
           return (
             <div key={cand.id} data-silan-her-wait-card="">
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
@@ -87,7 +95,18 @@ export function SilanHerCandidatesSection({
                 <span>{formatKindLabel(cand.kind)}</span>
                 <span aria-hidden="true">·</span>
                 <span>{formatShortSilanMonthDay(cand.updatedAt)}</span>
+                {expiryLabel ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{expiryLabel}</span>
+                  </>
+                ) : null}
               </div>
+              {scopeReason ? (
+                <p data-silan-her-scope-reason="" className="text-xs text-muted-foreground">
+                  {scopeReason}
+                </p>
+              ) : null}
 
               {isConflict ? (
                 <div className="mt-0.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -192,6 +211,15 @@ export function SilanHerCandidatesSection({
                           <T context="silan her candidate action">Stop inferring this</T>
                         </Button>
                       ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost-muted"
+                        size="compact"
+                        disabled={isBusy || busyKey !== null}
+                        onClick={() => onRequestMoveScope([cand.id])}
+                      >
+                        <T context="silan her row action">Change scope</T>
+                      </Button>
                     </>
                   )}
                 </div>

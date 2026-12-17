@@ -247,7 +247,8 @@ export function useSilanHerMemoryMutations({
       .map((id) => entryById.get(id))
       .filter(
         (entry): entry is SilanMemoryEntry =>
-          entry !== undefined && (entry.status === "active" || entry.status === "paused"),
+          entry !== undefined &&
+          (entry.status === "active" || entry.status === "paused" || entry.status === "candidate"),
       );
     if (targets.length === 0) {
       setMoveScopeTargets(null);

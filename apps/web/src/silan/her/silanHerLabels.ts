@@ -11,6 +11,12 @@ import type {
 } from "@t3tools/contracts/silan/memory";
 import type { useGT } from "gt-react";
 
+import { formatShortSilanMonthDay } from "../../components/silan/SilanConversation.logic";
+import {
+  describeSilanMemoryExpiry,
+  resolveSilanMemoryScopeReason,
+} from "./silanHerScopeReason.logic";
+
 export interface SilanHerLabelFormatters {
   readonly formatKindLabel: (kind: SilanMemoryEntryKind) => string;
   readonly formatSensitivityLabel: (sensitivity: SilanMemorySensitivity) => string;
@@ -18,6 +24,9 @@ export interface SilanHerLabelFormatters {
   readonly formatOriginLabel: (entry: SilanMemoryEntry) => string;
   readonly formatRuleLabel: (entry: SilanMemoryEntry) => string;
   readonly formatSuppressionLabel: (item: SilanMemorySuppression) => string;
+  /** Plain-language reason this memory lives in its current scope; null when unknown. */
+  readonly formatScopeReason: (entry: SilanMemoryEntry) => string | null;
+  readonly formatExpiry: (entry: SilanMemoryEntry, nowMs: number) => string | null;
 }
 
 // `gt` stays a direct parameter: GT's extractor only finds strings on a `useGT`-typed binding.
@@ -161,6 +170,47 @@ export function createSilanHerLabelFormatters(
     }
   };
 
+  const formatScopeReason = (entry: SilanMemoryEntry): string | null => {
+    const ctx = { $context: "silan her memory scope reason" };
+    switch (resolveSilanMemoryScopeReason(entry)) {
+      case "fictional_conversation_only":
+        return gt("Said in role-play or fiction, so it stays in that conversation only.", ctx);
+      case "candidate_third_party_claim":
+        return gt("Someone else said this about you, so it waits for your review.", ctx);
+      case "candidate_sensitive_inference":
+        return gt("Sensitive and inferred, so it waits for your review before use.", ctx);
+      case "candidate_bot_proposal":
+        return gt("Proposed by a Bot, so it waits for your review.", ctx);
+      case "candidate_inferred":
+        return gt("Inferred rather than said, so it waits for your review.", ctx);
+      case "global_working_rule":
+        return gt("A working rule you set, so it applies everywhere.", ctx);
+      case "global_user_stated":
+        return gt("You said it directly, so it applies everywhere.", ctx);
+      case "global_cross_space":
+        return gt("Useful across spaces, so it applies everywhere.", ctx);
+      case "space_scoped":
+        return gt("Belongs to one space and is only used there.", ctx);
+      case "conversation_local":
+        return gt("Only used in the conversation where it came up.", ctx);
+      case "bot_private":
+        return gt("Kept private to one Bot.", ctx);
+      case "bot_space_scoped":
+        return gt("Used by one Bot inside one space.", ctx);
+      case null:
+        return null;
+    }
+  };
+
+  const formatExpiry = (entry: SilanMemoryEntry, nowMs: number): string | null => {
+    const expiry = describeSilanMemoryExpiry(entry.expiresAt, nowMs);
+    if (expiry === null) return null;
+    const date = formatShortSilanMonthDay(expiry.at);
+    return expiry.kind === "expired"
+      ? gt("Expired {date}", { date, $context: "silan her memory expiry" })
+      : gt("Expires {date}", { date, $context: "silan her memory expiry" });
+  };
+
   return {
     formatKindLabel,
     formatSensitivityLabel,
@@ -168,5 +218,7 @@ export function createSilanHerLabelFormatters(
     formatOriginLabel,
     formatRuleLabel,
     formatSuppressionLabel,
+    formatScopeReason,
+    formatExpiry,
   };
 }
