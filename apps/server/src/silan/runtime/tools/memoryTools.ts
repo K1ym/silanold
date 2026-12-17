@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 
 import type { CurrentSpaceContext } from "../../context/SilanContext.ts";
 import {
+  detectThirdPartyMemoryClaim,
   SILAN_BLOCK_INTENT_PATTERN,
   SILAN_RETRACT_INTENT_PATTERN,
 } from "../../memory/SilanMemoryGuard.ts";
@@ -611,9 +612,26 @@ export const executeMemoryTool = Effect.fnUntraced(function* (
       if (!text || !args.kind) {
         return invalid("record requires text and kind.");
       }
-      const origin = args.origin ?? (args.inferenceCategory ? "silanInferred" : "userStated");
-      if (args.inferenceCategory !== undefined && origin !== "silanInferred") {
-        return invalid("inferenceCategory is only valid when origin is silanInferred.");
+      let origin =
+        args.origin ??
+        (args.inferenceCategory === "thirdParty"
+          ? "thirdPartyClaim"
+          : args.inferenceCategory !== undefined
+            ? "silanInferred"
+            : "userStated");
+      let inferenceCategory = args.inferenceCategory;
+      if (origin === "thirdPartyClaim") {
+        inferenceCategory = inferenceCategory ?? "thirdParty";
+      } else if (inferenceCategory !== undefined && origin === "userStated") {
+        // Route third-party / sensitive inferences into candidate review instead of failing.
+        origin = inferenceCategory === "thirdParty" ? "thirdPartyClaim" : "silanInferred";
+      } else if (
+        origin === "userStated" &&
+        inferenceCategory === undefined &&
+        detectThirdPartyMemoryClaim(text, args.quote)
+      ) {
+        origin = "thirdPartyClaim";
+        inferenceCategory = "thirdParty";
       }
       if (
         actions.hasUsedWebSearch === true &&
@@ -669,9 +687,7 @@ export const executeMemoryTool = Effect.fnUntraced(function* (
         scope: resolvedScope,
         ...(resolvedScope === "space" ? { spaceId: activeSpaceId } : {}),
         origin,
-        ...(args.inferenceCategory !== undefined
-          ? { inferenceCategory: args.inferenceCategory }
-          : {}),
+        ...(inferenceCategory !== undefined ? { inferenceCategory } : {}),
         ...(args.tags ? { tags: args.tags.map((tag) => tag.trim()).filter(Boolean) } : {}),
         ...(args.temporal !== undefined && args.temporal !== null
           ? { temporal: args.temporal }
@@ -685,9 +701,16 @@ export const executeMemoryTool = Effect.fnUntraced(function* (
       if (!args.memoryId || args.expectedRevision === undefined || !text) {
         return invalid("revise requires memoryId, expectedRevision, and text.");
       }
-      if (args.inferenceCategory !== undefined && args.origin && args.origin !== "silanInferred") {
-        return invalid("inferenceCategory is only valid when origin is silanInferred.");
-      }
+      const reviseOrigin =
+        args.inferenceCategory !== undefined && args.origin === "userStated"
+          ? args.inferenceCategory === "thirdParty"
+            ? ("thirdPartyClaim" as const)
+            : ("silanInferred" as const)
+          : args.origin;
+      const reviseInferenceCategory =
+        reviseOrigin === "thirdPartyClaim"
+          ? (args.inferenceCategory ?? "thirdParty")
+          : args.inferenceCategory;
       if (
         actions.hasUsedWebSearch === true &&
         (args.origin ?? "userStated") === "userStated" &&
@@ -735,9 +758,9 @@ export const executeMemoryTool = Effect.fnUntraced(function* (
         ...(args.kind !== undefined ? { kind: args.kind } : {}),
         ...(resolvedScope !== undefined ? { scope: resolvedScope } : {}),
         ...(resolvedScope === "space" ? { spaceId: activeSpaceId } : {}),
-        ...(args.origin !== undefined ? { origin: args.origin } : {}),
-        ...(args.inferenceCategory !== undefined
-          ? { inferenceCategory: args.inferenceCategory }
+        ...(reviseOrigin !== undefined ? { origin: reviseOrigin } : {}),
+        ...(reviseInferenceCategory !== undefined
+          ? { inferenceCategory: reviseInferenceCategory }
           : {}),
         ...(args.tags ? { tags: args.tags.map((tag) => tag.trim()).filter(Boolean) } : {}),
         ...(args.temporal !== undefined ? { temporal: args.temporal } : {}),

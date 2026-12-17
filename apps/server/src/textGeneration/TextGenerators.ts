@@ -86,6 +86,7 @@ const classifySilanProbeError = (
       return "auth_failed";
     case "rateLimited":
       return "rate_limited";
+    case "network_unreachable":
     case "modelTimeout":
       return "network_unreachable";
     case "transportError":
@@ -105,6 +106,8 @@ const describeSilanProbeError = (label: string, model: string, error: SilanModel
       return `${label} couldn't find model ${model}${suffix}`;
     case "rateLimited":
       return `${label} is rate-limiting requests${suffix}`;
+    case "network_unreachable":
+      return `${label} is unreachable (network offline or connection refused)${suffix}`;
     case "modelTimeout":
       return `${label} took too long to respond.`;
     default:

@@ -67,7 +67,6 @@ import type {
   SilanUpdateCredentialScopeInput,
   SilanUpdateCredentialScopeResult,
 } from "@t3tools/contracts/silan/credentials";
-import type { SilanWorkAction } from "@t3tools/contracts/silan/delegation";
 import type {
   SilanConversationId,
   SilanMemoryId,
@@ -206,7 +205,6 @@ import type {
   SilanStartWorkInput,
   SilanWork,
   SilanWorkId,
-  SilanWorkProposal,
   SilanWorkResultTarget,
   SilanWorkRpcError,
 } from "@t3tools/contracts/silan/work";
@@ -237,7 +235,6 @@ import type * as SilanStore from "../foundation/SilanStore.ts";
 import type {
   SilanBotMemoryOpenResult,
   SilanBotMemorySearchResult,
-  SilanGrantMemoriesToBotResult,
   SilanProposeWorkingRuleResult,
 } from "../memory/SilanMemoryStore.ts";
 import type * as SilanNotes from "../workspace/SilanNotes.ts";
@@ -245,7 +242,12 @@ import { createSpokenControls, type SilanSpokenControlResolution } from "./Silan
 import { makeConversationMethods } from "./service/conversationMethods.ts";
 import { makeCredentialMethods } from "./service/credentialMethods.ts";
 import { makeMemoryAndConsolidationMethods } from "./service/memoryAndConsolidationMethods.ts";
-import { buildSilanServiceContext } from "./service/shared.ts";
+import { buildSilanServiceContext, type NoteRun } from "./service/shared.ts";
+import type {
+  InvokeApprovedMcpWorkResult,
+  ProposeRunMcpWriteInput,
+  ProposeRunMcpWriteResult,
+} from "./service/mcpWorkHelpers.ts";
 import { makeSpacesAndNotesMethods } from "./service/spacesAndNotesMethods.ts";
 import { makeDataPackageMethods } from "./service/dataPackage.ts";
 import { makeSubscriptions } from "./service/subscriptions.ts";
@@ -253,7 +255,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { makeWorkAndBotsMethods } from "./service/workAndBotsMethods.ts";
 import { makeWorkspaceSearch } from "./service/workspaceSearch.ts";
 
-type NoteRun = SilanActionGate.SilanRunAuthority & { readonly id: SilanJob["runId"] };
 type NoteRunRead<Input, A> = (
   job: SilanJob,
   run: NoteRun,
@@ -397,17 +398,7 @@ export class SilanService extends Context.Service<
       commandId: CommandId,
       input: Pick<SilanCancelWorkInput, "workId" | "expectedRevision" | "attempt">,
     ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError>;
-    readonly proposeRunWork: (
-      job: SilanJob,
-      run: NoteRun,
-      commandId: CommandId,
-      input: SilanWorkProposal,
-    ) => Effect.Effect<
-      SilanDecideWorkResult & {
-        readonly memoryGrants?: SilanGrantMemoriesToBotResult | undefined;
-      },
-      SilanWorkRpcError
-    >;
+    readonly proposeRunWork: ReturnType<typeof makeWorkAndBotsMethods>["proposeRunWork"];
     readonly isBotThread: (
       environmentId: EnvironmentId,
       threadId: ThreadId,
@@ -706,16 +697,13 @@ export class SilanService extends Context.Service<
       job: SilanJob,
       run: NoteRun,
       commandId: CommandId,
-      input: {
-        readonly server: string;
-        readonly tool: string;
-        readonly goal: string;
-        readonly arguments: SilanModelToolCall["arguments"];
-        readonly askUser: boolean;
-        readonly approvalReason?: string;
-        readonly actions?: ReadonlyArray<SilanWorkAction>;
-      },
-    ) => Effect.Effect<SilanDecideWorkResult, SilanWorkRpcError | SilanMcpError>;
+      input: ProposeRunMcpWriteInput,
+    ) => Effect.Effect<ProposeRunMcpWriteResult, SilanWorkRpcError | SilanMcpError>;
+    readonly invokeApprovedMcpWork: (
+      job: SilanJob,
+      run: NoteRun,
+      workId: SilanWorkId,
+    ) => Effect.Effect<InvokeApprovedMcpWorkResult | undefined>;
     readonly invokeRunMcp: (
       job: SilanJob,
       run: NoteRun,

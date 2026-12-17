@@ -22,7 +22,7 @@ import type { SilanChannel } from "../foundation/SilanOutbox.ts";
 import { resolveLightweightReasoningEffort } from "../model/OpenAIResponsesDriver.ts";
 import type { SilanModelBinding } from "../model/SilanModelDriver.ts";
 import { buildToolArgumentByteLimits, SILAN_MAX_MODEL_TOOL_CALLS } from "../model/OpenAIStream.ts";
-import { classifySilanModelFailure } from "./silanModelFailure.ts";
+import { classifySilanModelErrorCode, classifySilanModelFailure } from "./silanModelFailure.ts";
 import { summarizeSilanToolTarget } from "./SilanTools.ts";
 
 export const MAX_TOOL_ROUNDS = 64;
@@ -259,6 +259,7 @@ export const runStreamRound = Effect.fn("SilanRuntime.round")(function* (
         ? Effect.void
         : Effect.logWarning("Silan model request failed", {
             reason,
+            errorCode: classifySilanModelErrorCode({ reason, status }),
             status,
             providerMessage,
             toolIndex,

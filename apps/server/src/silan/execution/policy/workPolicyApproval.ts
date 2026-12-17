@@ -56,6 +56,7 @@ import {
 } from "./workPolicyModel.ts";
 import { type makeWorkPolicyRecords } from "./workPolicyRecords.ts";
 import { type makeWorkPolicyWorkspace } from "./workPolicyWorkspace.ts";
+import { findOverlappingTargetWork } from "./workTargetDedupe.ts";
 
 export function makeWorkPolicyApproval({
   store,
@@ -110,6 +111,7 @@ export function makeWorkPolicyApproval({
     /** Configured server name and original tool name for `askBefore` mcp rules. */
     mcpTarget?: { readonly server: string; readonly tool: string },
     mountSpecs: ReadonlyArray<SilanWorkMountSpec> = params.specMaterials ?? [],
+    options?: { readonly deduplicateTarget?: boolean | undefined },
   ) {
     const decoded = yield* decodeProposal(params).pipe(Effect.mapError(scopeError));
     if (
@@ -161,6 +163,7 @@ export function makeWorkPolicyApproval({
     )
       return yield* fail("invalidInputs");
     let memoryGrants: SilanGrantMemoriesToBotResult | undefined;
+    let reusedExisting = false;
     const committed = yield* store.commitWork(
       authorize,
       "proposeWork",
@@ -349,6 +352,25 @@ export function makeWorkPolicyApproval({
             LIMIT 1
           `;
           if (stopped) return yield* fail("denied");
+
+          // Deduplicate overlapping write proposals from LLM `proposeWork` targeting
+          // the same file/repo in this conversation instead of spawning a second
+          // conflicting worktree or zombie pending-approval card (SILAN-008 / NEW-03).
+          if (options?.deduplicateTarget === true) {
+            const overlapping = yield* findOverlappingTargetWork(sql, owner, {
+              conversationId: source.conversationId,
+              proposal,
+              spaceId: resolvedSpaceId,
+              mountId: resolvedMountId,
+              projectId: resolvedProjectId,
+              isSandbox: resolvedProjectId === undefined,
+              nowMs: Date.parse(now),
+            });
+            if (overlapping !== undefined) {
+              reusedExisting = true;
+              return { work: overlapping };
+            }
+          }
         }
         const inputPrefix = resolvedProjectId !== undefined ? ".t3-silan-inputs/inputs" : "inputs";
         const materialIds = proposal.materialIds ?? [];
@@ -590,7 +612,11 @@ export function makeWorkPolicyApproval({
         return { work: approved };
       }),
     );
-    return { ...committed, memoryGrants };
+    return {
+      ...committed,
+      memoryGrants,
+      ...(reusedExisting ? { reusedExisting: true as const } : {}),
+    };
   });
 
   const decide = Effect.fn("SilanWorkPolicy.decide")(function* (

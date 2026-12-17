@@ -168,6 +168,7 @@ export class SilanModelError extends Schema.TaggedError<SilanModelError>()("Sila
     "aborted",
     "modelTimeout",
     "visionUnsupported",
+    "network_unreachable",
     "transportError",
   ]),
   status: Schema.optionalKey(PositiveInt),
@@ -196,6 +197,8 @@ export class SilanModelError extends Schema.TaggedError<SilanModelError>()("Sila
         return "The model took too long to start responding.";
       case "visionUnsupported":
         return "The configured model does not support image inputs.";
+      case "network_unreachable":
+        return "The model API is unreachable or the network is offline.";
       case "transportError":
         return "The model API request failed.";
     }

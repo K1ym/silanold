@@ -5,6 +5,8 @@ import type * as Undici from "undici";
 
 const requireUndici = NodeModule.createRequire(import.meta.url);
 const MAX_CACHED_DISPATCHERS = 8;
+/** Bounded TCP/TLS connect timeout so offline / unreachable endpoints fail in <= 8s (NEW-05). */
+export const SILAN_MODEL_CONNECT_TIMEOUT_MS = 8_000;
 
 export interface ModelProxySettings {
   readonly networkProxyUrl?: string | null | undefined;
@@ -168,9 +170,21 @@ export function resolveModelProxyForTarget(
 }
 
 const dispatcherCache = new Map<string, Undici.Dispatcher>();
+let directDispatcher: Undici.Dispatcher | undefined;
 
 function loadUndici(): typeof Undici {
   return requireUndici("undici") as typeof Undici;
+}
+
+function getCachedDirectDispatcher(): Undici.Dispatcher {
+  if (!directDispatcher) {
+    const undici = loadUndici();
+    directDispatcher = new undici.Agent({
+      connectTimeout: SILAN_MODEL_CONNECT_TIMEOUT_MS,
+      allowH2: false,
+    });
+  }
+  return directDispatcher;
 }
 
 export function createModelProxyDispatcher(
@@ -182,12 +196,18 @@ export function createModelProxyDispatcher(
     return new undici.Socks5ProxyAgent(proxyUrl, {
       ...(parsed.username ? { username: decodeURIComponent(parsed.username) } : {}),
       ...(parsed.password ? { password: decodeURIComponent(parsed.password) } : {}),
+      connectTimeout: SILAN_MODEL_CONNECT_TIMEOUT_MS,
     });
   }
   return new undici.ProxyAgent({
     uri: proxyUrl,
     allowH2: false,
-    clientFactory: (origin) => new undici.Pool(origin, { allowH2: false }),
+    connectTimeout: SILAN_MODEL_CONNECT_TIMEOUT_MS,
+    clientFactory: (origin) =>
+      new undici.Pool(origin, {
+        allowH2: false,
+        connectTimeout: SILAN_MODEL_CONNECT_TIMEOUT_MS,
+      }),
   });
 }
 
@@ -231,6 +251,10 @@ export function createProxyAwareFetch(
     const targetUrl = extractRequestUrl(input);
     const resolved = resolveModelProxyForTarget(targetUrl, settings, options?.env);
     if (resolved.proxyUrl === null) {
+      if (baseFetch === globalThis.fetch && options?.undiciFetch === undefined) {
+        const runFetch = loadUndici().fetch as unknown as ProxyFetchWithDispatcher;
+        return runFetch(input, { ...init, dispatcher: getCachedDirectDispatcher() });
+      }
       return baseFetch(input, init);
     }
     // Preserve mock FetchHttpClient.Fetch overrides in unit tests unless a proxy fetch hook is supplied.

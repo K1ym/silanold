@@ -25,6 +25,8 @@ export function classifySilanModelFailure(
       return "modelTimeout";
     case "visionUnsupported":
       return "visionUnsupported";
+    case "network_unreachable":
+      return "networkError";
     case "transportError":
       if (error.status === undefined) return "networkError";
       if (error.status === 408) return "networkError";
@@ -33,5 +35,41 @@ export function classifySilanModelFailure(
       return "networkError";
     default:
       return "modelFailed";
+  }
+}
+
+export type SilanModelErrorCode =
+  | "network_unreachable"
+  | "auth_failed"
+  | "model_not_found"
+  | "rate_limited"
+  | "provider_error";
+
+/**
+ * Deterministic diagnostic error code for server logs, probes, and run errors,
+ * keeping network/offline failures strictly distinct from auth, missing model,
+ * rate-limit, and generic provider errors (NEW-05 / SILAN-032).
+ */
+export function classifySilanModelErrorCode(error: {
+  readonly reason: SilanModelError["reason"];
+  readonly status?: number | undefined;
+}): SilanModelErrorCode {
+  switch (error.reason) {
+    case "network_unreachable":
+    case "modelTimeout":
+    case "prematureEof":
+      return "network_unreachable";
+    case "authenticationFailed":
+      return "auth_failed";
+    case "modelNotFound":
+      return "model_not_found";
+    case "rateLimited":
+      return "rate_limited";
+    case "transportError":
+      return error.status === undefined || error.status === 408
+        ? "network_unreachable"
+        : "provider_error";
+    default:
+      return "provider_error";
   }
 }

@@ -92,6 +92,246 @@ function normalizeMemoryBodyForDedupe(text: string): string {
     .toLowerCase();
 }
 
+const CLAUSE_SPLIT_PATTERN = /[，,；;、。！？!?\n]+/u;
+const NEGATION_MARKER_PATTERN =
+  /(?:\b(?:not|no|never|don't|doesn't|didn't|won't|can't|cannot|avoid|hate|dislike)\b|不要|别|禁止|不能|不可|不吃|不喝|不喜欢|不爱|讨厌|忌口|过敏|没有|没|无|非|未|不)/iu;
+const NUMERIC_OR_WEEKDAY_PATTERN =
+  /\d+(?:\.\d+)?|\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|(?:周|星期|礼拜)[一二三四五六七日天末]|[一二三四五六七八九十两百千万]+(?:岁|年|月|日|天|周|次|个|元|块|万|千)/giu;
+const CJK_STOPWORDS = new Set([
+  "我",
+  "你",
+  "他",
+  "她",
+  "它",
+  "用",
+  "户",
+  "自",
+  "己",
+  "本",
+  "人",
+  "都",
+  "也",
+  "会",
+  "去",
+  "打",
+  "做",
+  "玩",
+  "在",
+  "的",
+  "了",
+  "着",
+  "很",
+  "挺",
+  "常",
+  "一",
+  "般",
+  "通",
+  "平",
+  "时",
+  "比",
+  "较",
+  "每",
+]);
+const EN_STOPWORDS = new Set([
+  "i",
+  "my",
+  "me",
+  "user",
+  "the",
+  "a",
+  "an",
+  "to",
+  "of",
+  "in",
+  "on",
+  "at",
+  "for",
+  "with",
+  "every",
+  "each",
+  "usually",
+  "often",
+  "always",
+  "play",
+  "plays",
+  "go",
+  "goes",
+  "do",
+  "does",
+  "is",
+  "are",
+]);
+
+function extractClauseSalientNumbers(clause: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const match of clause.matchAll(NUMERIC_OR_WEEKDAY_PATTERN)) {
+    const raw = match[0].toLowerCase();
+    // Normalize 周三 / 星期三 / 礼拜三 to the same weekday key so phrasing variations still dedupe.
+    const normalizedWeekday = raw.replace(/^(?:周|星期|礼拜)/u, "周");
+    tokens.add(normalizedWeekday);
+  }
+  return tokens;
+}
+
+function normalizeClauseSkeleton(clause: string): string {
+  return clause
+    .normalize("NFKC")
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:the\s+user|user|my|i|我们|本人|用户|自己|我)\s*/u, "")
+    .replace(/(?:一般|通常|平时|经常|总是|都会|也会|会去|去打|去|打|做|玩|的|了|着|在)/gu, "")
+    .replace(/[\s:：\-_'"“”‘’()（）]+/gu, "")
+    .trim();
+}
+
+function extractCjkContentChars(clause: string): Set<string> {
+  const chars = new Set<string>();
+  for (const ch of clause.normalize("NFKC")) {
+    if (/[\u3400-\u9fff]/u.test(ch) && !CJK_STOPWORDS.has(ch)) {
+      chars.add(ch);
+    }
+  }
+  return chars;
+}
+
+function extractLatinContentTokens(clause: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const match of clause
+    .normalize("NFKC")
+    .toLowerCase()
+    .matchAll(/[a-z0-9]+/gu)) {
+    const token = match[0];
+    if (token.length >= 2 && !EN_STOPWORDS.has(token)) {
+      tokens.add(token);
+    }
+  }
+  return tokens;
+}
+
+function clauseCoveredBy(
+  incomingClause: string,
+  existingClause: string,
+  singleToSingle: boolean,
+): boolean {
+  const incNeg = NEGATION_MARKER_PATTERN.test(incomingClause);
+  const extNeg = NEGATION_MARKER_PATTERN.test(existingClause);
+  if (incNeg !== extNeg) return false;
+
+  const incNums = extractClauseSalientNumbers(incomingClause);
+  const extNums = extractClauseSalientNumbers(existingClause);
+  for (const token of incNums) {
+    if (!extNums.has(token)) return false;
+  }
+  if (singleToSingle) {
+    for (const token of extNums) {
+      if (!incNums.has(token)) return false;
+    }
+  }
+
+  const incSkel = normalizeClauseSkeleton(incomingClause);
+  const extSkel = normalizeClauseSkeleton(existingClause);
+  if (incSkel.length === 0 || extSkel.length === 0) return false;
+  if (incSkel === extSkel) return true;
+
+  if (incSkel.length >= 4 && extSkel.includes(incSkel) && incSkel.length / extSkel.length >= 0.7) {
+    return true;
+  }
+
+  const incCjk = extractCjkContentChars(incomingClause);
+  const extCjk = extractCjkContentChars(existingClause);
+  if (incCjk.size >= 4 && extCjk.size >= 4) {
+    let overlap = 0;
+    for (const ch of incCjk) {
+      if (extCjk.has(ch)) overlap += 1;
+    }
+    const containment = overlap / incCjk.size;
+    if (
+      containment >= 0.85 &&
+      overlap >= 4 &&
+      (!singleToSingle || extCjk.size <= incCjk.size * 1.5)
+    ) {
+      return true;
+    }
+  }
+
+  const incLatin = extractLatinContentTokens(incomingClause);
+  const extLatin = extractLatinContentTokens(existingClause);
+  if (incLatin.size >= 2 && extLatin.size >= 2) {
+    let overlap = 0;
+    for (const token of incLatin) {
+      if (extLatin.has(token)) overlap += 1;
+    }
+    if (
+      overlap >= 2 &&
+      overlap / incLatin.size >= 0.85 &&
+      (!singleToSingle || extLatin.size <= incLatin.size * 1.5)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether `incomingBody` is already semantically expressed by `existingBody`
+ * (including normalized sub-clause containment such as "我每周三打羽毛球" inside
+ * "每周三羽毛球，周五常加班"), while rejecting polarity flips or changed values.
+ */
+export function isSemanticMemoryDuplicate(incomingBody: string, existingBody: string): boolean {
+  const normIncoming = normalizeMemoryBodyForDedupe(incomingBody);
+  const normExisting = normalizeMemoryBodyForDedupe(existingBody);
+  if (normIncoming.length === 0 || normExisting.length === 0) return false;
+  if (normIncoming === normExisting) return true;
+
+  const incomingClauses = normIncoming
+    .split(CLAUSE_SPLIT_PATTERN)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  const existingClauses = normExisting
+    .split(CLAUSE_SPLIT_PATTERN)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (incomingClauses.length === 0 || existingClauses.length === 0) return false;
+  if (incomingClauses.length > existingClauses.length) return false;
+
+  const singleToSingle = incomingClauses.length === 1 && existingClauses.length === 1;
+  return incomingClauses.every((inc) =>
+    existingClauses.some((ext) => clauseCoveredBy(inc, ext, singleToSingle)),
+  );
+}
+
+const SELF_IDENTIFICATION_PATTERN =
+  /^(?:(?:用户|本人|自己|我)(?:叫|是|的名字|昵称|爱吃|不吃|喜欢|不喜欢|每周|平时|经常|工作|住在|养)|my\s+name\s+is|i\s+(?:am|'m|like|love|hate|prefer|live|work)\b)/iu;
+const THIRD_PARTY_RELATION_PATTERN =
+  /(?:(?:朋友|好友|闺蜜|同事|同学|室友|家人|老婆|老公|女朋友|男朋友|女友|男友|伴侣|妻子|丈夫|妈妈|爸爸|姐姐|哥哥|妹妹|弟弟|老板|领导|客户)[^\n，,。；;]{0,16}(?:爱吃|喜欢|讨厌|不吃|不喝|过敏|怕|习惯|偏好|住在|来自|擅长|想要|想去|生日|是|在)|(?:\b(?:my|his|her|their)\s+(?:friend|colleague|coworker|roommate|wife|husband|girlfriend|boyfriend|partner|boss|manager|sister|brother|mom|dad|mother|father)\b|\b(?:friend|colleague|coworker|roommate)\s+[A-Z][a-z]+\b)[^\n,.;]{0,32}\b(?:likes?|loves?|hates?|prefers?|eats?|drinks?|is\s+allergic|lives?|works?)\b)/iu;
+const CJK_THIRD_PARTY_NICKNAME_CLAIM_PATTERN =
+  /^(?:[小老阿][\u4e00-\u9fff]{1,2})(?:很|也|比较|特别|非常|最|不|爱|喜|讨|怕|对)?(?:爱吃|喜欢|讨厌|不吃|不喝|过敏|怕辣|吃辣|爱喝|偏好|习惯|住在|生日)/u;
+
+/**
+ * Detects personal facts/preferences attributed to another person (e.g. "小雨爱吃辣",
+ * "朋友小王不喝咖啡", "My friend Alice loves spicy food") so they route cleanly into
+ * the thirdPartyClaim candidate queue rather than active first-person memory or failure.
+ */
+export function detectThirdPartyMemoryClaim(text: string, quote?: string): boolean {
+  const normalized = text.normalize("NFKC").trim();
+  if (normalized.length === 0) return false;
+  if (SELF_IDENTIFICATION_PATTERN.test(normalized)) return false;
+  if (THIRD_PARTY_RELATION_PATTERN.test(normalized)) return true;
+  if (CJK_THIRD_PARTY_NICKNAME_CLAIM_PATTERN.test(normalized)) return true;
+  if (quote) {
+    const normQuote = quote.normalize("NFKC").trim();
+    if (
+      !SELF_IDENTIFICATION_PATTERN.test(normQuote) &&
+      (THIRD_PARTY_RELATION_PATTERN.test(normQuote) ||
+        CJK_THIRD_PARTY_NICKNAME_CLAIM_PATTERN.test(normQuote))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function memoryScopeBucketKey(scope: SilanMemoryScope): string {
   switch (scope.kind) {
     case "global":

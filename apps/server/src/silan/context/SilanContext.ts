@@ -142,6 +142,7 @@ function workLedgerMessage(ledger: SilanWorkLedger, budget: number): SilanModelM
         entries,
         omittedWorkIds,
         omitted: ledger.active + ledger.merged + ledger.closed - entries.length,
+        ...(ledger.pendingMerge !== undefined ? { pendingMerge: ledger.pendingMerge } : {}),
         merged: ledger.merged,
         closed: ledger.closed,
       },

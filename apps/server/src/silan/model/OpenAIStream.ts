@@ -205,10 +205,69 @@ const readError = Effect.fn("SilanOpenAI.readError")(function* (
   const mediaType = response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
   return {
     providerMessage: providerErrorMessage(body, apiKey, mediaType === "text/plain"),
+    rawBody: body,
     rateLimited: isRateLimitErrorBody(body),
     quotaExceeded: isQuotaErrorBody(body),
   };
 });
+
+const HARD_UNREACHABLE_CODE_RE =
+  /\b(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)\b/i;
+const HARD_UNREACHABLE_MSG_RE =
+  /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT|connection refused|getaddrinfo|no such host|network is unreachable|host is unreachable|connect timeout/i;
+const SOFT_NETWORK_MSG_RE =
+  /fetch failed|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|ERR_SOCKET_CLOSED|unable to connect|network error/i;
+const PROXY_UNREACHABLE_BODY_RE =
+  /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|connection refused|no such host|dial tcp|network is unreachable|host is unreachable/i;
+const PROXY_HARD_UNREACHABLE_BODY_RE = /ECONNREFUSED|ENOTFOUND|connection refused|no such host/i;
+
+function classifyTransportFailure(error: unknown): {
+  readonly kind: "hardUnreachable" | "softNetwork" | "other";
+  readonly detail?: string | undefined;
+} {
+  const tokens: string[] = [];
+  let cursor: unknown = error;
+  for (let depth = 0; depth < 6 && cursor !== null && cursor !== undefined; depth += 1) {
+    if (typeof cursor === "string") {
+      tokens.push(cursor);
+      break;
+    }
+    if (typeof cursor !== "object") break;
+    const record = cursor as Record<string, unknown>;
+    if (typeof record.code === "string" && record.code.trim()) tokens.push(record.code.trim());
+    if (typeof record.message === "string" && record.message.trim()) {
+      tokens.push(record.message.trim());
+    }
+    if (
+      record.reason !== undefined &&
+      record.reason !== cursor &&
+      typeof record.reason === "object" &&
+      record.reason !== null
+    ) {
+      const reason = record.reason as Record<string, unknown>;
+      if (typeof reason.code === "string" && reason.code.trim()) tokens.push(reason.code.trim());
+      if (typeof reason.message === "string" && reason.message.trim()) {
+        tokens.push(reason.message.trim());
+      }
+      cursor = reason.cause ?? record.cause;
+      continue;
+    }
+    cursor = record.cause;
+  }
+  const combined = tokens.join(" | ");
+  const detail =
+    combined
+      .replace(/[\s\p{Cc}]+/gu, " ")
+      .trim()
+      .slice(0, MAX_ERROR_MESSAGE_LENGTH) || undefined;
+  if (HARD_UNREACHABLE_CODE_RE.test(combined) || HARD_UNREACHABLE_MSG_RE.test(combined)) {
+    return { kind: "hardUnreachable", detail };
+  }
+  if (SOFT_NETWORK_MSG_RE.test(combined)) {
+    return { kind: "softNetwork", detail };
+  }
+  return { kind: "other", detail };
+}
 
 const statusReason = (status: number, quotaExceeded: boolean): SilanModelError["reason"] => {
   switch (status) {
@@ -234,6 +293,9 @@ const TRANSIENT_GATEWAY_STATUSES: ReadonlySet<number> = new Set([
   408, 502, 503, 504, 520, 521, 522, 523, 524,
 ]);
 const MAX_TRANSIENT_OPEN_RETRIES = 2;
+const MAX_SOFT_NETWORK_OPEN_RETRIES = 1;
+/** Total retry budget for pre-header open attempts so offline/unreachable endpoints fail in <= 8-10s (NEW-05). */
+export const SILAN_MAX_OPEN_RETRY_BUDGET_MS = 8_000;
 
 export const openModelStream = Effect.fn("SilanOpenAI.openModelStream")(function* (
   request: HttpClientRequest.HttpClientRequest,
@@ -248,6 +310,8 @@ export const openModelStream = Effect.fn("SilanOpenAI.openModelStream")(function
   if (options?.authMode !== "none" && apiKey.trim() !== "") {
     request = HttpClientRequest.bearerToken(request, apiKey);
   }
+
+  const openStartedAt = yield* Clock.currentTimeMillis;
 
   for (let attempt = 0; ; attempt += 1) {
     const attemptStartedAt = yield* Clock.currentTimeMillis;
@@ -267,28 +331,59 @@ export const openModelStream = Effect.fn("SilanOpenAI.openModelStream")(function
                   signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal,
                 }),
         ),
-        Effect.mapError(
-          () => new SilanModelError({ reason: signal?.aborted ? "aborted" : "transportError" }),
-        ),
+        Effect.mapError((cause) => {
+          if (signal?.aborted) {
+            return {
+              error: new SilanModelError({ reason: "aborted" }),
+              transportKind: "other" as const,
+            };
+          }
+          const classified = classifyTransportFailure(cause);
+          return {
+            error: new SilanModelError({
+              reason:
+                classified.kind === "hardUnreachable" || classified.kind === "softNetwork"
+                  ? "network_unreachable"
+                  : "transportError",
+              ...(classified.detail === undefined ? {} : { providerMessage: classified.detail }),
+            }),
+            transportKind: classified.kind,
+          };
+        }),
         Effect.timeoutOrElse({
           duration: firstOutputTimeoutMs,
-          orElse: () => Effect.fail(new SilanModelError({ reason: "modelTimeout" })),
+          orElse: () =>
+            Effect.fail({
+              error: new SilanModelError({ reason: "modelTimeout" }),
+              transportKind: "other" as const,
+            }),
         }),
         Effect.result,
       );
     if (Result.isFailure(responseResult)) {
+      const { error, transportKind } = responseResult.failure;
+      const elapsedMs = (yield* Clock.currentTimeMillis) - openStartedAt;
+      const withinBudget = elapsedMs < SILAN_MAX_OPEN_RETRY_BUDGET_MS;
+      const maxRetries =
+        transportKind === "hardUnreachable"
+          ? 0
+          : transportKind === "softNetwork"
+            ? MAX_SOFT_NETWORK_OPEN_RETRIES
+            : MAX_TRANSIENT_OPEN_RETRIES;
       if (
-        responseResult.failure.reason === "transportError" &&
-        attempt < MAX_TRANSIENT_OPEN_RETRIES &&
+        (error.reason === "transportError" || error.reason === "network_unreachable") &&
+        attempt < maxRetries &&
+        withinBudget &&
         !signal?.aborted
       ) {
         yield* Effect.logWarning("Silan model stream open failed before headers; retrying", {
           attempt: attempt + 1,
+          reason: error.reason,
         });
         yield* Effect.yieldNow;
         continue;
       }
-      return yield* responseResult.failure;
+      return yield* error;
     }
 
     const response = responseResult.success;
@@ -298,10 +393,25 @@ export const openModelStream = Effect.fn("SilanOpenAI.openModelStream")(function
       response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "text/event-stream"
     ) {
       const error = yield* readError(response, apiKey);
+      const elapsedMs = (yield* Clock.currentTimeMillis) - openStartedAt;
+      const withinBudget = elapsedMs < SILAN_MAX_OPEN_RETRY_BUDGET_MS;
+      const proxyErrorBody = `${error?.providerMessage ?? ""} ${error?.rawBody ?? ""}`;
+      const isProxyUnreachable =
+        !success &&
+        (response.status === 502 || response.status === 503) &&
+        PROXY_UNREACHABLE_BODY_RE.test(proxyErrorBody);
+      const isHardProxyUnreachable =
+        isProxyUnreachable && PROXY_HARD_UNREACHABLE_BODY_RE.test(proxyErrorBody);
+      const maxStatusRetries = isHardProxyUnreachable
+        ? 0
+        : isProxyUnreachable
+          ? MAX_SOFT_NETWORK_OPEN_RETRIES
+          : MAX_TRANSIENT_OPEN_RETRIES;
       if (
         !success &&
         TRANSIENT_GATEWAY_STATUSES.has(response.status) &&
-        attempt < MAX_TRANSIENT_OPEN_RETRIES &&
+        attempt < maxStatusRetries &&
+        withinBudget &&
         !signal?.aborted
       ) {
         yield* Effect.logWarning("Silan model gateway returned transient status; retrying", {
@@ -315,11 +425,13 @@ export const openModelStream = Effect.fn("SilanOpenAI.openModelStream")(function
         options?.hasImages === true &&
         isVisionUnsupportedError(response.status, error?.providerMessage)
           ? "visionUnsupported"
-          : success
-            ? error?.rateLimited === true
-              ? "rateLimited"
-              : "protocolError"
-            : statusReason(response.status, error?.quotaExceeded === true);
+          : isProxyUnreachable
+            ? "network_unreachable"
+            : success
+              ? error?.rateLimited === true
+                ? "rateLimited"
+                : "protocolError"
+              : statusReason(response.status, error?.quotaExceeded === true);
       return yield* new SilanModelError({
         reason,
         status: response.status,

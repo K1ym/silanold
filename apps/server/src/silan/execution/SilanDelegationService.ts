@@ -120,6 +120,7 @@ const make = Effect.gen(function* () {
   const lightRunner = makeSilanLightWorkRunner({
     sql,
     policy,
+    execution,
     bots,
     experiences,
     snapshots: fileSnapshots,
@@ -133,6 +134,7 @@ const make = Effect.gen(function* () {
   const results = makeWorkResults({
     store,
     policy,
+    execution,
     experiences,
     sql,
     scheduler,

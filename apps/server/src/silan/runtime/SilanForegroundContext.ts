@@ -709,6 +709,27 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
       }),
     );
 
+  // Short-TTL discovery cache avoids repeated provider capability probes across rounds in one turn.
+  const EXECUTOR_DISCOVERY_CACHE_TTL_MS = 5_000;
+  let cachedExecutors:
+    | {
+        readonly atMs: number;
+        readonly items: Effect.Success<
+          ReturnType<SilanService.SilanService["Service"]["listAvailableWorkExecutors"]>
+        >;
+      }
+    | undefined;
+  const listCachedAvailableExecutors = (nowMs: number) =>
+    cachedExecutors !== undefined && nowMs - cachedExecutors.atMs < EXECUTOR_DISCOVERY_CACHE_TTL_MS
+      ? Effect.succeed(cachedExecutors.items)
+      : service.listAvailableWorkExecutors().pipe(
+          Effect.tap((items) =>
+            Effect.sync(() => {
+              cachedExecutors = { atMs: nowMs, items };
+            }),
+          ),
+        );
+
   const loadRoundSurfaces = Effect.fnUntraced(function* (
     job: SilanJob,
     run: RuntimeRun,
@@ -732,7 +753,7 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
                 ? service.getRunSpace(job, run, conversation.spaceId)
                 : Effect.undefined,
               listContextCredentials,
-              service.listAvailableWorkExecutors(),
+              listCachedAvailableExecutors(nowMs),
             ],
             { concurrency: "unbounded" },
           ).pipe(
@@ -786,7 +807,7 @@ export function createForegroundContextLoader(deps: ForegroundContextLoaderDeps)
               ? service.getRunSpace(job, run, conversation.spaceId)
               : Effect.undefined,
             listContextCredentials,
-            service.listAvailableWorkExecutors(),
+            listCachedAvailableExecutors(nowMs),
           ],
           { concurrency: "unbounded" },
         ).pipe(

@@ -16,10 +16,8 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import {
   bytes,
-  compileSilanContext,
   estimateSilanExchange,
   estimateSilanText,
-  formatSilanLocalDateContext,
   silanExchangeBudget,
   silanOutputBudget,
 } from "../context/SilanContext.ts";
@@ -43,9 +41,7 @@ import type { SilanHooks } from "./SilanHooks.ts";
 import type * as SilanRunControl from "./SilanRunControl.ts";
 import type * as SilanService from "./SilanService.ts";
 import {
-  buildActorBotSystemAppendix,
   buildMemoryDisclosure,
-  buildMentionedCliBotsAppendix,
   buildUpcomingContext,
   createForegroundContextLoader,
   createRoundReasoningRecorder,
@@ -55,7 +51,10 @@ import {
   type RuntimeRun,
   type RuntimeRunText,
 } from "./SilanForegroundContext.ts";
+import { compileForegroundRoundContext } from "./SilanForegroundCompile.ts";
+import { executeApprovedMcpContinuations } from "./SilanForegroundMcpContinuation.ts";
 import { appendSurplusCallOutcomes, createRoundToolExecutor } from "./SilanForegroundToolRunner.ts";
+import { createForegroundTurnBudget } from "./SilanForegroundTurnBudget.ts";
 import { loadReentryBriefAppendix } from "./SilanReentryBrief.ts";
 import {
   evaluateFinalReplyPreflight,
@@ -93,19 +92,11 @@ import {
 } from "./SilanStreamRound.ts";
 import { createSubtaskRunner } from "./SilanSubtaskRunner.ts";
 import {
-  detectSilanToolIntents,
   discoverSilanToolsTool,
-  isLightweightSilanTurn,
   isReadOnlySilanTool,
-  materialMetadata,
   parseActivatedToolGroups,
-  proposeMcpWriteTool,
-  selectSilanRoundTools,
   type SilanToolGroup,
 } from "./SilanTools.ts";
-
-const FINAL_REPLY_INSTRUCTION =
-  "\nThis turn reached its limit and tools are unavailable. Reply now using the available evidence. Say plainly what you could not finish.";
 
 export interface ForegroundRunnerDeps {
   readonly sql: SqlClient.SqlClient;
@@ -242,9 +233,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
     const firstOutputMs = binding.firstOutputTimeoutMs ?? SILAN_FIRST_OUTPUT_TIMEOUT_MS;
     const workTokenBudget = MAX_RUN_TOKENS - window;
     const callCounts = new Map<string, number>();
-    const turnCallCounts = new Map<string, number>();
-    let memoryCalls = 0;
-    let stopTools = false;
+    const turnBudget = createForegroundTurnBudget();
     const identicalCallCounts = new Map<string, number>();
     const namedNotes = new Set<SilanWorkObjectId>();
     const workFileReads = new Set<string>();
@@ -318,7 +307,7 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         if ((yield* Clock.currentTimeMillis) >= toolDeadline) budgetLimit = "wallClock";
         else if (iteration >= MAX_TOOL_ROUNDS) budgetLimit = "toolRounds";
       }
-      const finalizing = stopTools || budgetLimit !== undefined;
+      const finalizing = turnBudget.shouldStopTools || budgetLimit !== undefined;
       const {
         contextBasis,
         conversation,
@@ -374,6 +363,20 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
           return {};
         }
       }
+      if (iteration === 0 && initial.origin === "coordinator_continuation") {
+        yield* executeApprovedMcpContinuations({
+          job,
+          run,
+          text,
+          control,
+          outbox,
+          runs,
+          service,
+          coordinatorEvents: contextBasis.coordinatorEvents,
+          exchange,
+          getVisibleTextLength: () => visibleText.length,
+        });
+      }
       const {
         nowMs,
         externalTools,
@@ -388,15 +391,6 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         webSearchCredential,
       } = yield* loadRoundSurfaces(job, run, conversation, contextBasis, finalizing);
       const externalByName = new Map(externalTools.map((tool) => [tool.name, tool]));
-      const externalToolDefs = externalTools.map(
-        ({ name, parameters, category, description, label }) => ({
-          name,
-          parameters,
-          ...(category === "write"
-            ? { description: `${label} (requires user approval). ${description}` }
-            : {}),
-        }),
-      );
       const systemAppendix =
         (iteration === 0
           ? yield* loadReentryBriefAppendix(sql, run, contextBasis.previousUserMessageAt, nowMs)
@@ -411,117 +405,51 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
       >;
       const memoryDisclosure = buildMemoryDisclosure(disclosure, currentSpace);
       const upcoming = buildUpcomingContext(upcomingItems);
-      const compile = (pending: ReadonlyArray<PreparedSteering>) => {
-        const steer = [...steered, ...pending];
-        const steeringNotes = steer.flatMap(({ inputMessageId, noteReference }) =>
-          noteReference ? [{ inputMessageId, ...noteReference }] : [],
-        );
-        const steeringMaterials = steer.flatMap(({ materials }) => materials.map(materialMetadata));
-        const hasRoundMaterials =
-          contextBasis.materials.length > 0 || steeringMaterials.length > 0 || hasFoundMaterials;
-        const hasWorkCapability =
-          hasConversationWork ||
-          hasRunProposedWork ||
-          hasAvailableExecutors ||
-          hasRoundMaterials ||
-          currentSpace !== undefined;
-        const roundTools: ReadonlyArray<SilanModelToolDefinition> = finalizing
-          ? []
-          : [
-              ...selectSilanRoundTools({
-                hasMaterials: hasRoundMaterials,
-                hasCompactedResults: compacted.length > 0,
-                hasConversationWork: hasConversationWork || hasRunProposedWork,
-                hasEditableNote:
-                  hasConversationNote ||
-                  hasCreatedNote ||
-                  namedNotes.size > 0 ||
-                  contextBasis.noteReference !== undefined ||
-                  steeringNotes.length > 0,
-                hasVisibleCredentials: availableCredentials.length > 0,
-                hasWorkCapability,
-                hasWebSearchCredential: webSearchCredential !== undefined,
-                hasActiveBots: availableBots.length > 0 || actorBotProfile?.bot.skillNoteId != null,
-                intents: detectSilanToolIntents(
-                  contextBasis.input,
-                  ...steered.map((item) => item.input),
-                ),
-                activatedGroups: activatedToolGroups,
-                lightweightTurn:
-                  steer.length === 0 &&
-                  (contextBasis.attachments?.length ?? 0) === 0 &&
-                  !hasSeededCredentialContinuation &&
-                  isLightweightSilanTurn(contextBasis.input),
-                ...(actorRole ? { actorRole } : {}),
-              }),
-              ...(canProposeWrite ? [proposeMcpWriteTool] : []),
-              ...externalToolDefs,
-            ];
-        const compiled = compileSilanContext({
-          ...contextBasis,
+      const compile = (pending: ReadonlyArray<PreparedSteering>) =>
+        compileForegroundRoundContext({
+          contextBasis,
+          resolvedBasis,
+          conversation,
+          prompts,
+          ...(actorRole ? { actorRole } : {}),
+          ...(actorBotProfile ? { actorBotProfile } : {}),
+          ...(actorSkillNoteSections ? { actorSkillNoteSections } : {}),
+          systemAppendix,
+          finalizing,
+          iteration,
           ...(workLedger === undefined ? {} : { workLedger }),
-          input: resolvedBasis.input,
-          ...(resolvedBasis.inputImages.length > 0
-            ? { inputImages: resolvedBasis.inputImages }
-            : {}),
-          recent: resolvedBasis.recent,
-          materials: [...contextBasis.materials, ...steeringMaterials],
-          ...(steeringNotes.length ? { steeringNotes } : {}),
-          ...(steer.length
-            ? { steeringMessageIds: steer.map(({ inputMessageId }) => inputMessageId) }
-            : {}),
-          partialReply: hasSeededCredentialContinuation ? "" : partialReply,
-          conversation: {
-            conversationId: conversation.id,
-            title: conversation.title,
-            revision: conversation.revision,
-            ...(conversation.spaceId ? { spaceId: conversation.spaceId } : {}),
-            ...(conversation.mountId ? { mountId: conversation.mountId } : {}),
-          },
+          hasConversationWork,
+          hasRunProposedWork,
+          hasAvailableExecutors,
+          hasFoundMaterials,
+          hasConversationNote,
+          hasCreatedNote,
+          namedNotes,
+          compacted,
+          availableCredentials,
+          hasWebSearchCredential: webSearchCredential !== undefined,
+          availableBots,
           ...(currentSpace ? { currentSpace } : {}),
           ...(currentGroup ? { currentGroup } : {}),
-          system: {
-            ...prompts.system,
-            content:
-              prompts.system.content +
-              (actorBotProfile
-                ? buildActorBotSystemAppendix(actorBotProfile, actorSkillNoteSections)
-                : buildMentionedCliBotsAppendix(contextBasis.botMentions, availableBots)) +
-              (finalizing ? FINAL_REPLY_INSTRUCTION : "") +
-              systemAppendix,
-          },
+          ...(nowSurface === undefined ? {} : { nowSurface }),
+          nowMs,
+          externalTools,
+          proposableWrites,
+          canProposeWrite,
           memoryDisclosure,
-          ...(upcoming.length > 0 ? { upcoming } : {}),
+          upcoming,
           workingDefaults,
           ...(initial.recovered ? { recovered: initial.recovered } : {}),
-          tools: roundTools,
-          availableBots,
-          ...(availableCredentials.length > 0 ? { availableCredentials } : {}),
-          clock: formatSilanLocalDateContext(nowMs, contextBasis.timeZone),
-          ...(nowSurface === undefined ? {} : { nowSurface }),
-          externalMcpTools: externalTools.map(
-            ({ name, label, description, approvedArguments }) => ({
-              name,
-              label,
-              description,
-              ...(approvedArguments === undefined ? {} : { approvedArguments }),
-            }),
-          ),
-          proposableMcpWrites: proposableWrites,
-          exchange: [
-            ...ledger(),
-            ...exchange.flatMap(({ messages }) => messages),
-            ...pending.map(({ renderedInput, images }): SilanModelMessage =>
-              images.length > 0
-                ? { role: "user", content: renderedInput, images }
-                : { role: "user", content: renderedInput },
-            ),
-          ],
+          hasSeededCredentialContinuation,
+          partialReply,
+          activatedToolGroups,
+          steered,
+          pending,
+          ledger,
+          exchange,
           window,
-          ...(contextMaxOutput === undefined ? {} : { maxOutputTokens: contextMaxOutput }),
+          ...(contextMaxOutput === undefined ? {} : { contextMaxOutput }),
         });
-        return compiled ? { context: compiled, tools: roundTools } : undefined;
-      };
       const { context, roundTools, selected, timeRemaining } = yield* control.synchronizeText(
         outbox.transaction(
           Effect.gen(function* () {
@@ -822,18 +750,10 @@ export function createForegroundRunner(deps: ForegroundRunnerDeps) {
         canProposeWrite,
         callCounts,
         identicalCallCounts,
-        checkTurnLimit: (call, key, repeatedWrite, consecutiveReads) => {
-          const count = turnCallCounts.get(key) ?? 0;
-          if (call.toolName === "saveMemory" && ++memoryCalls > 3) {
-            stopTools = true;
-            return "memoryWriteLimit";
-          }
-          if (repeatedWrite || consecutiveReads > 3 || count >= 3) stopTools = true;
-          if (count >= 3) return "repeatedIdenticalCall";
-          // A third identical read may already have been refused by the consecutive-read guard.
-          if (consecutiveReads < 3) turnCallCounts.set(key, count + 1);
-          return undefined;
-        },
+        checkTurnLimit: (call, key, target, repeatedWrite, consecutiveReads) =>
+          turnBudget.checkTurnLimit(call, key, target, repeatedWrite, consecutiveReads, iteration),
+        recordToolOutcome: (call, responseContent) =>
+          turnBudget.recordToolOutcome(call, responseContent),
         exchange,
         recallFinished,
         recalledResults,

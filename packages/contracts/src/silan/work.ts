@@ -464,6 +464,15 @@ export const SilanWorkStatus = Schema.Literals([
 ]);
 export type SilanWorkStatus = typeof SilanWorkStatus.Type;
 
+export const SilanWorkMcpResult = Schema.Struct({
+  ok: Schema.Boolean,
+  content: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  structuredContent: Schema.optionalKey(Schema.Unknown),
+  summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4_000))),
+  completedAt: IsoDateTime,
+});
+export type SilanWorkMcpResult = typeof SilanWorkMcpResult.Type;
+
 export const SilanWork = Schema.Struct({
   id: SilanWorkId,
   conversationId: SilanConversationId,
@@ -481,6 +490,7 @@ export const SilanWork = Schema.Struct({
   revokedAt: Schema.optionalKey(IsoDateTime),
   approval: Schema.optionalKey(SilanWorkApproval),
   delegation: Schema.optionalKey(SilanWorkDelegation),
+  mcpResult: Schema.optionalKey(SilanWorkMcpResult),
 });
 export type SilanWork = typeof SilanWork.Type;
 

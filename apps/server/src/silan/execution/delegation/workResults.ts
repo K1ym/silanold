@@ -20,6 +20,12 @@ import { SilanExperiences } from "../../memory/SilanExperiences.ts";
 import { SilanBotService } from "../SilanBotService.ts";
 import { SilanWorkPolicy } from "../SilanWorkPolicy.ts";
 import * as SilanResultVerifier from "../SilanResultVerifier.ts";
+import type * as SilanExecutionPort from "../port/SilanExecutionPort.ts";
+import {
+  autoCommitWorktreeBranch,
+  hasWorkBranchCommitAhead,
+  workRequestsGitCommit,
+} from "../workGitAutoCommit.ts";
 import type * as WorkLock from "@t3tools/shared/KeyedLock";
 import { type Authorize, type Notify, fail, failed } from "./workAttemptModel.ts";
 import { type makeWorkAttemptStore } from "./workAttemptStore.ts";
@@ -27,6 +33,7 @@ import { type makeWorkAttemptStore } from "./workAttemptStore.ts";
 export function makeWorkResults({
   store,
   policy,
+  execution,
   experiences,
   sql,
   scheduler,
@@ -38,6 +45,7 @@ export function makeWorkResults({
 }: {
   store: SilanStore["Service"];
   policy: SilanWorkPolicy["Service"];
+  execution: SilanExecutionPort.SilanExecutionPort["Service"];
   experiences: SilanExperiences["Service"];
   sql: SqlClient.SqlClient;
   scheduler: SilanWorkerScheduler["Service"];
@@ -126,19 +134,50 @@ export function makeWorkResults({
         const criteria = result.verification?.criteria ?? [];
         if (rejecting) {
           if (work.status === "revoked") return yield* fail("notApproved");
-          return criteria;
+          return { criteria, autoCommitted: undefined };
         }
         const owner = yield* authorize;
         const directory = yield* policy.resultDirectory(owner, work.id, row.directory, {
           allowExpired: accepting,
         });
-        return yield* SilanResultVerifier.verifyCriteria(
+        const verifiedCriteria = yield* SilanResultVerifier.verifyCriteria(
           directory,
           result.files,
           work.acceptance,
           criteria,
           judgement,
         );
+        // When all acceptance checks pass on an isolated worktree branch that
+        // still has dirty/untracked files with 0 commits ahead of baseCommit,
+        // auto-commit them onto `silan/work/*` so mergeWorkFastForward has a real commit.
+        let autoCommitted:
+          | {
+              readonly files: typeof result.files;
+              readonly filesTruncated: boolean;
+              readonly gitHandoff?: typeof result.gitHandoff;
+            }
+          | undefined;
+        if (
+          work.resource.kind === "projectWorktree" &&
+          verifiedCriteria.every((item) => item.status === "pass") &&
+          result.gitHandoff?.dirtyWorktree &&
+          result.gitHandoff.aheadCount === 0
+        ) {
+          const outcome = yield* autoCommitWorktreeBranch({
+            execution,
+            work,
+            directory,
+            gitHandoff: result.gitHandoff,
+          });
+          if (outcome.committed) {
+            autoCommitted = {
+              files: outcome.files,
+              filesTruncated: outcome.filesTruncated,
+              ...(outcome.gitHandoff === undefined ? {} : { gitHandoff: outcome.gitHandoff }),
+            };
+          }
+        }
+        return { criteria: verifiedCriteria, autoCommitted };
       });
       const committed = yield* store.commitWork(
         authorize,
@@ -147,8 +186,9 @@ export function makeWorkResults({
         [input.conversationId, input.workId, input.expectedRevision, input.attempt, change],
         Effect.fn("SilanDelegationService.updateResult.apply")(function* (owner, now, prepared) {
           const { work, row, result } = yield* loadResult(authorize, input);
-          const rawCriteria = yield* prepared;
-          if (!rawCriteria) return yield* Effect.die("Missing Silan Work verification");
+          const preparedResult = yield* prepared;
+          if (!preparedResult) return yield* Effect.die("Missing Silan Work verification");
+          const { criteria: rawCriteria, autoCommitted } = preparedResult;
           if (!rejecting) yield* policy.readApproval(owner, work.id, { allowExpired: accepting });
           const redactionSecrets =
             (work.credentialBindings?.length ?? 0) > 0
@@ -158,15 +198,23 @@ export function makeWorkResults({
             redactionSecrets.length > 0
               ? redactCredentialValues(rawCriteria, redactionSecrets)
               : rawCriteria;
-          const checked = criteria.some(({ status }) => status === "fail")
-            ? "verificationFailed"
-            : criteria.every(({ status }) => status === "pass")
-              ? "verified"
-              : "executed";
+          const effectiveGitHandoff = autoCommitted?.gitHandoff ?? result.gitHandoff;
+          const missingRequiredGitCommit =
+            !rejecting &&
+            work.resource.kind === "projectWorktree" &&
+            workRequestsGitCommit(work) &&
+            !hasWorkBranchCommitAhead(effectiveGitHandoff);
+          const checked =
+            missingRequiredGitCommit || criteria.some(({ status }) => status === "fail")
+              ? "verificationFailed"
+              : criteria.every(({ status }) => status === "pass")
+                ? "verified"
+                : "executed";
           const resultChanged = criteria.some(
             (criterion) => criterion.status === "fail" && criterion.reason === "resultChanged",
           );
-          const accepted = accepting && checked !== "executed" && !resultChanged;
+          const accepted =
+            accepting && checked !== "executed" && !resultChanged && !missingRequiredGitCommit;
           const status: SilanWorkVerificationRecord["status"] = accepted
             ? "userAccepted"
             : rejecting
@@ -182,6 +230,15 @@ export function makeWorkResults({
             ...row.delegation,
             result: {
               ...result,
+              ...(autoCommitted === undefined
+                ? {}
+                : {
+                    files: autoCommitted.files,
+                    filesTruncated: autoCommitted.filesTruncated,
+                    ...(autoCommitted.gitHandoff === undefined
+                      ? {}
+                      : { gitHandoff: autoCommitted.gitHandoff }),
+                  }),
               status,
               verification: { ...result.verification, ...record, experience },
             },

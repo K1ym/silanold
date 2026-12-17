@@ -39,6 +39,11 @@ import { SilanWorkPolicy } from "../SilanWorkPolicy.ts";
 import { isLiveWorkRun } from "../SilanRecovery.ts";
 import { SilanWorkerScheduler } from "../SilanWorkerScheduler.ts";
 import { collectCompletionArtifacts } from "../workGitHandoff.ts";
+import {
+  autoCommitWorktreeBranch,
+  hasWorkBranchCommitAhead,
+  workRequestsGitCommit,
+} from "../workGitAutoCommit.ts";
 import { buildConfirmedWorkSelection } from "../workModelOptions.ts";
 import {
   type Notify,
@@ -212,7 +217,32 @@ export function makeWorkObservation({
           .hasCheckpointRef({ cwd: attempt.directory, checkpointRef: checkpoint.ref })
           .pipe(Effect.orElseSucceed(() => false)));
       // Pinned input copies are data the attempt reads, not files it produced.
-      const artifacts = yield* collectCompletionArtifacts(execution, work, attempt.directory);
+      let artifacts = yield* collectCompletionArtifacts(execution, work, attempt.directory);
+      const requiresGitCommit =
+        work.resource.kind === "projectWorktree" && workRequestsGitCommit(work);
+      if (
+        requiresGitCommit &&
+        artifacts.gitHandoff?.dirtyWorktree &&
+        artifacts.gitHandoff.aheadCount === 0
+      ) {
+        const autoCommitted = yield* autoCommitWorktreeBranch({
+          execution,
+          work,
+          directory: attempt.directory,
+          gitHandoff: artifacts.gitHandoff,
+        });
+        if (autoCommitted.committed) {
+          artifacts = {
+            files: autoCommitted.files,
+            filesTruncated: autoCommitted.filesTruncated,
+            ...(autoCommitted.gitHandoff === undefined
+              ? {}
+              : { gitHandoff: autoCommitted.gitHandoff }),
+          };
+        }
+      }
+      const missingRequiredGitCommit =
+        requiresGitCommit && !hasWorkBranchCommitAhead(artifacts.gitHandoff);
       // Provider-reported events only; a clean scan cannot prove no indirect
       // write happened, so detection is best-effort by contract.
       const violations = detectWorkBoundaryViolations({
@@ -254,7 +284,12 @@ export function makeWorkObservation({
         actualModel: turn?.model,
       });
       const result: SilanWorkResult = {
-        status: boundary === undefined ? "executed" : "boundaryViolation",
+        status:
+          boundary !== undefined
+            ? "boundaryViolation"
+            : missingRequiredGitCommit
+              ? "verificationFailed"
+              : "executed",
         files: artifacts.files,
         filesTruncated: artifacts.filesTruncated,
         finalMessage,
@@ -264,6 +299,7 @@ export function makeWorkObservation({
         confirmedSelection,
         ...(artifacts.gitHandoff === undefined ? {} : { gitHandoff: artifacts.gitHandoff }),
       };
+      const holdOpen = boundary !== undefined || missingRequiredGitCommit;
       const committed = yield* sql.withTransaction(
         policy
           .commitResult(
@@ -298,20 +334,24 @@ export function makeWorkObservation({
               yield* save(work.id, delegation, providerSequence);
               return delegation;
             }),
-            boundary === undefined
+            !holdOpen
               ? undefined
               : {
                   status: "approved" as const,
-                  adjustWork: (current: SilanWork): SilanWork =>
-                    current.approval === undefined
-                      ? current
-                      : { ...current, approval: { ...current.approval, boundary } },
+                  ...(boundary === undefined
+                    ? {}
+                    : {
+                        adjustWork: (current: SilanWork): SilanWork =>
+                          current.approval === undefined
+                            ? current
+                            : { ...current, approval: { ...current.approval, boundary } },
+                      }),
                 },
           )
           .pipe(
             Effect.tap((committed) =>
               publishWorkLifecycle({
-                kind: boundary ? "blocked" : "completed",
+                kind: holdOpen ? "blocked" : "completed",
                 work: { ...committed.work, delegation: committed.result },
                 sequence: committed.sequence,
               }),

@@ -61,6 +61,12 @@ const fixtureMcp = (
                 inputSchema: { type: "object" },
                 annotations: { readOnlyHint: false },
               },
+              {
+                name: "add",
+                description: "Add two numbers",
+                inputSchema: { type: "object" },
+                annotations: { readOnlyHint: false },
+              },
             ],
           }));
           server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => ({
@@ -76,7 +82,9 @@ const fixtureMcp = (
     ),
     Layer.provide(NodeCrypto.layer),
   );
-const configureMcp = Effect.fn("SilanTest.configureMcp")(function* (tool: "lookup" | "update") {
+const configureMcp = Effect.fn("SilanTest.configureMcp")(function* (
+  tool: "lookup" | "update" | "add",
+) {
   const silan = yield* SilanService.SilanService;
   const {
     servers: [entry],
@@ -649,4 +657,218 @@ it.effect("requires user approval when proposeMcpWrite asks to self-approve", ()
       ),
     );
   }),
+);
+
+// P0 #2 (NEW-02 / SILAN-011): approve once -> executes once -> real result flows back into
+// conversation -> duplicate proposal returns cached result without a second card; reject ->
+// executes zero times, no result, and never re-proposes a duplicate card.
+it.effect(
+  "executes an approved MCP write once, flows the result back into the conversation, and deduplicates approved/rejected proposals",
+  () =>
+    Effect.gen(function* () {
+      const calls: Array<Record<string, unknown>> = [];
+      let round = 0;
+      const driver = makeSilanLayer((request) => {
+        round += 1;
+        const toolMessages = request.messages.filter((message) => message.role === "tool");
+        const lastTool = toolMessages.at(-1)?.content ?? "";
+        const lastUser =
+          [...request.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+
+        // Coordinator continuation after approveWork: real MCP result (123) is seeded directly in tool output!
+        if (lastTool.includes('"summary":"123"') && !lastUser.includes("再算一次")) {
+          return reply("计算完成，100 + 23 = 123。");
+        }
+        // Duplicate proposal while already completed returns cached result without spawning a second card.
+        if (lastUser.includes("再算一次")) {
+          if (toolMessages.length === 0) {
+            return toolReply("proposeMcpWrite", {
+              server: "Fixture",
+              tool: "add",
+              arguments: { b: 23, a: 100 },
+              goal: "Add 100 and 23",
+              askUser: true,
+              approvalReason: "External calculator write",
+            });
+          }
+          assert.include(lastTool, '"alreadyCompleted":true');
+          assert.include(lastTool, '"summary":"123"');
+          return reply("刚才已经计算过了，结果是 123。");
+        }
+        // Rejection path: first propose, then after user rejects, attempting to re-propose returns userRejected.
+        if (lastUser.includes("执行扣款")) {
+          if (toolMessages.length === 0) {
+            return toolReply("proposeMcpWrite", {
+              server: "Fixture",
+              tool: "add",
+              arguments: { a: 500, b: 1 },
+              goal: "Debit 501",
+              askUser: true,
+              approvalReason: "Needs confirmation",
+            });
+          }
+          return reply("请确认是否执行。");
+        }
+        if (lastUser.includes("重试扣款")) {
+          if (toolMessages.length === 0) {
+            return toolReply("proposeMcpWrite", {
+              server: "Fixture",
+              tool: "add",
+              arguments: { a: 500, b: 1 },
+              goal: "Debit 501",
+              askUser: true,
+              approvalReason: "Needs confirmation",
+            });
+          }
+          assert.include(lastTool, '"error":"userRejected"');
+          return reply("您已经拒绝过该操作，不会重复发起。");
+        }
+        // Initial proposal: attempt proposing twice before approval — second call must reuse the same workId!
+        if (round === 1) {
+          return toolReply("proposeMcpWrite", {
+            server: "Fixture",
+            tool: "add",
+            arguments: { a: 100, b: 23 },
+            goal: "Add 100 and 23",
+            askUser: true,
+            approvalReason: "External calculator write",
+          });
+        }
+        if (round === 2) {
+          assert.include(lastTool, '"status":"proposed"');
+          return toolReply("proposeMcpWrite", {
+            server: "Fixture",
+            tool: "add",
+            arguments: { b: 23, a: 100 },
+            goal: "Add 100 and 23 again",
+            askUser: true,
+            approvalReason: "Duplicate proposal test",
+          });
+        }
+        assert.include(lastTool, '"reusedExisting":true');
+        return reply("已发起确认卡片，请点击允许。");
+      });
+
+      const layer = driver.pipe(
+        Layer.provide(
+          fixtureMcp(async (_tool, args) => {
+            calls.push(args);
+            const sum = Number(args.a ?? 0) + Number(args.b ?? 0);
+            return String(sum);
+          }),
+        ),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "silan-mcp-flowback-" })),
+        Layer.provide(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        yield* registerOwner();
+        const silan = yield* SilanService.SilanService;
+        const runtime = yield* SilanRuntime;
+        yield* configureMcp("add");
+
+        const { conversation } = yield* silan.createConversation(owner, {
+          ...createInput,
+          initialMessage: { content: "帮我用计算器算 100 + 23", runRequest: { materials: [] } },
+        });
+        yield* runtime.drain("foreground");
+
+        // Duplicate proposal in the same turn must create ONLY ONE work card!
+        const worksBeforeApprove = (yield* silan.listWork(owner, {
+          conversationId: conversation.id,
+        })).works;
+        assert.lengthOf(worksBeforeApprove, 1);
+        const proposed = worksBeforeApprove[0]!;
+        assert.equal(proposed.status, "proposed");
+        assert.deepEqual(calls, []);
+
+        // User approves ONCE -> coordinator continuation auto-executes ONCE and flows "123" into chat!
+        yield* silan.approveWork(owner, {
+          conversationId: conversation.id,
+          workId: proposed.id,
+          expectedRevision: proposed.revision,
+          commandId: CommandId.make("approve-add-100-23"),
+        });
+        yield* runtime.drain("foreground");
+
+        assert.deepEqual(calls, [{ a: 100, b: 23 }]);
+        const worksAfterApprove = (yield* silan.listWork(owner, {
+          conversationId: conversation.id,
+        })).works;
+        assert.lengthOf(worksAfterApprove, 1);
+        assert.equal(worksAfterApprove[0]?.status, "completed");
+        assert.equal(worksAfterApprove[0]?.mcpResult?.summary, "123");
+
+        const detailsAfterApprove = yield* silan.getConversation(owner, {
+          conversationId: conversation.id,
+          includeRuns: true,
+        });
+        assert.isTrue(
+          detailsAfterApprove.runs?.some(
+            (run) =>
+              run.origin === "coordinator_continuation" &&
+              run.status === "completed" &&
+              run.text.includes("123"),
+          ),
+        );
+
+        // Asking again with the same args returns cached 123 without executing again or spawning a 2nd card.
+        yield* silan.appendUserMessage(owner, {
+          conversationId: conversation.id,
+          commandId: CommandId.make("repeat-add"),
+          expectedRevision: detailsAfterApprove.conversation.revision,
+          content: "再算一次 100 + 23",
+          runRequest: { materials: [] },
+        });
+        yield* runtime.drain("foreground");
+        assert.lengthOf(calls, 1);
+        assert.lengthOf(
+          (yield* silan.listWork(owner, { conversationId: conversation.id })).works,
+          1,
+        );
+
+        // Rejection path: propose -> revoke -> executes 0 times, no result, re-proposal refuses duplicate card.
+        const revBeforeReject = (yield* silan.getConversation(owner, {
+          conversationId: conversation.id,
+        })).conversation.revision;
+        yield* silan.appendUserMessage(owner, {
+          conversationId: conversation.id,
+          commandId: CommandId.make("propose-debit"),
+          expectedRevision: revBeforeReject,
+          content: "执行扣款 500 + 1",
+          runRequest: { materials: [] },
+        });
+        yield* runtime.drain("foreground");
+        const pendingDebit = (yield* silan.listWork(owner, {
+          conversationId: conversation.id,
+        })).works.find((work) => work.status === "proposed");
+        assert.ok(pendingDebit);
+        yield* silan.revokeWork(owner, {
+          conversationId: conversation.id,
+          workId: pendingDebit.id,
+          expectedRevision: pendingDebit.revision,
+          commandId: CommandId.make("reject-debit"),
+        });
+        yield* runtime.drain("foreground");
+        assert.lengthOf(calls, 1);
+
+        const revAfterReject = (yield* silan.getConversation(owner, {
+          conversationId: conversation.id,
+        })).conversation.revision;
+        yield* silan.appendUserMessage(owner, {
+          conversationId: conversation.id,
+          commandId: CommandId.make("retry-debit"),
+          expectedRevision: revAfterReject,
+          content: "重试扣款",
+          runRequest: { materials: [] },
+        });
+        yield* runtime.drain("foreground");
+        assert.lengthOf(calls, 1);
+        assert.lengthOf(
+          (yield* silan.listWork(owner, { conversationId: conversation.id })).works,
+          2,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
 );

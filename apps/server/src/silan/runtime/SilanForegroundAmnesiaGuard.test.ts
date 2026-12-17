@@ -248,15 +248,15 @@ it.effect.each(["saveMemory", "findNotes", "checkWork"] as const)(
     const requests: SilanModelRequest[] = [];
     const layer = makeTestLayer((request) => {
       requests.push(request);
-      if (!request.tools || requests.length > 5) return reply("Finished.");
+      if (!request.tools || requests.length > 10) return reply("Finished.");
       return tool === "saveMemory"
         ? batch(save(`Item ${requests.length}`))
         : batch([tool, tool === "findNotes" ? { query: "travel" } : {}]);
     });
     return Effect.gen(function* () {
       const { send, service } = yield* create();
-      yield* send("Item 1, Item 2, Item 3, Item 4, Item 5");
-      assert.equal(requests.length, 5);
+      yield* send("Item 1, Item 2, Item 3, Item 4, Item 5, Item 6, Item 7, Item 8, Item 9");
+      assert.equal(requests.length, tool === "saveMemory" ? 10 : 5);
       const last = requests.at(-1)!;
       assert.isUndefined(last.tools);
       const result = JSON.parse(tools(last).at(-1)!.content);
@@ -266,7 +266,113 @@ it.effect.each(["saveMemory", "findNotes", "checkWork"] as const)(
         tool === "saveMemory" ? "memoryWriteLimit" : "repeatedIdenticalCall",
       );
       if (tool === "saveMemory")
-        assert.lengthOf((yield* service.listMemoryEntries(owner, {})).entries, 3);
+        assert.lengthOf((yield* service.listMemoryEntries(owner, {})).entries, 8);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "saves all 5 distinct self-intro facts in one turn, routes third-party facts to candidate queue, and deduplicates CJK sub-facts",
+  () => {
+    let round = 0;
+    const turnToolOutputs: Array<Array<Record<string, unknown>>> = [];
+    const layer = makeTestLayer((request) => {
+      round += 1;
+      const prevTools = tools(request);
+      if (prevTools.length > 0) {
+        turnToolOutputs.push(
+          prevTools.map((entry) => JSON.parse(entry.content) as Record<string, unknown>),
+        );
+      }
+      const userPrompt =
+        [...request.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+      if (userPrompt.includes("叫阿明")) {
+        if (prevTools.length === 0) {
+          return batch(
+            [
+              "saveMemory",
+              { action: "record", kind: "fact", text: "姓名：阿明", quote: "我叫阿明" },
+            ],
+            ["saveMemory", { action: "record", kind: "fact", text: "坐标：杭州", quote: "在杭州" }],
+            [
+              "saveMemory",
+              { action: "record", kind: "fact", text: "职业：独立开发者", quote: "做独立开发者" },
+            ],
+            [
+              "saveMemory",
+              {
+                action: "record",
+                kind: "preference",
+                text: "喜欢喝无糖美式",
+                quote: "喜欢喝无糖美式",
+              },
+            ],
+            [
+              "saveMemory",
+              {
+                action: "record",
+                kind: "fact",
+                text: "每周三羽毛球，周五常加班",
+                quote: "每周三羽毛球，周五常加班",
+              },
+            ],
+          );
+        }
+        return reply("都记住啦，阿明！");
+      }
+      if (userPrompt.includes("小雨爱吃辣")) {
+        if (prevTools.length === 0) {
+          return batch(
+            [
+              "saveMemory",
+              {
+                action: "record",
+                kind: "fact",
+                text: "小雨爱吃辣",
+                origin: "userStated",
+                quote: "小雨爱吃辣",
+              },
+            ],
+            [
+              "saveMemory",
+              {
+                action: "record",
+                kind: "fact",
+                text: "我每周三打羽毛球",
+                origin: "userStated",
+                quote: "我每周三打羽毛球",
+              },
+            ],
+          );
+        }
+        return reply("好的，小雨的偏好我先记入待确认，周三羽毛球已经记着啦。");
+      }
+      return reply("收到。");
+    });
+    return Effect.gen(function* () {
+      const { send, service } = yield* create();
+      // Turn 1: 5-fact self-introduction saves ALL 5 distinct facts cleanly.
+      yield* send("你好，我叫阿明，在杭州做独立开发者，喜欢喝无糖美式，每周三羽毛球，周五常加班。");
+      const afterIntro = yield* service.listMemoryEntries(owner, {});
+      assert.lengthOf(afterIntro.entries, 5);
+      assert.equal(round, 2);
+
+      // Turn 2: third-party fact lands cleanly in candidate queue (no error),
+      // while "我每周三打羽毛球" deduplicates against "日程习惯：每周三羽毛球，周五常加班".
+      yield* send("对了，小雨爱吃辣，我每周三打羽毛球。");
+      const activeAfter = yield* service.listMemoryEntries(owner, { statuses: ["active"] });
+      const candidatesAfter = yield* service.listMemoryEntries(owner, { statuses: ["candidate"] });
+      assert.lengthOf(activeAfter.entries, 5);
+      assert.lengthOf(candidatesAfter.entries, 1);
+      assert.equal(candidatesAfter.entries[0]?.body, "小雨爱吃辣");
+      assert.equal(candidatesAfter.entries[0]?.origin, "thirdPartyClaim");
+      assert.equal(candidatesAfter.entries[0]?.inferenceCategory, "thirdParty");
+      const secondTurnResults = turnToolOutputs.at(-1) ?? [];
+      assert.lengthOf(secondTurnResults, 2);
+      assert.equal(secondTurnResults[0]?.saved, true);
+      assert.isUndefined(secondTurnResults[0]?.error);
+      assert.equal(secondTurnResults[1]?.status, "active");
+      assert.isUndefined(secondTurnResults[1]?.error);
     }).pipe(Effect.provide(layer));
   },
 );
