@@ -611,6 +611,10 @@ describe("Silan S9 floating details, topics popover, and right-panel tabs", () =
       { router: "/silan" },
     );
 
+    const detailsToggle = page.getByRole("button", { name: /Show detailed steps/i });
+    await expect.element(detailsToggle).toBeVisible();
+    await expect.element(page.getByTestId("silan-work-pipeline-stepper")).not.toBeInTheDocument();
+    await userEvent.click(detailsToggle);
     await expect.element(page.getByTestId("silan-work-pipeline-stepper")).toBeVisible();
     expect(screen.container.querySelector('a[href*="thread-wb-1"]')).toBeNull();
     await expect
