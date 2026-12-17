@@ -326,7 +326,9 @@ it("redacts echoed secrets on failed model fetch, offers manual fallback, and pr
 
   await connectAnthropicInSetup(screen, LEAK_KEY);
 
-  await expect.element(screen.getByText("401 Invalid key ••••")).toBeInTheDocument();
+  await expect
+    .element(screen.getByText("The service rejected this API key. Check the key and try again."))
+    .toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Verify & use" })).toBeInTheDocument();
   expect(screen.container.textContent).not.toContain(LEAK_KEY);
 

@@ -157,6 +157,9 @@ describe("Notes editor breadcrumb loop, co-editing surface, and lifecycle guards
     });
 
     await userEvent.click(replaceButton);
+    await expect.element(selectionBar.getByText("Written")).toBeVisible();
+    await expect.element(selectionBar.getByRole("button", { name: "Undo" })).toBeVisible();
+    await userEvent.click(selectionBar.getByRole("button", { name: "Done ⏎" }));
     await expect.element(selectionBar).not.toBeInTheDocument();
     await vi.waitFor(() => {
       expect(userEditable.textContent).not.toContain("In order to");
