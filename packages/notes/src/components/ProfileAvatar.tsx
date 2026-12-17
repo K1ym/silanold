@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import type { Person } from "../core/types.ts";
+import { useNotesT } from "../i18n/NotesLocale.tsx";
 import { Avatar } from "./Avatar.tsx";
 
 /** A member's own profile picture, from Terminus — `src` is the person's
@@ -20,6 +21,7 @@ export function ProfileAvatar({
   /* The address that could not be loaded: a new picture (a new address)
      is tried again. */
   const [failed, setFailed] = useState<string | null>(null);
+  const t = useNotesT();
   if (!src || failed === src) return <Avatar name={name} size={size} online={online} />;
   if (online) {
     return (
@@ -28,7 +30,7 @@ export function ProfileAvatar({
         style={{ "--avatar-size": `${size}px` } as CSSProperties}
       >
         <ProfileAvatar src={src} name={name} size={size} />
-        <span className="avatar__presence" aria-label="Online" />
+        <span className="avatar__presence" aria-label={t("Online")} />
       </span>
     );
   }

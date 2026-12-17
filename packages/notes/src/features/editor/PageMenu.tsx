@@ -22,6 +22,7 @@ import { MenuDivider, MenuItem, MenuList } from "../../components/Menu.tsx";
 import { Popover } from "../../components/Popover.tsx";
 import { imeComposing } from "../../core/keyboard.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 export function PageMenu({
   anchor,
@@ -81,6 +82,7 @@ export function PageMenu({
   onRemoveHere?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
 }) {
+  const t = useNotesT();
   const act = (action: () => void) => () => {
     onClose();
     action();
@@ -101,31 +103,31 @@ export function PageMenu({
       open
       anchor={anchor}
       placement="bottom-start"
-      label="Page"
+      label={t("Page")}
       group="page-menu"
       onDismiss={onClose}
     >
-      <MenuList label="Page" autoFocus>
+      <MenuList label={t("Page")} autoFocus>
         <div className="menu__section-title page-menu__name">{name}</div>
         {onOpen ? (
-          <MenuItem icon={<ExternalLink size={16} />} label="Open" onSelect={act(onOpen)} />
+          <MenuItem icon={<ExternalLink size={16} />} label={t("Open")} onSelect={act(onOpen)} />
         ) : null}
         {onShare ? (
-          <MenuItem icon={<UserPlus size={16} />} label="Share…" onSelect={act(onShare)} />
+          <MenuItem icon={<UserPlus size={16} />} label={t("Share…")} onSelect={act(onShare)} />
         ) : null}
         {onRename ? (
-          <MenuItem icon={<PencilLine size={16} />} label="Name…" onSelect={act(onRename)} />
+          <MenuItem icon={<PencilLine size={16} />} label={t("Name…")} onSelect={act(onRename)} />
         ) : null}
         {onIcon ? (
-          <MenuItem icon={<Smile size={16} />} label="Icon…" onSelect={act(onIcon)} />
+          <MenuItem icon={<Smile size={16} />} label={t("Icon…")} onSelect={act(onIcon)} />
         ) : null}
         {onCopyLink ? (
-          <MenuItem icon={<Link size={16} />} label="Copy link" onSelect={act(onCopyLink)} />
+          <MenuItem icon={<Link size={16} />} label={t("Copy link")} onSelect={act(onCopyLink)} />
         ) : null}
         {references && onBacklinks ? (
           <MenuItem
             icon={<ArrowUpRight size={16} />}
-            label="Backlinks"
+            label={t("Backlinks")}
             hint={String(references)}
             onSelect={act(onBacklinks)}
           />
@@ -133,7 +135,7 @@ export function PageMenu({
         {onLock ? (
           <MenuItem
             icon={<Lock size={16} />}
-            label="Read only here"
+            label={t("Read only here")}
             selected={locked}
             onSelect={act(onLock)}
           />
@@ -141,54 +143,66 @@ export function PageMenu({
         {onMoveTo ? (
           <MenuItem
             icon={<CornerDownRight size={16} />}
-            label="Move to…"
+            label={t("Move to…")}
             onSelect={act(onMoveTo)}
           />
         ) : null}
         {onDuplicate ? (
-          <MenuItem icon={<Copy size={16} />} label="Duplicate" onSelect={act(onDuplicate)} />
+          <MenuItem icon={<Copy size={16} />} label={t("Duplicate")} onSelect={act(onDuplicate)} />
         ) : null}
         {shown ? <MenuDivider /> : null}
         {onShow ? (
-          <MenuItem icon={<ChevronsUpDown size={16} />} label="Show here" onSelect={act(onShow)} />
+          <MenuItem
+            icon={<ChevronsUpDown size={16} />}
+            label={t("Show here")}
+            onSelect={act(onShow)}
+          />
         ) : null}
         {onFold ? (
-          <MenuItem icon={<ChevronsDownUp size={16} />} label="Fold" onSelect={act(onFold)} />
+          <MenuItem icon={<ChevronsDownUp size={16} />} label={t("Fold")} onSelect={act(onFold)} />
         ) : null}
         {onUnfold ? (
-          <MenuItem icon={<ChevronsUpDown size={16} />} label="Unfold" onSelect={act(onUnfold)} />
+          <MenuItem
+            icon={<ChevronsUpDown size={16} />}
+            label={t("Unfold")}
+            onSelect={act(onUnfold)}
+          />
         ) : null}
         {onShowAsGallery ? (
           <MenuItem
             icon={<Images size={16} />}
-            label="Show as gallery"
+            label={t("Show as gallery")}
             onSelect={act(onShowAsGallery)}
           />
         ) : null}
         {onShowAsList ? (
-          <MenuItem icon={<List size={16} />} label="Show as list" onSelect={act(onShowAsList)} />
+          <MenuItem
+            icon={<List size={16} />}
+            label={t("Show as list")}
+            onSelect={act(onShowAsList)}
+          />
         ) : null}
         {onTurnIntoPage ? (
           <MenuItem
             icon={<FilePlus2 size={16} />}
-            label="Turn into page"
+            label={t("Turn into page")}
             onSelect={act(onTurnIntoPage)}
           />
         ) : null}
         {onUngroup ? (
-          <MenuItem icon={<Ungroup size={16} />} label="Ungroup" onSelect={act(onUngroup)} />
+          <MenuItem icon={<Ungroup size={16} />} label={t("Ungroup")} onSelect={act(onUngroup)} />
         ) : null}
         {onRemoveHere ? (
           <MenuItem
             icon={<CircleMinus size={16} />}
-            label="Remove from this page"
+            label={t("Remove from this page")}
             onSelect={act(onRemoveHere)}
           />
         ) : null}
         {onDelete ? (
           <MenuItem
             icon={<Trash2 size={16} />}
-            label="Move to trash"
+            label={t("Move to trash")}
             tone="danger"
             onSelect={act(onDelete)}
           />
@@ -214,6 +228,7 @@ export function PageNameEditor({
   onSave(name: string | undefined): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
   const [value, setValue] = useState(name ?? "");
   const save = () => {
     onSave(value.trim() || undefined);
@@ -225,7 +240,7 @@ export function PageNameEditor({
       anchor={anchor}
       placement="bottom-start"
       role="dialog"
-      label="Name this block"
+      label={t("Name this block")}
       group="page-menu"
       onDismiss={onClose}
     >
@@ -240,7 +255,7 @@ export function PageNameEditor({
           autoFocus
           value={value}
           placeholder={firstLine}
-          aria-label="Block name"
+          aria-label={t("Block name")}
           maxLength={120}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
@@ -249,7 +264,7 @@ export function PageNameEditor({
           }}
         />
         <button type="submit" className="btn btn--primary">
-          Save
+          {t("Save")}
         </button>
       </form>
     </Popover>

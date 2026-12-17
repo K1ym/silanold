@@ -28,6 +28,7 @@ import type {
   InlineContent,
   NotePage,
 } from "../../core/types.ts";
+import type { NotesT } from "../../i18n/notes-i18n.ts";
 import type { WorkspaceMutation } from "../../platform/workspace-document.ts";
 import {
   columnWidth,
@@ -62,6 +63,8 @@ export interface Stamp {
   author: string;
 }
 
+const untranslated: NotesT = (text) => text;
+
 const LIST_KINDS: ReadonlySet<BlockKind> = new Set(["bullet", "numbered", "todo"]);
 
 /** Whether blocks are a list: every one a bulleted, numbered or to-do line. */
@@ -70,10 +73,16 @@ export function isList(blocks: readonly Block[]): boolean {
 }
 
 /** Why a list cannot become a database, or null when it can (1). */
-export function listRefusal(tree: BlockTree, tops: readonly Block[]): string | null {
+export function listRefusal(
+  tree: BlockTree,
+  tops: readonly Block[],
+  t: NotesT = untranslated,
+): string | null {
   const holds = tops.flatMap((top) => descendantsOf(tree, top.id));
   if (holds.some((block) => isFrame(block.kind))) {
-    return "Lines holding groups or pages can't become a database: those would lose their place.";
+    return t(
+      "Lines holding groups or pages can't become a database: those would lose their place.",
+    );
   }
   return null;
 }
@@ -251,11 +260,12 @@ export interface Convertible {
 export function databaseConvertible(
   pages: Record<string, NotePage>,
   databaseId: string,
+  t: NotesT = untranslated,
 ): Convertible {
   const database = pages[databaseId];
   const config = database?.database;
   if (!database || !config)
-    return { table: "This is not a database.", list: "This is not a database." };
+    return { table: t("This is not a database."), list: t("This is not a database.") };
   const rows = databaseRows(pages, databaseId);
   const children = new Set(Object.values(pages).map((page) => page.parent_id));
   // A row whose paragraphs are not read holds what its record says it does.
@@ -271,9 +281,13 @@ export function databaseConvertible(
       ),
   );
   const table = full.length
-    ? `${full.length === 1 ? "A page" : `${full.length} pages`} in it ${full.length === 1 ? "has" : "have"} content. only a database of empty pages can turn back.`
+    ? full.length === 1
+      ? t("A page in it has content. only a database of empty pages can turn back.")
+      : t("{count} pages in it have content. only a database of empty pages can turn back.", {
+          count: full.length,
+        })
     : pictured
-      ? "Its pictures have nowhere to go in a table or a list."
+      ? t("Its pictures have nowhere to go in a table or a list.")
       : null;
   if (table) return { table, list: table };
   const statuses = config.properties.filter((property) => property.type === "status");
@@ -286,7 +300,7 @@ export function databaseConvertible(
   return {
     table: null,
     list: valued.length
-      ? `Its properties hold values a list has nowhere to keep. a table keeps them.`
+      ? t("Its properties hold values a list has nowhere to keep. a table keeps them.")
       : null,
   };
 }
@@ -381,10 +395,11 @@ export function databaseToBlocks(
   ids: ConversionIds,
   stamp: Stamp,
   orderBetween: (left: number | undefined, right: number | undefined, count: number) => number[],
+  t: NotesT = untranslated,
 ): { mutations: WorkspaceMutation[] } | { refusal: string } {
   const database = pages[databaseId];
-  const reason = databaseConvertible(pages, databaseId)[as];
-  if (!database?.database || reason) return { refusal: reason ?? "This is not a database." };
+  const reason = databaseConvertible(pages, databaseId, t)[as];
+  if (!database?.database || reason) return { refusal: reason ?? t("This is not a database.") };
   const made = blocksFromDatabase(pages, database, as, view, ids);
   const rows = databaseRows(pages, databaseId);
   const gone: WorkspaceMutation[] = rows.flatMap((row) => [

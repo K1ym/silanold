@@ -6,7 +6,9 @@ import { imeComposing } from "../../core/keyboard.ts";
 import { capitalized } from "../../core/title.ts";
 import type { DatabaseProperty, OptionColor } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
-import { OPTION_COLORS, optionColor, propertyName, propertyOptions } from "./database-model.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import { shownPropertyName } from "./database-labels.ts";
+import { OPTION_COLORS, optionColor, propertyOptions } from "./database-model.ts";
 import { OptionTag } from "./properties.tsx";
 
 /** What choosing options does to the database: a name typed in made one of
@@ -30,6 +32,7 @@ export function OptionSelectValue({
   readOnly: boolean;
   onChange(next: string[]): void;
 }) {
+  const t = useNotesT();
   const cellRef = useRef<HTMLButtonElement | null>(null);
   const [anchor, setAnchor] = useState<AnchorRect | null>(null);
   const multi = property.type === "multi_select";
@@ -46,7 +49,7 @@ export function OptionSelectValue({
         type="button"
         ref={cellRef}
         className={`db__cell db__cell--select ${multi ? "db__cell--multi" : ""}`}
-        aria-label={propertyName(property)}
+        aria-label={shownPropertyName(property, t)}
         aria-haspopup="dialog"
         aria-expanded={Boolean(anchor)}
         data-history-field={`property:${property.id}`}
@@ -63,7 +66,7 @@ export function OptionSelectValue({
         placement="bottom-start"
         gap={0}
         role="dialog"
-        label={propertyName(property)}
+        label={shownPropertyName(property, t)}
         group={GROUP}
         onDismiss={() => setAnchor(null)}
       >
@@ -95,6 +98,7 @@ function OptionPicker({
   width: number;
   onChange(next: string[]): void;
 }) {
+  const t = useNotesT();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [colors, setColors] = useState<{ name: string; anchor: AnchorRect } | null>(null);
@@ -153,7 +157,7 @@ function OptionPicker({
             <button
               type="button"
               className="multi-pick__remove"
-              aria-label={`Remove ${name}`}
+              aria-label={t("Remove {name}", { name })}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onChange(value.filter((item) => item !== name))}
             >
@@ -166,8 +170,10 @@ function OptionPicker({
           value={query}
           autoFocus
           spellCheck={false}
-          aria-label={`Find or add an option of ${propertyName(property)}`}
-          placeholder={value.length ? "" : "Search for an option…"}
+          aria-label={t("Find or add an option of {name}", {
+            name: shownPropertyName(property, t),
+          })}
+          placeholder={value.length ? "" : t("Search for an option…")}
           onChange={(event) => {
             setQuery(event.target.value);
             setActive(0);
@@ -180,7 +186,7 @@ function OptionPicker({
           className="multi-pick__options"
           role="listbox"
           aria-multiselectable={multi}
-          aria-label="Options"
+          aria-label={t("Options")}
         >
           {lines.map((name, index) => {
             const isNew = name === fresh;
@@ -212,7 +218,7 @@ function OptionPicker({
                   <button
                     type="button"
                     className="multi-pick__more"
-                    aria-label={`Edit ${name}`}
+                    aria-label={t("Edit {name}", { name })}
                     aria-haspopup="menu"
                     aria-expanded={colors?.name === name}
                     onMouseDown={(event) => event.preventDefault()}
@@ -237,13 +243,13 @@ function OptionPicker({
         onDismiss={() => setColors(null)}
       >
         {colors ? (
-          <MenuList label={`Colors of ${colors.name}`}>
-            <div className="menu__section-title">Colors</div>
+          <MenuList label={t("Colors of {name}", { name: colors.name })}>
+            <div className="menu__section-title">{t("Colors")}</div>
             {OPTION_COLORS.map((color) => (
               <MenuItem
                 key={color}
                 icon={<span className="option-swatch" data-tone={color} />}
-                label={capitalized(color)}
+                label={t(capitalized(color))}
                 selected={optionColor(property, colors.name) === color}
                 onSelect={() => onRecolorOption(colors.name, color)}
               />

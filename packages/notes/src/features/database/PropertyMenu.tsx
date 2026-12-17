@@ -17,6 +17,7 @@ import { Popover } from "../../components/Popover.tsx";
 import { imeComposing } from "../../core/keyboard.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import type { DatabaseProperty, PropertyType } from "../../core/types.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { PROPERTY_LABELS, PROPERTY_TYPES, sortable, TITLE_COLUMN } from "./database-model.ts";
 import { PropertyIcon, TitleIcon, TypeIcon } from "./properties.tsx";
 import { PropertyIconPicker } from "./PropertyIconPicker.tsx";
@@ -73,6 +74,7 @@ export function PropertyMenu({
   onDelete(): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
   const nameRef = useRef<HTMLInputElement | null>(null);
   const glyphRef = useRef<HTMLButtonElement | null>(null);
   const typeRef = useRef<HTMLButtonElement | null>(null);
@@ -103,7 +105,7 @@ export function PropertyMenu({
         anchor={anchor}
         placement="bottom-start"
         role="dialog"
-        label="Edit property"
+        label={t("Edit property")}
         group={GROUP}
         onDismiss={onClose}
       >
@@ -113,7 +115,7 @@ export function PropertyMenu({
               type="button"
               ref={glyphRef}
               className={`prop-menu__glyph ${side === "icon" ? "is-open" : ""}`}
-              aria-label="Change icon"
+              aria-label={t("Change icon")}
               aria-haspopup="dialog"
               aria-expanded={side === "icon"}
               onMouseDown={(event) => event.preventDefault()}
@@ -130,7 +132,7 @@ export function PropertyMenu({
               className="prop-menu__name"
               value={name}
               placeholder={placeholder}
-              aria-label="Property name"
+              aria-label={t("Property name")}
               data-history-field={`property-name:${column}`}
               data-page-id={databaseId}
               spellCheck={false}
@@ -152,7 +154,7 @@ export function PropertyMenu({
               }}
             />
           </div>
-          <MenuList label="Property">
+          <MenuList label={t("Property")}>
             {property?.type === "status" && statusEditing ? (
               <button
                 type="button"
@@ -169,7 +171,7 @@ export function PropertyMenu({
                   <SlidersHorizontal size={16} />
                 </span>
                 <span className="menu__copy">
-                  <span className="menu__label">Edit property</span>
+                  <span className="menu__label">{t("Edit property")}</span>
                 </span>
                 <span className="menu__hint">
                   <ChevronRight size={14} />
@@ -193,10 +195,10 @@ export function PropertyMenu({
                     <Repeat size={16} />
                   </span>
                   <span className="menu__copy">
-                    <span className="menu__label">Change type</span>
+                    <span className="menu__label">{t("Change type")}</span>
                   </span>
                   <span className="menu__hint prop-menu__type">
-                    {PROPERTY_LABELS[property.type]}
+                    {t(PROPERTY_LABELS[property.type])}
                     <ChevronRight size={14} />
                   </span>
                 </button>
@@ -208,13 +210,13 @@ export function PropertyMenu({
               <>
                 <MenuItem
                   icon={<ArrowUp size={16} />}
-                  label="Sort ascending"
+                  label={t("Sort ascending")}
                   selected={sort === "asc"}
                   onSelect={() => sortBy("asc")}
                 />
                 <MenuItem
                   icon={<ArrowDown size={16} />}
-                  label="Sort descending"
+                  label={t("Sort descending")}
                   selected={sort === "desc"}
                   onSelect={() => sortBy("desc")}
                 />
@@ -223,7 +225,7 @@ export function PropertyMenu({
                 {wrap === undefined ? null : (
                   <MenuItem
                     icon={<TextWrap size={16} />}
-                    label="Wrap text"
+                    label={t("Wrap text")}
                     selected={wrap}
                     onSelect={() => onWrap(!wrap)}
                   />
@@ -234,20 +236,20 @@ export function PropertyMenu({
             {property ? (
               <MenuItem
                 icon={<ArrowLeftToLine size={16} />}
-                label="Insert left"
+                label={t("Insert left")}
                 onSelect={() => onInsert("left")}
               />
             ) : null}
             <MenuItem
               icon={<ArrowRightToLine size={16} />}
-              label="Insert right"
+              label={t("Insert right")}
               onSelect={() => onInsert("right")}
             />
             {property ? (
               <>
                 <MenuItem
                   icon={<Copy size={16} />}
-                  label="Duplicate property"
+                  label={t("Duplicate property")}
                   onSelect={() => {
                     onClose();
                     onDuplicate();
@@ -255,7 +257,7 @@ export function PropertyMenu({
                 />
                 <MenuItem
                   icon={<Trash2 size={16} />}
-                  label="Delete property"
+                  label={t("Delete property")}
                   tone="danger"
                   onSelect={() => {
                     onClose();
@@ -302,17 +304,17 @@ export function PropertyMenu({
           open={typeOpen}
           anchor={typeOpen && typeRef.current ? rectOf(typeRef.current) : null}
           placement="right-start"
-          label="Change type"
+          label={t("Change type")}
           group={GROUP}
           onDismiss={() => setSide(null)}
         >
-          <MenuList label="Change type" autoFocus>
-            <div className="menu__section-title">Type</div>
+          <MenuList label={t("Change type")} autoFocus>
+            <div className="menu__section-title">{t("Type")}</div>
             {PROPERTY_TYPES.map((type) => (
               <MenuItem
                 key={type}
                 icon={<TypeIcon type={type} />}
-                label={PROPERTY_LABELS[type]}
+                label={t(PROPERTY_LABELS[type])}
                 selected={property.type === type}
                 onSelect={() => {
                   setSide(null);

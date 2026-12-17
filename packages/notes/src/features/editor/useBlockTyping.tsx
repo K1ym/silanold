@@ -42,7 +42,7 @@ import {
   placeCaretNear,
   selectionOffsets,
 } from "./selection.ts";
-import { slashCommands, type Command } from "./SlashMenu.tsx";
+import type { Command } from "./slash-commands.ts";
 import { newDatabaseConfig } from "../database/database-model.ts";
 import { createBlock, orderedBlocks } from "../../core/block-tree.ts";
 import { newSimpleTable } from "../../core/simple-table.ts";
@@ -104,6 +104,8 @@ export function blockTyping(
     offerCard,
     lastCodeLanguage,
     rememberCodeLanguage,
+    slashCommandsFor,
+    requestAi,
   } = editor;
 
   /* ── Block editing ──────────────────────────────────────────────────── */
@@ -203,12 +205,12 @@ export function blockTyping(
       setSlash(null);
     } else if (dismissed?.blockId === block.id && dismissed.from === query.from) {
       setSlash(null);
-    } else if (/\s$/.test(query.query) && !slashCommands(query.query).length) {
+    } else if (/\s$/.test(query.query) && !slashCommandsFor(query.query).length) {
       slashDismissed.current = { blockId: block.id, from: query.from };
       setSlash(null);
     } else if (
-      !slashCommands(query.query).length &&
-      !slashCommands(query.query.slice(0, -2)).length
+      !slashCommandsFor(query.query).length &&
+      !slashCommandsFor(query.query.slice(0, -2)).length
     ) {
       // Two characters past anything the menu has, it lets go, as Notion's
       // does; deleting back to a match brings it again.
@@ -520,6 +522,12 @@ export function blockTyping(
       "",
     );
     setSlash(null);
+
+    // An AI command: the trigger goes, and the host's AI takes the line.
+    if (command.ai) {
+      requestAi(block, stripped, command.ai, slash.from);
+      return;
+    }
 
     // "/gallery": the line goes into a gallery of its own, words and all —
     // and an empty one asks for what to put in it.

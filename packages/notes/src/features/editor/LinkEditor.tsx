@@ -9,6 +9,7 @@ import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { pageGlyph } from "./block-registry.tsx";
 import { linkHref } from "./FormatToolbar.tsx";
 import { mentionItems } from "./mentions.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 /** A link being edited: the words `start`–`end` of a paragraph (or the one
  *  token of a web page's mention), where it goes and what it shows. */
@@ -40,6 +41,7 @@ export function LinkEditor({
   onRemove(): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
   const linkedPage = state.href.startsWith("#") ? pages[state.href.slice(1)] : undefined;
   const [pageId, setPageId] = useState<string | null>(linkedPage ? linkedPage.id : null);
   const [address, setAddress] = useState(linkedPage ? pageName(linkedPage) : state.href);
@@ -102,20 +104,20 @@ export function LinkEditor({
       placement="bottom-start"
       gap={4}
       role="dialog"
-      label="Edit link"
+      label={t("Edit link")}
       group="link"
       onDismiss={() => close(true)}
     >
       <div className="link-edit">
         <label className="link-edit__field">
-          <span className="link-edit__label">Page or URL</span>
+          <span className="link-edit__label">{t("Page or URL")}</span>
           <span className="link-edit__input">
             {shownPage ? (
               <span className="link-edit__glyph">{pageGlyph(shownPage, 15)}</span>
             ) : null}
             <input
               autoFocus
-              aria-label="Page or URL"
+              aria-label={t("Page or URL")}
               role="combobox"
               aria-expanded={found.length > 0}
               aria-controls={found.length ? listId : undefined}
@@ -135,7 +137,7 @@ export function LinkEditor({
           </span>
         </label>
         {found.length ? (
-          <div className="link-edit__found" id={listId} role="listbox" aria-label="Pages">
+          <div className="link-edit__found" id={listId} role="listbox" aria-label={t("Pages")}>
             {found.map((item, index) => (
               <button
                 type="button"
@@ -153,7 +155,9 @@ export function LinkEditor({
                 <span className="menu__copy">
                   <span className="menu__label">{item.name}</span>
                   {item.context ? (
-                    <span className="menu__description">in {item.context}</span>
+                    <span className="menu__description">
+                      {t("in {name}", { name: item.context })}
+                    </span>
                   ) : null}
                 </span>
               </button>
@@ -161,10 +165,10 @@ export function LinkEditor({
           </div>
         ) : null}
         <label className="link-edit__field">
-          <span className="link-edit__label">Link title</span>
+          <span className="link-edit__label">{t("Link title")}</span>
           <span className="link-edit__input">
             <input
-              aria-label="Link title"
+              aria-label={t("Link title")}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               onKeyDown={keys}
@@ -186,7 +190,7 @@ export function LinkEditor({
             <Trash2 size={16} />
           </span>
           <span className="menu__copy">
-            <span className="menu__label">Remove link</span>
+            <span className="menu__label">{t("Remove link")}</span>
           </span>
         </button>
       </div>

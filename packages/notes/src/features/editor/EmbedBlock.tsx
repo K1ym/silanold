@@ -9,6 +9,8 @@ import {
 } from "../../core/embeds.ts";
 import type { Embed, PageEmbed, PostEmbed, PostMedia, VideoEmbed } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesLocale, useNotesT } from "../../i18n/NotesLocale.tsx";
+import type { NotesLocale, NotesT } from "../../i18n/notes-i18n.ts";
 import { publicPicture } from "./embed-details.ts";
 
 export const SIZES = {
@@ -57,7 +59,8 @@ function EmbedTools({
   readOnly: boolean;
   onMenu: OpenMenu;
 }) {
-  const where = `Open on ${cardSource(embed)}`;
+  const t = useNotesT();
+  const where = t("Open on {site}", { site: cardSource(embed) });
   return (
     <div className="embed__tools">
       <a
@@ -73,7 +76,7 @@ function EmbedTools({
         <button
           type="button"
           className="block__image-tool"
-          aria-label="Card actions"
+          aria-label={t("Card actions")}
           onClick={(event) => onMenu(rectOf(event.currentTarget))}
         >
           <MoreHorizontal size={14} />
@@ -109,7 +112,8 @@ function VideoCard({
 }) {
   const [playing, setPlaying] = useState(false);
   const still = usePublicPicture(videoPictureAddress(embed));
-  const title = embed.title || "YouTube video";
+  const t = useNotesT();
+  const title = embed.title || t("YouTube video");
   return (
     <figure className={`embed embed--video ${embed.vertical ? "is-vertical" : ""}`}>
       <div className="embed__frame">
@@ -126,7 +130,7 @@ function VideoCard({
           <button
             type="button"
             className="embed__still"
-            aria-label={`Play ${title}`}
+            aria-label={t("Play {title}", { title })}
             onClick={() => setPlaying(true)}
           >
             {still ? <img src={still} alt="" draggable={false} /> : null}
@@ -167,8 +171,8 @@ export function usePublicPicture(url: string | undefined): string | null {
 }
 
 /** When a post was made, as the reader's own calendar says: "Sep 28, 2026". */
-function postedDay(posted: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+function postedDay(posted: string, locale: NotesLocale): string {
+  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -176,15 +180,14 @@ function postedDay(posted: string): string {
 }
 
 /** "2 pictures and a video", for a post's pictures. */
-function mediaLabel(media: PostMedia[]): string {
+function mediaLabel(media: PostMedia[], t: NotesT): string {
   const photos = media.filter((item) => item.kind === "photo").length;
   const moving = media.length - photos;
-  return [
-    photos ? `${photos} ${photos === 1 ? "picture" : "pictures"}` : "",
-    moving ? `${moving === 1 ? "a video" : `${moving} videos`}` : "",
-  ]
-    .filter(Boolean)
-    .join(" and ");
+  const [first = "", second] = [
+    photos ? t(photos === 1 ? "{count} picture" : "{count} pictures", { count: photos }) : "",
+    moving ? (moving === 1 ? t("a video") : t("{count} videos", { count: moving })) : "",
+  ].filter(Boolean);
+  return second ? t("{first} and {second}", { first, second }) : first;
 }
 
 function PostMediaCell({ item }: { item: PostMedia }) {
@@ -210,11 +213,12 @@ function PostMediaCell({ item }: { item: PostMedia }) {
  *  as X lays them out; a video's or a GIF's still marked as one. A post X
  *  marks as sensitive shows that instead, and fetches nothing. */
 function PostMediaGrid({ embed }: { embed: PostEmbed }) {
+  const t = useNotesT();
   if (embed.sensitive) {
     return (
-      <span className="embed__media is-sensitive" role="img" aria-label="Sensitive media">
+      <span className="embed__media is-sensitive" role="img" aria-label={t("Sensitive media")}>
         <EyeOff size={16} aria-hidden="true" />
-        <span>Sensitive</span>
+        <span>{t("Sensitive")}</span>
       </span>
     );
   }
@@ -225,7 +229,7 @@ function PostMediaGrid({ embed }: { embed: PostEmbed }) {
       className="embed__media"
       data-count={media.length}
       role="img"
-      aria-label={mediaLabel(media)}
+      aria-label={mediaLabel(media, t)}
     >
       {media.map((item) => (
         <PostMediaCell key={item.url} item={item} />
@@ -244,7 +248,9 @@ function PostCard({
   onMenu: OpenMenu;
 }) {
   const avatar = usePublicPicture(embed.avatar);
-  const day = embed.posted ? postedDay(embed.posted) : embed.date;
+  const t = useNotesT();
+  const locale = useNotesLocale();
+  const day = embed.posted ? postedDay(embed.posted, locale) : embed.date;
   return (
     <figure className="embed embed--post">
       <a className="embed__post" href={embed.url} target="_blank" rel="noopener noreferrer">
@@ -266,7 +272,7 @@ function PostCard({
             <span className="embed__text">{embed.text}</span>
           ) : (
             <span className="embed__text is-quiet">
-              {embed.read ? "This post can’t be shown here." : "A post on X"}
+              {embed.read ? t("This post can’t be shown here.") : t("A post on X")}
             </span>
           )}
         </span>

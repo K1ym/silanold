@@ -7,11 +7,12 @@ import { usePage } from "../../app/workspace-store.ts";
 import { createId } from "../../core/ids.ts";
 import type { OptionColor, PropertyType, PropertyValue } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import { shownPropertyName } from "./database-labels.ts";
 import {
   insertProperty,
   PROPERTY_LABELS,
   PROPERTY_TYPES,
-  propertyName,
   recolorOption,
   rowValues,
   withOption,
@@ -26,6 +27,7 @@ export function DatabaseRowProperties({
   readOnly?: boolean | undefined;
 }) {
   const { updatePage, canEdit } = useWorkspace();
+  const t = useNotesT();
   const row = usePage(pageId);
   const database = usePage(row?.parent_id ?? "");
   const [addAnchor, setAddAnchor] = useState<AnchorRect | null>(null);
@@ -63,14 +65,14 @@ export function DatabaseRowProperties({
   return (
     <section
       className="page-props"
-      aria-label="Page properties"
+      aria-label={t("Page properties")}
       data-testid="database-row-properties"
     >
       {config.properties.map((property) => (
         <div key={property.id} className="page-props__row" data-property-id={property.id}>
           <div className="page-props__label">
             <PropertyIcon property={property} size={14} />
-            <span className="page-props__name">{propertyName(property)}</span>
+            <span className="page-props__name">{shownPropertyName(property, t)}</span>
           </div>
           <div className="page-props__value">
             <PropertyEditor
@@ -93,22 +95,22 @@ export function DatabaseRowProperties({
           onClick={(event) => setAddAnchor(rectOf(event.currentTarget))}
         >
           <Plus size={14} />
-          <span>Add a property</span>
+          <span>{t("Add a property")}</span>
         </button>
       )}
       <Popover
         open={Boolean(addAnchor)}
         anchor={addAnchor}
         placement="bottom-start"
-        label="Add property"
+        label={t("Add property")}
         onDismiss={() => setAddAnchor(null)}
       >
-        <MenuList label="Property type" autoFocus>
+        <MenuList label={t("Property type")} autoFocus>
           {PROPERTY_TYPES.map((type) => (
             <MenuItem
               key={type}
               icon={<TypeIcon type={type} />}
-              label={PROPERTY_LABELS[type]}
+              label={t(PROPERTY_LABELS[type])}
               onSelect={() => addProperty(type)}
             />
           ))}

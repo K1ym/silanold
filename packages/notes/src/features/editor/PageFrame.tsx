@@ -3,6 +3,7 @@ import type { CSSProperties, DragEvent, ReactNode } from "react";
 import { Tooltip } from "../../components/Tooltip.tsx";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { PageIcon } from "./block-registry.tsx";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 export function PageFrame({
   pageId,
@@ -67,7 +68,8 @@ export function PageFrame({
   backlinks?: ReactNode;
   children: ReactNode;
 }) {
-  const hint = [locked ? "Read only here" : null, readOnly ? null : "drag to move"]
+  const t = useNotesT();
+  const hint = [locked ? t("Read only here") : null, readOnly ? null : t("drag to move")]
     .filter(Boolean)
     .join(" · ");
   const menu = (event: { preventDefault(): void; currentTarget: Element }) => {
@@ -93,15 +95,15 @@ export function PageFrame({
       }
     >
       <Tooltip
-        label={readOnly ? "Open menu" : "Drag to move"}
-        {...(readOnly ? {} : { hint: "Click to open menu" })}
+        label={readOnly ? t("Open menu") : t("Drag to move")}
+        {...(readOnly ? {} : { hint: t("Click to open menu") })}
       >
         <button
           type="button"
           className="page-frame__handle"
           contentEditable={false}
           tabIndex={-1}
-          aria-label={`Options for ${name}`}
+          aria-label={t("Options for {name}", { name })}
           aria-haspopup="menu"
           draggable={!readOnly}
           onDragStart={readOnly ? undefined : onDragStart}
@@ -114,14 +116,14 @@ export function PageFrame({
       </Tooltip>
       {/* Opening it as a page of its own is its name's to do. */}
       <Tooltip
-        label={folded ? "Unfold" : "Fold"}
+        label={folded ? t("Unfold") : t("Fold")}
         {...(hint ? { hint: hint.charAt(0).toUpperCase() + hint.slice(1) } : {})}
       >
         <button
           type="button"
           className="page-frame__mark"
           contentEditable={false}
-          aria-label={`${folded ? "Unfold" : "Fold"} ${name}`}
+          aria-label={folded ? t("Unfold {name}", { name }) : t("Fold {name}", { name })}
           aria-expanded={!folded}
           aria-haspopup="menu"
           draggable={!readOnly}
@@ -141,7 +143,11 @@ export function PageFrame({
           type="button"
           className="page-frame__refs"
           contentEditable={false}
-          aria-label={`${references} backlink${references === 1 ? "" : "s"} to this block`}
+          aria-label={
+            references === 1
+              ? t("1 backlink to this block")
+              : t("{count} backlinks to this block", { count: references })
+          }
           onClick={(event) => onReferences(rectOf(event.currentTarget))}
         >
           {references > 99 ? "99+" : references}

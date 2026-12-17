@@ -432,12 +432,14 @@ export function propertyIcon(key: unknown): LucideIcon | undefined {
   return typeof key === "string" ? REGISTRY.get(key)?.icon : undefined;
 }
 
-/** The keys whose names or words contain every word of `query`. */
-export function findPropertyIcons(query: string): string[] {
+/** The keys whose names or words contain every word of `query`; `label`
+ *  adds each mark's name in the reader's language to what it is found by. */
+export function findPropertyIcons(query: string, label?: (key: string) => string): string[] {
   const wanted = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (!wanted.length) return [...PROPERTY_ICON_KEYS];
   return PROPERTY_ICON_KEYS.filter((key) => {
-    const words = REGISTRY.get(key)!.words;
+    const own = REGISTRY.get(key)!.words;
+    const words = label ? `${own} ${label(key).toLocaleLowerCase()}` : own;
     return wanted.every((word) => words.includes(word));
   });
 }

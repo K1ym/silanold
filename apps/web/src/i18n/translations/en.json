@@ -15470,5 +15470,18 @@
   "4453cc329f3d8398": "0600 file injection · Never written to chat",
   "ccd68d2155a03689": "Decline",
   "0e955974c2ed5422": "Authorize",
-  "3640c902964895ae": "Save & authorize"
+  "3640c902964895ae": "Save & authorize",
+  "a10cfe63cb47e05e": "Rewrite this to read clearer and smoother, keeping the meaning",
+  "ae9f236886ebad57": "Expand this with more detail and concrete points, keeping the voice",
+  "49d9d6adf260bef8": "Summarize the key points in a few concise sentences",
+  "63db0dd56e2dfbc4": "Organize this into a concise bulleted list of key points",
+  "3980c6277d47a312": "Expanding",
+  "96f9cbd7fb60384d": "Summarizing",
+  "533d6818045c1a3e": "Organizing",
+  "319fe0f037aef145": "This text changed before it was replaced, so nothing was written. Try again.",
+  "98146d8ad756d335": "The text changed after the edit, so it was left as is. Use ⌘Z to step back.",
+  "4bd857508883ee9b": "Written",
+  "71d9bb7c3387ff5d": "Undo",
+  "47f5f74fcd20a19a": "Done ⏎",
+  "baf2f9abb8203259": "Insert ⏎"
 }

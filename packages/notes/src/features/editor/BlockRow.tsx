@@ -11,6 +11,7 @@ import {
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { rectOf } from "../../hooks/useAnchoredPosition.ts";
 import { Tooltip } from "../../components/Tooltip.tsx";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { inlinePlainText } from "../../core/inline-content.ts";
 import type { DescribeMention } from "../../core/inline-content.ts";
 import type { Block, InlineContent } from "../../core/types.ts";
@@ -162,16 +163,17 @@ function RowMark({
   onCount(anchor: AnchorRect): void;
   onMenu(anchor: AnchorRect): void;
 }) {
+  const t = useNotesT();
   return (
     <span className="block__page-mark">
       <Tooltip
-        label="Show here"
-        hint={readOnly ? "Right-click for more" : "Drag to move · right-click for more"}
+        label={t("Show here")}
+        hint={readOnly ? t("Right-click for more") : t("Drag to move · right-click for more")}
       >
         <button
           type="button"
           className={`block__page-toggle ${still ? "is-static" : ""}`}
-          aria-label={`Show ${label} here`}
+          aria-label={t("Show {name} here", { name: label })}
           aria-expanded={false}
           aria-haspopup="menu"
           disabled={disabled}
@@ -192,7 +194,11 @@ function RowMark({
         <button
           type="button"
           className="block__page-refs"
-          aria-label={`${count} backlink${count === 1 ? "" : "s"} to ${label}`}
+          aria-label={
+            count === 1
+              ? t("1 backlink to {name}", { name: label })
+              : t("{count} backlinks to {name}", { count, name: label })
+          }
           onClick={(event) => onCount(rectOf(event.currentTarget))}
         >
           {count > 99 ? "99+" : count}
@@ -215,6 +221,7 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
     linkLine,
     actions,
   } = props;
+  const t = useNotesT();
   const definition = blockDefinition(block.kind);
   const done = block.kind === "todo" && block.checked === true;
   // Emptiness is a fact about the model, never about the DOM: a
@@ -264,7 +271,7 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
       {props.replace ?? (
         <div className="block__content">
           {readOnly || lineMarks > 0 || !blank ? null : (
-            <Tooltip label="Click to add below" hint="Alt-click to add above">
+            <Tooltip label={t("Click to add below")} hint={t("Alt-click to add above")}>
               <button
                 type="button"
                 className="block__add"
@@ -272,7 +279,7 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
                 // The keyboard's way in is "/"; a stop on every line would
                 // make tabbing through a page a crawl.
                 tabIndex={-1}
-                aria-label="Add below"
+                aria-label={t("Add below")}
                 // The caret stays where it was until the new line takes it.
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={(event) => actions.add(block, rectOf(event.currentTarget), event.altKey)}
@@ -290,7 +297,7 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
               className="block__fold"
               contentEditable={false}
               tabIndex={-1}
-              aria-label={folded ? "Unfold" : "Fold"}
+              aria-label={folded ? t("Unfold") : t("Fold")}
               aria-expanded={!folded}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => actions.toggleFold(block)}
@@ -303,7 +310,7 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
               <button
                 type="button"
                 className={`checkbox ${block.checked ? "is-checked" : ""}`}
-                aria-label={block.checked ? "Mark as not done" : "Mark as done"}
+                aria-label={block.checked ? t("Mark as not done") : t("Mark as done")}
                 aria-pressed={Boolean(block.checked)}
                 disabled={readOnly}
                 onClick={() => actions.toggleCheck(block)}
@@ -331,7 +338,7 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
             <button
               type="button"
               className="block__callout-icon"
-              aria-label="Change callout icon"
+              aria-label={t("Change callout icon")}
               disabled={readOnly}
               onClick={(event) => actions.pickIcon(block, rectOf(event.currentTarget))}
             >
@@ -358,13 +365,13 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
           ) : null}
 
           {!readOnly && lineMarks === 0 ? (
-            <Tooltip label="Drag to move" hint="Click or ⌘/ to open menu">
+            <Tooltip label={t("Drag to move")} hint={t("Click or ⌘/ to open menu")}>
               <button
                 type="button"
                 className="block__handle"
                 contentEditable={false}
                 tabIndex={-1}
-                aria-label={block.kind === "table" ? "Table options" : "Line options"}
+                aria-label={block.kind === "table" ? t("Table options") : t("Line options")}
                 aria-haspopup="menu"
                 onPointerDown={(event) => actions.rowPress(block, event)}
                 onClick={(event) => actions.openBlockMenu(block, rectOf(event.currentTarget))}
@@ -396,21 +403,21 @@ export const BlockRow = memo(function BlockRow(props: BlockRowProps) {
               <div className="block__code-bar" contentEditable={false}>
                 <select
                   className="block__code-lang"
-                  aria-label="Code language"
+                  aria-label={t("Code language")}
                   value={codeLanguage(block.language).id}
                   disabled={readOnly}
                   onChange={(event) => actions.setLanguage(block, event.target.value)}
                 >
                   {CODE_LANGUAGES.map((language) => (
                     <option key={language.id} value={language.id}>
-                      {language.label}
+                      {t(language.label)}
                     </option>
                   ))}
                 </select>
                 <button
                   type="button"
                   className="icon-btn"
-                  aria-label="Copy code"
+                  aria-label={t("Copy code")}
                   onClick={() => actions.copyCode(block)}
                 >
                   <Copy size={14} />

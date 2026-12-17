@@ -2,6 +2,7 @@ import { ChevronDown, GripVertical, Plus, Trash2, X } from "lucide-react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { MenuItem, MenuList } from "../../components/Menu.tsx";
 import type { ViewSort } from "../../core/types.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 /** A column a view can be sorted by: its id (`TITLE_COLUMN` for the row
  *  names), its name and its mark. */
@@ -25,6 +26,7 @@ export function SortPanel({
   columns: readonly SortColumn[];
   onChange(next: ViewSort[]): void;
 }) {
+  const t = useNotesT();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   // Where a dragged line would land: before the line at this index (the
   // dragged one still counted), or after the last.
@@ -98,7 +100,7 @@ export function SortPanel({
                 <span className="sort-panel__value">{column?.label ?? ""}</span>
                 <ChevronDown size={14} className="sort-panel__chevron" aria-hidden="true" />
                 <select
-                  aria-label={`Sort ${index + 1}: property`}
+                  aria-label={t("Sort {index}: property", { index: index + 1 })}
                   value={sort.property_id}
                   onChange={(event) => replace(index, { ...sort, property_id: event.target.value })}
                 >
@@ -112,10 +114,10 @@ export function SortPanel({
                 </select>
               </label>
               <label className="sort-panel__field">
-                <span className="sort-panel__value">{direction.label}</span>
+                <span className="sort-panel__value">{t(direction.label)}</span>
                 <ChevronDown size={14} className="sort-panel__chevron" aria-hidden="true" />
                 <select
-                  aria-label={`Sort ${index + 1}: direction`}
+                  aria-label={t("Sort {index}: direction", { index: index + 1 })}
                   value={sort.direction}
                   onChange={(event) =>
                     replace(index, {
@@ -126,7 +128,7 @@ export function SortPanel({
                 >
                   {DIRECTIONS.map((item) => (
                     <option key={item.direction} value={item.direction}>
-                      {item.label}
+                      {t(item.label)}
                     </option>
                   ))}
                 </select>
@@ -134,7 +136,7 @@ export function SortPanel({
               <button
                 type="button"
                 className="icon-btn icon-btn--sm sort-panel__remove"
-                aria-label={`Remove sort by ${column?.label ?? ""}`}
+                aria-label={t("Remove sort by {name}", { name: column?.label ?? "" })}
                 onClick={() => onChange(sorts.filter((_, at) => at !== index))}
               >
                 <X size={15} />
@@ -143,17 +145,21 @@ export function SortPanel({
           );
         })}
       </div>
-      <MenuList label="Sorts">
+      <MenuList label={t("Sorts")}>
         <MenuItem
           icon={<Plus size={16} />}
-          label="Add sort"
+          label={t("Add sort")}
           disabled={!unused.length}
           onSelect={() => {
             if (unused.length)
               onChange([...sorts, { property_id: unused[0]!.id, direction: "asc" }]);
           }}
         />
-        <MenuItem icon={<Trash2 size={16} />} label="Delete sort" onSelect={() => onChange([])} />
+        <MenuItem
+          icon={<Trash2 size={16} />}
+          label={t("Delete sort")}
+          onSelect={() => onChange([])}
+        />
       </MenuList>
     </div>
   );

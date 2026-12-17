@@ -30,6 +30,18 @@ import {
   computeSelectionToolbarPosition,
   type SilanSelectionRewritePreset,
 } from "./silanNotesEditing.logic";
+import {
+  canCommitSilanRewrite,
+  clampSilanAiSource,
+  stripSilanAiMetaChatter,
+  type SilanRewriteStatus,
+} from "./silanNotesAi.logic";
+
+type SilanAiCommand = NonNullable<FormatState["ai"]>["command"];
+
+// Unique for the page session: the editor writes each key at most once.
+let rewriteSequence = 0;
+const nextRewriteKey = () => `silan-rewrite-${(rewriteSequence += 1)}`;
 
 function isImeComposing(event: {
   readonly nativeEvent: KeyboardEvent;
@@ -50,7 +62,14 @@ function extractSelectedText(page: NotePage, state: FormatState): string {
     .join("\n");
 }
 
-type RewriteErrorKind = "unconfigured" | "readOnly" | "conflict" | "denied" | "failed";
+type RewriteErrorKind =
+  | "unconfigured"
+  | "readOnly"
+  | "conflict"
+  | "denied"
+  | "failed"
+  | "changed"
+  | "undoChanged";
 
 function silanRewriteErrorKind(error: unknown): RewriteErrorKind {
   const tagged =
@@ -75,12 +94,25 @@ function silanRewriteErrorKind(error: unknown): RewriteErrorKind {
 
 interface RewriteMorph {
   readonly selectionKey: string;
+  /** One per request: the editor writes a key's preview at most once. */
+  readonly key: string;
   readonly preset: SilanSelectionRewritePreset;
   readonly instruction: string;
   readonly appliedInstruction: string;
-  readonly status: "loading" | "ready" | "error";
+  readonly status: SilanRewriteStatus;
   readonly preview: string;
   readonly errorKind: RewriteErrorKind | null;
+  /** What the model reads. */
+  readonly source: string;
+  /** What the target must still read when the preview is written. */
+  readonly expected: string;
+  /** Set when an AI slash command opened the toolbar. */
+  readonly ai: {
+    readonly command: SilanAiCommand;
+    readonly scope: "block" | "note";
+    readonly blockId: string;
+  } | null;
+  readonly undo: (() => "undone" | "changed") | null;
 }
 
 interface RememberStatus {
@@ -135,6 +167,30 @@ export function SilanSelectionActions({
   const defaultTonePrompt = gt("Rewrite in a calm, factual tone without filler", {
     $context: "silan notes selection rewrite default prompt",
   });
+  const aiPrompt = (command: SilanAiCommand) =>
+    command === "rewrite"
+      ? gt("Rewrite this to read clearer and smoother, keeping the meaning", {
+          $context: "silan notes ai slash command prompt",
+        })
+      : command === "expand"
+        ? gt("Expand this with more detail and concrete points, keeping the voice", {
+            $context: "silan notes ai slash command prompt",
+          })
+        : command === "summarize"
+          ? gt("Summarize the key points in a few concise sentences", {
+              $context: "silan notes ai slash command prompt",
+            })
+          : gt("Organize this into a concise bulleted list of key points", {
+              $context: "silan notes ai slash command prompt",
+            });
+  const workingLabel = (morph: RewriteMorph) =>
+    morph.ai?.command === "expand"
+      ? gt("Expanding", { $context: "silan notes ai slash command status" })
+      : morph.ai?.command === "summarize"
+        ? gt("Summarizing", { $context: "silan notes ai slash command status" })
+        : morph.ai?.command === "organize"
+          ? gt("Organizing", { $context: "silan notes ai slash command status" })
+          : gt("Rewriting", { $context: "silan notes selection rewrite status" });
 
   const errorMessage = (kind: RewriteErrorKind) =>
     kind === "unconfigured"
@@ -151,9 +207,20 @@ export function SilanSelectionActions({
             ? gt("You cannot edit this note.", {
                 $context: "silan notes selection rewrite error",
               })
-            : gt("The rewrite did not complete. Try again.", {
-                $context: "silan notes selection rewrite error",
-              });
+            : kind === "changed"
+              ? gt("This text changed before it was replaced, so nothing was written. Try again.", {
+                  $context: "silan notes selection rewrite error",
+                })
+              : kind === "undoChanged"
+                ? gt(
+                    "The text changed after the edit, so it was left as is. Use ⌘Z to step back.",
+                    {
+                      $context: "silan notes selection rewrite error",
+                    },
+                  )
+                : gt("The rewrite did not complete. Try again.", {
+                    $context: "silan notes selection rewrite error",
+                  });
 
   const rememberErrorMessage = (kind: RewriteErrorKind) =>
     kind === "unconfigured" || kind === "readOnly"
@@ -169,9 +236,12 @@ export function SilanSelectionActions({
   const dismiss = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    const written = activeMorph?.status === "applied" || activeMorph?.ai != null;
     setMorphState(null);
     setRememberState(null);
-    actions.restoreSelection();
+    // A written rewrite (or an AI line) has no selection left to give back.
+    if (written) actions.close();
+    else actions.restoreSelection();
   };
 
   const requestRemember = async () => {
@@ -222,7 +292,12 @@ export function SilanSelectionActions({
     );
   };
 
-  const requestRewrite = async (preset: SilanSelectionRewritePreset, instruction: string) => {
+  const requestRewrite = async (
+    preset: SilanSelectionRewritePreset,
+    instruction: string,
+    key: string,
+    source: string,
+  ) => {
     setRememberState(null);
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -240,7 +315,7 @@ export function SilanSelectionActions({
                 ] as NonNullable<SilanRewriteNoteSelectionInput["blockIds"]>,
               }
             : {}),
-          selection: selectedText,
+          selection: clampSilanAiSource(source),
           preset,
           ...(instruction.trim() ? { instruction: instruction.trim() } : {}),
         },
@@ -250,16 +325,17 @@ export function SilanSelectionActions({
     if (abortRef.current !== controller) return;
     abortRef.current = null;
     if (result._tag === "Success") {
+      const preview = stripSilanAiMetaChatter(result.value.text);
       setMorphState((prev) =>
-        prev && prev.selectionKey === selectionKey
-          ? { ...prev, status: "ready", preview: result.value.text, errorKind: null }
+        prev && prev.selectionKey === selectionKey && prev.key === key
+          ? { ...prev, status: "ready", preview, errorKind: null }
           : prev,
       );
       return;
     }
     if (isAtomCommandInterrupted(result)) return;
     setMorphState((prev) =>
-      prev && prev.selectionKey === selectionKey
+      prev && prev.selectionKey === selectionKey && prev.key === key
         ? {
             ...prev,
             status: "error",
@@ -311,43 +387,123 @@ export function SilanSelectionActions({
     return observeResize(node, measure);
   }, []);
 
-  const openPreset = (preset: SilanSelectionRewritePreset) => {
-    const instruction = preset === "tighten" ? defaultTightenPrompt : defaultTonePrompt;
+  const openMorph = (input: {
+    readonly preset: SilanSelectionRewritePreset;
+    readonly instruction: string;
+    readonly source: string;
+    readonly expected: string;
+    readonly ai: RewriteMorph["ai"];
+  }) => {
+    const key = nextRewriteKey();
     setMorphState({
       selectionKey,
-      preset,
-      instruction,
-      appliedInstruction: instruction,
+      key,
+      preset: input.preset,
+      instruction: input.instruction,
+      appliedInstruction: input.instruction,
       status: "loading",
       preview: "",
       errorKind: null,
+      source: input.source,
+      expected: input.expected,
+      ai: input.ai,
+      undo: null,
     });
     queueMicrotask(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
-    void requestRewrite(preset, instruction);
+    void requestRewrite(input.preset, input.instruction, key, input.source);
   };
 
+  const openPreset = (preset: SilanSelectionRewritePreset) =>
+    openMorph({
+      preset,
+      instruction: preset === "tighten" ? defaultTightenPrompt : defaultTonePrompt,
+      source: selectedText,
+      expected: selectedText,
+      ai: null,
+    });
+
+  // An AI slash command hands its request over with the toolbar: run it once.
+  const startedAiRef = useRef<string | null>(null);
+  const aiRequest = state.ai;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Start the request an AI slash command handed over as the toolbar appears, before the caret settles.
+  useLayoutEffect(() => {
+    if (!aiRequest || startedAiRef.current === aiRequest.id) return;
+    startedAiRef.current = aiRequest.id;
+    openMorph({
+      preset: "custom",
+      instruction: aiPrompt(aiRequest.command),
+      source: aiRequest.source,
+      expected: aiRequest.scope === "block" ? aiRequest.source : "",
+      ai: { command: aiRequest.command, scope: aiRequest.scope, blockId: aiRequest.blockId },
+    });
+  }, [aiRequest, aiPrompt, openMorph, startedAiRef]);
+
   const regeneratePreview = () => {
-    if (!activeMorph) return;
+    if (!activeMorph || activeMorph.status === "applied") return;
     const nextInstruction = activeMorph.instruction.trim() || activeMorph.appliedInstruction;
+    const key = nextRewriteKey();
+    // Asked again, the text is read as it is now: it may have changed since.
+    const liveBlock = activeMorph.ai ? page.block_tree.by_id[activeMorph.ai.blockId] : undefined;
+    const source = !activeMorph.ai
+      ? selectedText
+      : activeMorph.ai.scope === "block" && liveBlock
+        ? inlinePlainText(liveBlock.content)
+        : activeMorph.source;
+    const expected = activeMorph.ai?.scope === "note" ? "" : source;
     setMorphState({
       ...activeMorph,
+      key,
       instruction: nextInstruction,
       appliedInstruction: nextInstruction,
       status: "loading",
       errorKind: null,
+      source,
+      expected,
     });
-    void requestRewrite(activeMorph.preset, nextInstruction);
+    void requestRewrite(activeMorph.preset, nextInstruction, key, source);
   };
 
+  // Guards a double press in the same tick, before the state update lands.
+  const writingKeyRef = useRef<string | null>(null);
   const commitReplacement = () => {
-    if (!activeMorph || activeMorph.status !== "ready") return;
-    const replacement = activeMorph.preview;
-    abortRef.current = null;
-    setMorphState(null);
-    actions.replaceSelection(replacement);
+    if (
+      !activeMorph ||
+      !canCommitSilanRewrite(activeMorph, writingKeyRef.current, activeMorph.key)
+    ) {
+      return;
+    }
+    writingKeyRef.current = activeMorph.key;
+    const morph = activeMorph;
+    const result = actions.applyRewrite({
+      key: morph.key,
+      text: morph.preview,
+      expected: morph.expected,
+    });
+    if (result.status === "applied") {
+      setMorphState({ ...morph, status: "applied", undo: result.undo, errorKind: null });
+      return;
+    }
+    writingKeyRef.current = null;
+    if (result.status === "duplicate") return;
+    setMorphState({
+      ...morph,
+      status: "error",
+      errorKind: result.status === "empty" ? "failed" : "changed",
+    });
+  };
+
+  const undoReplacement = () => {
+    if (!activeMorph || activeMorph.status !== "applied" || !activeMorph.undo) return;
+    const outcome = activeMorph.undo();
+    writingKeyRef.current = null;
+    setMorphState(
+      outcome === "undone"
+        ? { ...activeMorph, status: "ready", undo: null, errorKind: null }
+        : { ...activeMorph, status: "error", undo: null, errorKind: "undoChanged" },
+    );
   };
 
   const viewportWidth = typeof window === "undefined" ? 1280 : window.innerWidth;
@@ -408,7 +564,7 @@ export function SilanSelectionActions({
               {gt("Remembering…", { $context: "silan notes selection remember status" })}
             </span>
           ) : activeRemember.status === "saved" ? (
-            <span className="font-medium text-primary">
+            <span className="font-medium text-foreground">
               {gt("Added to pending", { $context: "silan notes selection remember status" })}
             </span>
           ) : (
@@ -429,7 +585,7 @@ export function SilanSelectionActions({
         <>
           <button
             type="button"
-            className="cursor-pointer rounded-md px-2 py-1 font-medium text-primary hover:bg-silan-row focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-hidden"
+            className="cursor-pointer rounded-md px-2 py-1 font-medium text-foreground hover:bg-silan-row focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-hidden"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               actions.close();
@@ -555,7 +711,9 @@ export function SilanSelectionActions({
                 if (isImeComposing(event)) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  if (instructionDirty || activeMorph.status === "error") {
+                  if (activeMorph.status === "applied") {
+                    dismiss();
+                  } else if (instructionDirty || activeMorph.status === "error") {
                     regeneratePreview();
                   } else if (activeMorph.status === "ready") {
                     commitReplacement();
@@ -567,12 +725,14 @@ export function SilanSelectionActions({
               }}
               className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-hidden placeholder:text-muted-foreground"
             />
-            <span className="shrink-0 text-xs text-primary">
+            <span className="shrink-0 text-xs text-muted-foreground">
               {activeMorph.status === "loading"
-                ? gt("Rewriting", { $context: "silan notes selection rewrite status" })
-                : instructionDirty
-                  ? gt("Press ⏎", { $context: "silan notes selection rewrite hint" })
-                  : gt("Ready", { $context: "silan notes selection rewrite status" })}
+                ? workingLabel(activeMorph)
+                : activeMorph.status === "applied"
+                  ? gt("Written", { $context: "silan notes selection rewrite status" })
+                  : instructionDirty
+                    ? gt("Press ⏎", { $context: "silan notes selection rewrite hint" })
+                    : gt("Ready", { $context: "silan notes selection rewrite status" })}
             </span>
           </div>
 
@@ -586,7 +746,7 @@ export function SilanSelectionActions({
               </div>
             ) : (
               <>
-                {snippet ? (
+                {snippet && activeMorph.status !== "applied" ? (
                   <div className="truncate text-xs text-muted-foreground line-through">
                     {snippet}
                   </div>
@@ -596,7 +756,7 @@ export function SilanSelectionActions({
                     data-testid="silan-selection-rewrite-loading"
                     className="mt-1 text-xs text-muted-foreground"
                   >
-                    {gt("Rewriting", { $context: "silan notes selection rewrite status" })}
+                    {workingLabel(activeMorph)}
                   </div>
                 ) : (
                   <div className="mt-1 whitespace-pre-wrap text-foreground">
@@ -607,48 +767,61 @@ export function SilanSelectionActions({
             )}
           </div>
 
-          <div className="flex items-center gap-2 pt-0.5">
-            <Button
-              size="xs"
-              variant="default"
-              disabled={activeMorph.status !== "ready"}
-              onClick={commitReplacement}
-            >
-              {gt("Replace ⏎", { $context: "silan notes selection bar" })}
-            </Button>
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => {
-                if (instructionDirty || activeMorph.status === "error") {
-                  regeneratePreview();
-                } else {
-                  inputRef.current?.focus();
-                  inputRef.current?.select();
-                }
-              }}
-            >
-              {gt("Refine", { $context: "silan notes selection bar" })}
-            </Button>
-            <InlineButton tone="muted" onClick={dismiss}>
-              {gt("Discard Esc", { $context: "silan notes selection bar" })}
-            </InlineButton>
-            <InlineButton
-              tone="default"
-              className="ms-auto"
-              onClick={() => {
-                const promptText = `${activeMorph.instruction}\n\n${selectedText}`;
-                abortRef.current?.abort();
-                abortRef.current = null;
-                setMorphState(null);
-                actions.close();
-                onAskSilan(blockIds, promptText);
-              }}
-            >
-              {gt("Ask Silan", { $context: "silan notes selection bar" })}
-            </InlineButton>
-          </div>
+          {activeMorph.status === "applied" ? (
+            <div className="flex items-center gap-2 pt-0.5" data-testid="silan-selection-applied">
+              <Button size="xs" variant="secondary" onClick={undoReplacement}>
+                {gt("Undo", { $context: "silan notes selection rewrite undo" })}
+              </Button>
+              <InlineButton tone="muted" className="ms-auto" onClick={dismiss}>
+                {gt("Done ⏎", { $context: "silan notes selection rewrite done" })}
+              </InlineButton>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 pt-0.5">
+              <Button
+                size="xs"
+                variant="default"
+                disabled={activeMorph.status !== "ready"}
+                onClick={commitReplacement}
+              >
+                {activeMorph.ai?.scope === "note"
+                  ? gt("Insert ⏎", { $context: "silan notes selection bar" })
+                  : gt("Replace ⏎", { $context: "silan notes selection bar" })}
+              </Button>
+              <Button
+                size="xs"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  if (instructionDirty || activeMorph.status === "error") {
+                    regeneratePreview();
+                  } else {
+                    inputRef.current?.focus();
+                    inputRef.current?.select();
+                  }
+                }}
+              >
+                {gt("Refine", { $context: "silan notes selection bar" })}
+              </Button>
+              <InlineButton tone="muted" onClick={dismiss}>
+                {gt("Discard Esc", { $context: "silan notes selection bar" })}
+              </InlineButton>
+              <InlineButton
+                tone="default"
+                className="ms-auto"
+                onClick={() => {
+                  const promptText = `${activeMorph.instruction}\n\n${activeMorph.source}`;
+                  abortRef.current?.abort();
+                  abortRef.current = null;
+                  setMorphState(null);
+                  actions.close();
+                  onAskSilan(blockIds, promptText);
+                }}
+              >
+                {gt("Ask Silan", { $context: "silan notes selection bar" })}
+              </InlineButton>
+            </div>
+          )}
         </div>
       )}
     </div>

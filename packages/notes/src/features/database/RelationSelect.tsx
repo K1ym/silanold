@@ -7,7 +7,8 @@ import { useWorkspaceState } from "../../app/workspace-store.ts";
 import { pageName } from "../../core/block-tree.ts";
 import type { DatabaseProperty } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
-import { propertyName } from "./database-model.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import { shownPropertyName } from "./database-labels.ts";
 
 export function RelationSelectValue({
   property,
@@ -22,6 +23,8 @@ export function RelationSelectValue({
   readOnly: boolean;
   onChange(next: string[]): void;
 }) {
+  const t = useNotesT();
+  const untitled = t("Untitled");
   const pages = useWorkspaceState((state) => state.pages);
   const { selectPage } = useWorkspace();
   const ui = useOptionalUi();
@@ -35,12 +38,12 @@ export function RelationSelectValue({
       .filter((page) => !page.archived && page.id !== rowId)
       .filter((page) => {
         if (!needle) return true;
-        return (pageName(page) || "Untitled").toLocaleLowerCase().includes(needle);
+        return (pageName(page) || untitled).toLocaleLowerCase().includes(needle);
       })
       .toSorted((left, right) =>
-        (pageName(left) || "Untitled").localeCompare(pageName(right) || "Untitled"),
+        (pageName(left) || untitled).localeCompare(pageName(right) || untitled),
       );
-  }, [pages, query, rowId]);
+  }, [pages, query, rowId, untitled]);
 
   const toggle = (targetId: string) => {
     if (readOnly) return;
@@ -71,7 +74,7 @@ export function RelationSelectValue({
         role={readOnly ? undefined : "button"}
         tabIndex={readOnly ? undefined : 0}
         className={`db__cell db__cell--select db__cell--multi db__cell--relation ${readOnly ? "" : "is-editable"}`}
-        aria-label={propertyName(property)}
+        aria-label={shownPropertyName(property, t)}
         aria-haspopup={readOnly ? undefined : "dialog"}
         aria-expanded={readOnly ? undefined : Boolean(anchor)}
         data-history-field={`property:${property.id}`}
@@ -90,7 +93,7 @@ export function RelationSelectValue({
         {value.length ? (
           value.map((targetId) => {
             const target = pages[targetId];
-            const label = target ? pageName(target) || "Untitled" : "Missing page";
+            const label = target ? pageName(target) || untitled : t("Missing page");
             return (
               <span key={targetId} className="db__relation-pill">
                 <button
@@ -116,7 +119,7 @@ export function RelationSelectValue({
                   <button
                     type="button"
                     className="db__relation-remove"
-                    aria-label={`Remove ${label}`}
+                    aria-label={t("Remove {name}", { name: label })}
                     onClick={(event) => {
                       event.stopPropagation();
                       toggle(targetId);
@@ -129,7 +132,7 @@ export function RelationSelectValue({
             );
           })
         ) : (
-          <span className="db__placeholder">{readOnly ? "" : "Empty"}</span>
+          <span className="db__placeholder">{readOnly ? "" : t("Empty")}</span>
         )}
       </div>
 
@@ -139,7 +142,7 @@ export function RelationSelectValue({
         placement="bottom-start"
         gap={0}
         role="dialog"
-        label={propertyName(property)}
+        label={shownPropertyName(property, t)}
         onDismiss={() => setAnchor(null)}
       >
         <div
@@ -152,8 +155,8 @@ export function RelationSelectValue({
               value={query}
               autoFocus
               spellCheck={false}
-              aria-label={`Search pages for ${propertyName(property)}`}
-              placeholder="Search pages…"
+              aria-label={t("Search pages for {name}", { name: shownPropertyName(property, t) })}
+              placeholder={t("Search pages…")}
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
@@ -161,7 +164,7 @@ export function RelationSelectValue({
             {candidates.length ? (
               candidates.slice(0, 60).map((page) => {
                 const selected = value.includes(page.id);
-                const label = pageName(page) || "Untitled";
+                const label = pageName(page) || untitled;
                 return (
                   <button
                     key={page.id}
@@ -192,7 +195,7 @@ export function RelationSelectValue({
                 );
               })
             ) : (
-              <div className="db-filter__empty">No matching pages</div>
+              <div className="db-filter__empty">{t("No matching pages")}</div>
             )}
           </div>
         </div>

@@ -5,6 +5,7 @@ import { MenuDivider, MenuItem, MenuList } from "../../components/Menu.tsx";
 import { Popover } from "../../components/Popover.tsx";
 import { imeComposing } from "../../core/keyboard.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import type { DatabaseProperty, OptionColor, StatusGroup, StatusOption } from "../../core/types.ts";
 import {
   defaultStatus,
@@ -13,6 +14,7 @@ import {
   statusNameTaken,
   statusOptions,
 } from "./database-model.ts";
+import { shownStatusName } from "./database-labels.ts";
 import { OptionTag } from "./properties.tsx";
 import { capitalized } from "../../core/title.ts";
 
@@ -51,6 +53,7 @@ export function StatusOptionsMenu({
   editing: StatusEditing;
   onClose(): void;
 }) {
+  const t = useNotesT();
   const options = statusOptions(property);
   const fallback = defaultStatus(property);
   const [adding, setAdding] = useState<StatusGroup | null>(null);
@@ -118,7 +121,7 @@ export function StatusOptionsMenu({
       anchor={anchor}
       placement="right-start"
       role="dialog"
-      label="Edit property"
+      label={t("Edit property")}
       group={popGroup}
       onDismiss={() => {
         flush.current?.();
@@ -144,7 +147,8 @@ export function StatusOptionsMenu({
             setSpot(null);
           }}
         >
-          {STATUS_GROUPS.map(({ group, label }) => {
+          {STATUS_GROUPS.map(({ group, label: groupLabel }) => {
+            const label = t(groupLabel);
             const inGroup = options.filter((option) => option.group === group);
             return (
               <section
@@ -170,7 +174,7 @@ export function StatusOptionsMenu({
                   <button
                     type="button"
                     className="icon-btn icon-btn--sm"
-                    aria-label={`Add an option to ${label}`}
+                    aria-label={t("Add an option to {group}", { group: label })}
                     onClick={() => {
                       setAdding(group);
                       setDraft("");
@@ -204,12 +208,16 @@ export function StatusOptionsMenu({
                       <button
                         type="button"
                         className="status-menu__open"
-                        aria-label={`${option.name}${option.id === fallback.id ? ", default" : ""}`}
+                        aria-label={
+                          option.id === fallback.id
+                            ? t("{name}, default", { name: shownStatusName(option.name, t) })
+                            : shownStatusName(option.name, t)
+                        }
                         onClick={() => setOpenId(option.id)}
                       >
                         <OptionTag property={property} value={option.name} />
                         {option.id === fallback.id ? (
-                          <span className="status-menu__default">Default</span>
+                          <span className="status-menu__default">{t("Default")}</span>
                         ) : null}
                         <ChevronRight size={14} className="status-menu__chevron" />
                       </button>
@@ -221,8 +229,8 @@ export function StatusOptionsMenu({
                     <input
                       autoFocus
                       value={draft}
-                      placeholder="Name the option…"
-                      aria-label={`New option in ${label}`}
+                      placeholder={t("Name the option…")}
+                      aria-label={t("New option in {group}", { group: label })}
                       aria-invalid={draftTaken || undefined}
                       onChange={(event) => setDraft(event.target.value)}
                       onBlur={() => {
@@ -235,7 +243,7 @@ export function StatusOptionsMenu({
                       }}
                     />
                     {draftTaken ? (
-                      <span className="status-menu__hint">An option has this name.</span>
+                      <span className="status-menu__hint">{t("An option has this name.")}</span>
                     ) : null}
                   </div>
                 ) : null}
@@ -266,11 +274,13 @@ function OptionSettings({
   editing: StatusEditing;
   onBack(): void;
 }) {
-  const [name, setName] = useState(option.name);
+  const t = useNotesT();
+  const shown = shownStatusName(option.name, t);
+  const [name, setName] = useState(shown);
   // The name last sent, so Enter, the field losing the caret, the way back
   // and the menu going — any two of which can follow each other — rename
   // once.
-  const sent = useRef(option.name);
+  const sent = useRef(shown);
   const taken = Boolean(name.trim()) && statusNameTaken(property, name, option.id);
 
   const commit = () => {
@@ -299,13 +309,13 @@ function OptionSettings({
         }}
       >
         <ChevronLeft size={16} />
-        <span>Options</span>
+        <span>{t("Options")}</span>
       </button>
       <input
         className="option-menu__name"
         autoFocus
         value={name}
-        aria-label="Option name"
+        aria-label={t("Option name")}
         aria-invalid={taken || undefined}
         spellCheck={false}
         onFocus={(event) => event.currentTarget.select()}
@@ -318,18 +328,18 @@ function OptionSettings({
           onBack();
         }}
       />
-      {taken ? <div className="option-menu__hint">An option has this name.</div> : null}
-      <MenuList label="Option">
+      {taken ? <div className="option-menu__hint">{t("An option has this name.")}</div> : null}
+      <MenuList label={t("Option")}>
         {isDefault ? null : (
           <MenuItem
             icon={<Star size={16} />}
-            label="Set as default"
+            label={t("Set as default")}
             onSelect={() => editing.makeDefault(option.id)}
           />
         )}
         <MenuItem
           icon={<Trash2 size={16} />}
-          label="Delete"
+          label={t("Delete")}
           tone="danger"
           disabled={only}
           onSelect={() => {
@@ -339,12 +349,12 @@ function OptionSettings({
           }}
         />
         <MenuDivider />
-        <div className="menu__section-title">Colors</div>
+        <div className="menu__section-title">{t("Colors")}</div>
         {OPTION_COLORS.map((color) => (
           <MenuItem
             key={color}
             icon={<span className="option-swatch" data-tone={color} />}
-            label={capitalized(color)}
+            label={t(capitalized(color))}
             selected={option.color === color}
             onSelect={() => editing.recolor(option.id, color)}
           />

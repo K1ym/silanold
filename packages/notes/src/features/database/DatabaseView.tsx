@@ -50,6 +50,7 @@ import type {
 } from "../../core/types.ts";
 import { pointRect, rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { useRovingFocus } from "../../hooks/useRovingFocus.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { pagePatchWrites } from "../../model/actions.ts";
 import type { WorkspaceMutation } from "../../platform/workspace-document.ts";
 import { useHomedCovers } from "../editor/CoverImage.tsx";
@@ -74,7 +75,6 @@ import {
   moveProperty,
   moveStatusOption,
   PROPERTY_LABELS,
-  propertyName,
   propertyOptions,
   recolorOption,
   recolorStatusOption,
@@ -91,7 +91,6 @@ import {
   TITLE_COLUMN,
   titleName,
   viewFilters,
-  viewKindLabel,
   viewRows,
   viewRowsAfter,
   viewSorts,
@@ -104,6 +103,7 @@ import {
   type RowWrite,
 } from "./database-model.ts";
 import { BoardLayout } from "./DatabaseBoardView.tsx";
+import { shownName, shownPropertyName, shownTitleName, shownViewName } from "./database-labels.ts";
 import { DatabaseFilterBar } from "./DatabaseFilterBar.tsx";
 import { CalendarLayout, GalleryLayout, ListLayout } from "./DatabaseListGalleryCalendarViews.tsx";
 import { DatabaseMenus, type DatabaseMenuState } from "./DatabaseMenus.tsx";
@@ -161,6 +161,7 @@ export function DatabaseView({
     commitWrites,
     platform,
   } = useWorkspace();
+  const t = useNotesT();
   useReading(`rows:${databaseId}`, (opened) => opened.openRows(databaseId));
   const { peekPageId, openPeek, closePeek, toast } = useUi();
   const readOnly = heldReadOnly || !canEdit(databaseId);
@@ -264,12 +265,12 @@ export function DatabaseView({
   const activeFilters = viewFilters(view, properties);
   const activeFilterCount = activeFilters.rules.length;
   const showFilterBar = !minimizedCheck(view) && (filterBarOpen || activeFilterCount > 0);
-  const titleLabel = titleName(config);
+  const titleLabel = shownTitleName(config, t);
   const sortColumns: SortColumn[] = [
     { id: TITLE_COLUMN, label: titleLabel, icon: <TitleIcon icon={config.title_icon} /> },
     ...properties.filter(sortable).map((property) => ({
       id: property.id,
-      label: propertyName(property),
+      label: shownPropertyName(property, t),
       icon: <PropertyIcon property={property} />,
     })),
   ];
@@ -277,8 +278,12 @@ export function DatabaseView({
   const sortNames = sorts.map(
     (sort) => sortColumns.find((column) => column.id === sort.property_id)?.label ?? "",
   );
-  const sortLabel = sorts.length > 1 ? `${sorts.length} sorts` : sortNames[0];
-  const sortTitle = sorts.length ? `Sorted by ${sortNames.join(", then ")}` : "Sort";
+  const sortLabel = sorts.length > 1 ? t("{count} sorts", { count: sorts.length }) : sortNames[0];
+  const sortTitle = sorts.length
+    ? t("Sorted by {names}", {
+        names: sortNames.reduce((first, next) => t("{first}, then {next}", { first, next })),
+      })
+    : t("Sort");
   const menuProperty =
     menuColumn && menuColumn !== TITLE_COLUMN
       ? properties.find((property) => property.id === menuColumn)
@@ -555,17 +560,17 @@ export function DatabaseView({
         type="button"
         className="db__view-switch"
         aria-haspopup="menu"
-        aria-label={`View: ${view.name || viewKindLabel(view.kind)}`}
+        aria-label={t("View: {name}", { name: shownViewName(view, t) })}
         onClick={(event) => setMenu({ kind: "views", anchor: rectOf(event.currentTarget) })}
       >
         <ViewIcon kind={view.kind} />
-        <span className="view-tab__name">{view.name || viewKindLabel(view.kind)}</span>
+        <span className="view-tab__name">{shownViewName(view, t)}</span>
         <ChevronDown size={14} />
       </button>
       <div
         className="db__views"
         role="tablist"
-        aria-label="Views"
+        aria-label={t("Views")}
         ref={viewTabs.ref}
         onKeyDown={viewTabs.onKeyDown}
         onFocus={viewTabs.onFocus}
@@ -594,16 +599,16 @@ export function DatabaseView({
               }}
             >
               <ViewIcon kind={item.kind} />
-              <span className="view-tab__name">{item.name || viewKindLabel(item.kind)}</span>
+              <span className="view-tab__name">{shownViewName(item, t)}</span>
             </button>
           );
         })}
         {readOnly ? null : (
-          <Tooltip label="Add a view">
+          <Tooltip label={t("Add a view")}>
             <button
               type="button"
               className="view-tab view-tab--add"
-              aria-label="Add a view"
+              aria-label={t("Add a view")}
               onClick={(event) =>
                 setMenu({ kind: "add-view", anchor: rectOf(event.currentTarget) })
               }
@@ -703,11 +708,11 @@ export function DatabaseView({
         {title ? <div className="db__title">{title}</div> : <div className="db__tabs">{tabs}</div>}
         <div className="db__tools">
           {readOnly ? null : (
-            <Tooltip label={minimized ? "Expand" : "Minimize"}>
+            <Tooltip label={minimized ? t("Expand") : t("Minimize")}>
               <button
                 type="button"
                 className="db__tool db__fold"
-                aria-label={minimized ? "Expand" : "Minimize"}
+                aria-label={minimized ? t("Expand") : t("Minimize")}
                 onClick={foldTools}
               >
                 {minimized ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}
@@ -719,16 +724,20 @@ export function DatabaseView({
               {!readOnly || activeFilterCount > 0 ? (
                 <Tooltip
                   label={
-                    activeFilterCount > 0
-                      ? `${activeFilterCount} ${activeFilterCount === 1 ? "filter" : "filters"}`
-                      : "Filter"
+                    activeFilterCount === 1
+                      ? t("1 filter")
+                      : activeFilterCount > 1
+                        ? t("{count} filters", { count: activeFilterCount })
+                        : t("Filter")
                   }
                 >
                   <button
                     type="button"
                     className={`db__tool ${activeFilterCount > 0 || filterBarOpen ? "is-on" : ""}`}
                     aria-label={
-                      activeFilterCount > 0 ? `Filtered (${activeFilterCount})` : "Filter"
+                      activeFilterCount > 0
+                        ? t("Filtered ({count})", { count: activeFilterCount })
+                        : t("Filter")
                     }
                     aria-expanded={showFilterBar}
                     onClick={toggleFilterBar}
@@ -765,8 +774,8 @@ export function DatabaseView({
                 ref={searchRef}
                 className={`db__search ${searchOpen ? "is-open" : ""}`}
                 value={query}
-                aria-label="Search this database"
-                placeholder="Search…"
+                aria-label={t("Search this database")}
+                placeholder={t("Search…")}
                 tabIndex={searchOpen ? 0 : -1}
                 onChange={(event) => setQuery(event.target.value)}
                 onBlur={() => {
@@ -778,11 +787,11 @@ export function DatabaseView({
                   setSearchOpen(false);
                 }}
               />
-              <Tooltip label="Search">
+              <Tooltip label={t("Search")}>
                 <button
                   type="button"
                   className="icon-btn"
-                  aria-label="Search this database"
+                  aria-label={t("Search this database")}
                   onClick={() => {
                     setSearchOpen((open) => !open);
                     window.setTimeout(() => searchRef.current?.focus(), 60);
@@ -795,11 +804,11 @@ export function DatabaseView({
           )}
           {readOnly ? (
             variant === "inline" ? (
-              <Tooltip label="Open as full page">
+              <Tooltip label={t("Open as full page")}>
                 <button
                   type="button"
                   className="db__tool"
-                  aria-label="Open as full page"
+                  aria-label={t("Open as full page")}
                   onClick={() => selectPage(databaseId)}
                 >
                   <ArrowUpRight size={16} />
@@ -807,11 +816,11 @@ export function DatabaseView({
               </Tooltip>
             ) : null
           ) : (
-            <Tooltip label="View and database settings">
+            <Tooltip label={t("View and database settings")}>
               <button
                 type="button"
                 className={`db__tool ${menu?.kind === "view" && menu.viewId === view.id ? "is-open" : ""}`}
-                aria-label="View and database settings"
+                aria-label={t("View and database settings")}
                 aria-haspopup="menu"
                 onClick={(event) =>
                   setMenu({ kind: "view", viewId: view.id, anchor: rectOf(event.currentTarget) })
@@ -856,8 +865,11 @@ export function DatabaseView({
           anchor={columnMenu.anchor}
           databaseId={databaseId}
           property={menuProperty ?? null}
-          name={menuProperty ? menuProperty.name : (config.title_name ?? titleLabel)}
-          placeholder={menuProperty ? PROPERTY_LABELS[menuProperty.type] : "Name"}
+          name={shownName(
+            menuProperty ? menuProperty.name : (config.title_name ?? titleName(config)),
+            t,
+          )}
+          placeholder={menuProperty ? t(PROPERTY_LABELS[menuProperty.type]) : t("Name")}
           icon={menuProperty ? menuProperty.icon : config.title_icon}
           sort={sorts.find((sort) => sort.property_id === menuColumn)?.direction}
           wrap={

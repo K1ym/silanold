@@ -17,6 +17,7 @@ import {
   type DescribeMention,
 } from "../../core/inline-content.ts";
 import type { Block, InlineContent } from "../../core/types.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { editableHtml } from "./block-html.ts";
 import { blockDefinition } from "./block-registry.tsx";
 import { highlighterReady, whenHighlighterReady } from "./code-highlight.ts";
@@ -51,6 +52,7 @@ export const InlineEditor = memo(function InlineEditor({
    *  is needed from one that is not. */
   const drawn = useRef("");
   const sync = useRef<(marks?: boolean) => void>(() => {});
+  const t = useNotesT();
   const definition = blockDefinition(block.kind);
   const Tag = definition.tag ?? "div";
   const code = block.kind === "code";
@@ -121,8 +123,10 @@ export const InlineEditor = memo(function InlineEditor({
       dir="ltr"
       role="textbox"
       aria-multiline="true"
-      aria-label={definition.label}
-      data-placeholder={definition.placeholder}
+      aria-label={t(definition.label)}
+      data-placeholder={
+        definition.placeholder === undefined ? undefined : t(definition.placeholder)
+      }
       spellCheck={false}
       onInput={(event: FormEvent<HTMLElement>) => {
         const element = event.currentTarget;

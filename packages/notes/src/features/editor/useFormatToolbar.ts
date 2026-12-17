@@ -62,6 +62,8 @@ export function useFormatToolbar({
   lines.current = selectedLines;
   /** Whether the toolbar stands over lines, which a change of them asks again. */
   const overLines = useRef(false);
+  const current = useRef(format);
+  current.current = format;
 
   /* ── Format toolbar ─────────────────────────────────────────────────── */
 
@@ -101,6 +103,16 @@ export function useFormatToolbar({
       // the selection out of the page. The toolbar stays on the words it was
       // opened for, or the link box would vanish with it at the first press.
       if (document.activeElement?.closest('[data-pop-group="format"]')) return;
+      // An AI slash command's toolbar stays over its line while the caret
+      // rests there: the caret landing after the trigger goes is not a new
+      // selection.
+      const ai = current.current?.ai;
+      if (
+        ai &&
+        document.activeElement?.closest("[data-block-id]")?.getAttribute("data-block-id") ===
+          ai.blockId
+      )
+        return;
       {
         const root = blocksRef.current;
         const textRanges = root ? selectedBlockRanges(root) : [];

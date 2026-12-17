@@ -10,13 +10,14 @@ import type {
   ViewFilterGroup,
   ViewFilterRule,
 } from "../../core/types.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import { shownPropertyName, shownStatusName } from "./database-labels.ts";
 import {
   defaultOperatorFor,
   FILTER_OPERATOR_LABELS,
   filterable,
   filterOperatorsFor,
   operatorNeedsValue,
-  propertyName,
   propertyOptions,
   TITLE_COLUMN,
 } from "./database-model.ts";
@@ -36,25 +37,27 @@ export function DatabaseFilterBar({
   onChange(next: ViewFilterGroup): void;
   onCollapse(): void;
 }) {
+  const t = useNotesT();
+  const untitled = t("Untitled");
   const pages = useWorkspaceState((state) => state.pages);
   const filterTargets = useMemo(
     () => [
       { id: TITLE_COLUMN, label: titleLabel, type: "title" as const, property: null },
       ...properties.filter(filterable).map((property) => ({
         id: property.id,
-        label: propertyName(property),
+        label: shownPropertyName(property, t),
         type: property.type,
         property,
       })),
     ],
-    [properties, titleLabel],
+    [properties, titleLabel, t],
   );
   const relationCandidates = useMemo(
     () =>
       Object.values(pages)
         .filter((page) => !page.archived)
-        .toSorted((a, b) => (pageName(a) || "Untitled").localeCompare(pageName(b) || "Untitled")),
-    [pages],
+        .toSorted((a, b) => (pageName(a) || untitled).localeCompare(pageName(b) || untitled)),
+    [pages, untitled],
   );
 
   const defaultValueFor = (targetId: string): string => {
@@ -101,7 +104,7 @@ export function DatabaseFilterBar({
   };
 
   return (
-    <div className="db-filterbar" role="region" aria-label="Database filters">
+    <div className="db-filterbar" role="region" aria-label={t("Database filters")}>
       <div className="db-filterbar__rules">
         {filters.rules.map((rule, index) => {
           const target =
@@ -115,25 +118,25 @@ export function DatabaseFilterBar({
           return (
             <div key={rule.id} className="db-filterbar__row" data-filter-rule={rule.id}>
               {index === 0 ? (
-                <span className="db-filterbar__join db-filterbar__join--where">Where</span>
+                <span className="db-filterbar__join db-filterbar__join--where">{t("Where")}</span>
               ) : index === 1 ? (
                 <select
                   className="db-filterbar__select db-filterbar__combinator"
-                  aria-label="Filter logic"
+                  aria-label={t("Filter logic")}
                   disabled={readOnly}
                   value={filters.combinator}
                   onChange={(event) => setCombinator(event.target.value === "or" ? "or" : "and")}
                 >
-                  <option value="and">AND</option>
-                  <option value="or">OR</option>
+                  <option value="and">{t("AND")}</option>
+                  <option value="or">{t("OR")}</option>
                 </select>
               ) : (
-                <span className="db-filterbar__join">{filters.combinator.toUpperCase()}</span>
+                <span className="db-filterbar__join">{t(filters.combinator.toUpperCase())}</span>
               )}
 
               <select
                 className="db-filterbar__select"
-                aria-label={`Filter ${index + 1} property`}
+                aria-label={t("Filter {index} property", { index: index + 1 })}
                 disabled={readOnly}
                 value={target.id}
                 onChange={(event) => {
@@ -156,7 +159,7 @@ export function DatabaseFilterBar({
 
               <select
                 className="db-filterbar__select"
-                aria-label={`Filter ${index + 1} operator`}
+                aria-label={t("Filter {index} operator", { index: index + 1 })}
                 disabled={readOnly}
                 value={operator}
                 onChange={(event) =>
@@ -165,7 +168,7 @@ export function DatabaseFilterBar({
               >
                 {operators.map((op) => (
                   <option key={op} value={op}>
-                    {FILTER_OPERATOR_LABELS[op]}
+                    {t(FILTER_OPERATOR_LABELS[op])}
                   </option>
                 ))}
               </select>
@@ -174,13 +177,13 @@ export function DatabaseFilterBar({
                 property?.type === "checkbox" ? (
                   <select
                     className="db-filterbar__select"
-                    aria-label={`Filter ${index + 1} value`}
+                    aria-label={t("Filter {index} value", { index: index + 1 })}
                     disabled={readOnly}
                     value={rule.value === "false" ? "false" : "true"}
                     onChange={(event) => updateRule(rule.id, { value: event.target.value })}
                   >
-                    <option value="true">Checked</option>
-                    <option value="false">Unchecked</option>
+                    <option value="true">{t("Checked")}</option>
+                    <option value="false">{t("Unchecked")}</option>
                   </select>
                 ) : property &&
                   (property.type === "status" ||
@@ -188,30 +191,30 @@ export function DatabaseFilterBar({
                     property.type === "multi_select") ? (
                   <select
                     className="db-filterbar__select"
-                    aria-label={`Filter ${index + 1} value`}
+                    aria-label={t("Filter {index} value", { index: index + 1 })}
                     disabled={readOnly}
                     value={rule.value ?? ""}
                     onChange={(event) => updateRule(rule.id, { value: event.target.value })}
                   >
-                    <option value="">Any</option>
+                    <option value="">{t("Any")}</option>
                     {propertyOptions(property).map((option) => (
                       <option key={option} value={option}>
-                        {option}
+                        {property.type === "status" ? shownStatusName(option, t) : option}
                       </option>
                     ))}
                   </select>
                 ) : property?.type === "relation" ? (
                   <select
                     className="db-filterbar__select"
-                    aria-label={`Filter ${index + 1} value`}
+                    aria-label={t("Filter {index} value", { index: index + 1 })}
                     disabled={readOnly}
                     value={rule.value ?? ""}
                     onChange={(event) => updateRule(rule.id, { value: event.target.value })}
                   >
-                    <option value="">Any page</option>
+                    <option value="">{t("Any page")}</option>
                     {relationCandidates.map((page) => (
                       <option key={page.id} value={page.id}>
-                        {pageName(page) || "Untitled"}
+                        {pageName(page) || untitled}
                       </option>
                     ))}
                   </select>
@@ -219,7 +222,7 @@ export function DatabaseFilterBar({
                   <input
                     type="date"
                     className="db-filterbar__input"
-                    aria-label={`Filter ${index + 1} value`}
+                    aria-label={t("Filter {index} value", { index: index + 1 })}
                     disabled={readOnly}
                     value={rule.value ?? ""}
                     onChange={(event) => updateRule(rule.id, { value: event.target.value })}
@@ -229,8 +232,8 @@ export function DatabaseFilterBar({
                     type="text"
                     inputMode="decimal"
                     className="db-filterbar__input db-filterbar__input--number"
-                    aria-label={`Filter ${index + 1} value`}
-                    placeholder="Number…"
+                    aria-label={t("Filter {index} value", { index: index + 1 })}
+                    placeholder={t("Number…")}
                     disabled={readOnly}
                     value={rule.value ?? ""}
                     onChange={(event) => updateRule(rule.id, { value: event.target.value })}
@@ -239,8 +242,8 @@ export function DatabaseFilterBar({
                   <input
                     type="text"
                     className="db-filterbar__input"
-                    aria-label={`Filter ${index + 1} value`}
-                    placeholder="Value…"
+                    aria-label={t("Filter {index} value", { index: index + 1 })}
+                    placeholder={t("Value…")}
                     disabled={readOnly}
                     value={rule.value ?? ""}
                     onChange={(event) => updateRule(rule.id, { value: event.target.value })}
@@ -252,7 +255,7 @@ export function DatabaseFilterBar({
                 <button
                   type="button"
                   className="icon-btn icon-btn--sm"
-                  aria-label="Remove filter"
+                  aria-label={t("Remove filter")}
                   onClick={() => removeRule(rule.id)}
                 >
                   <X size={13} />
@@ -267,7 +270,7 @@ export function DatabaseFilterBar({
         {readOnly ? null : (
           <button type="button" className="db-filterbar__btn" onClick={addRule}>
             <Plus size={13} />
-            Add filter
+            {t("Add filter")}
           </button>
         )}
         {!readOnly && filters.rules.length > 0 ? (
@@ -279,14 +282,14 @@ export function DatabaseFilterBar({
               onCollapse();
             }}
           >
-            Clear
+            {t("Clear")}
           </button>
         ) : null}
         {filters.rules.length === 0 ? (
           <button
             type="button"
             className="icon-btn icon-btn--sm"
-            aria-label="Close filter bar"
+            aria-label={t("Close filter bar")}
             onClick={onCollapse}
           >
             <X size={13} />

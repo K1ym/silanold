@@ -27,6 +27,7 @@ import type {
   ViewSort,
 } from "../../core/types.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import type { WorkspaceDocument, WorkspaceMutation } from "../../platform/workspace-document.ts";
 import { ordersBetween } from "../editor/editor-commands.ts";
 import { databaseConvertible, databaseToBlocks } from "./convert.ts";
@@ -39,11 +40,10 @@ import {
   loadLimit,
   PROPERTY_LABELS,
   PROPERTY_TYPES,
-  propertyName,
   removeView,
-  viewKindLabel,
   withSorts,
 } from "./database-model.ts";
+import { shownName, shownPropertyName, shownViewKind, shownViewName } from "./database-labels.ts";
 import { GallerySettings } from "./DatabaseListGalleryCalendarViews.tsx";
 import { ViewIcon, type RowPlace } from "./DatabaseShared.tsx";
 import { PropertyIcon, TypeIcon } from "./properties.tsx";
@@ -116,6 +116,7 @@ export function DatabaseMenus({
   openRow(id: string, full?: boolean): void;
   moveRows(ids: string[], targetId: string, place: RowPlace, unsort: boolean): void;
 }) {
+  const t = useNotesT();
   const menuView =
     menu?.kind === "view" ? config.views.find((item) => item.id === menu.viewId) : undefined;
   const menuRow = menu?.kind === "row" ? allRows.find((row) => row.id === menu.rowId) : undefined;
@@ -126,14 +127,14 @@ export function DatabaseMenus({
         open={menu?.kind === "row" && Boolean(menuRow)}
         anchor={menu?.kind === "row" ? menu.anchor : null}
         placement="bottom-start"
-        label="Row"
+        label={t("Row")}
         onDismiss={() => setMenu(null)}
       >
         {menuRow ? (
-          <MenuList label="Row" autoFocus>
+          <MenuList label={t("Row")} autoFocus>
             <MenuItem
               icon={<Maximize2 size={16} />}
-              label="Open"
+              label={t("Open")}
               onSelect={() => {
                 setMenu(null);
                 openRow(menuRow.id);
@@ -142,7 +143,7 @@ export function DatabaseMenus({
             <MenuDivider />
             <MenuItem
               icon={<Trash2 size={16} />}
-              label="Delete"
+              label={t("Delete")}
               tone="danger"
               onSelect={() => {
                 setMenu(null);
@@ -160,20 +161,24 @@ export function DatabaseMenus({
         open={menu?.kind === "reorder"}
         anchor={menu?.kind === "reorder" ? menu.anchor : null}
         placement="bottom-start"
-        label="Sorted view"
+        label={t("Sorted view")}
         onDismiss={() => setMenu(null)}
       >
         {menu?.kind === "reorder" ? (
-          <MenuList label="Sorted view" autoFocus>
+          <MenuList label={t("Sorted view")} autoFocus>
             <MenuItem
               icon={<ArrowDownUp size={16} />}
-              label="Remove sort and move"
+              label={t("Remove sort and move")}
               onSelect={() => {
                 setMenu(null);
                 moveRows(menu.ids, menu.targetId, menu.place, true);
               }}
             />
-            <MenuItem icon={<X size={16} />} label="Keep sort" onSelect={() => setMenu(null)} />
+            <MenuItem
+              icon={<X size={16} />}
+              label={t("Keep sort")}
+              onSelect={() => setMenu(null)}
+            />
           </MenuList>
         ) : (
           <div />
@@ -185,7 +190,7 @@ export function DatabaseMenus({
         anchor={menu?.kind === "view" ? menu.anchor : null}
         placement="bottom-start"
         role="dialog"
-        label="View settings"
+        label={t("View settings")}
         onDismiss={() => setMenu(null)}
       >
         {menuView ? (
@@ -193,36 +198,36 @@ export function DatabaseMenus({
             {config.views.length > 1 ? (
               <input
                 className="view-menu__name"
-                value={menuView.name}
-                aria-label="View name"
+                value={shownName(menuView.name, t)}
+                aria-label={t("View name")}
                 data-history-field={`view:${menuView.id}`}
                 data-page-id={databaseId}
-                placeholder={viewKindLabel(menuView.kind)}
+                placeholder={shownViewKind(menuView.kind, t)}
                 onChange={(event) => saveView({ ...menuView, name: event.target.value })}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !imeComposing(event)) setMenu(null);
                 }}
               />
             ) : null}
-            <MenuList label="View settings" autoFocus={config.views.length <= 1}>
-              <div className="menu__section-title">Layout</div>
+            <MenuList label={t("View settings")} autoFocus={config.views.length <= 1}>
+              <div className="menu__section-title">{t("Layout")}</div>
               {VIEW_KINDS.map((kind) => (
                 <MenuItem
                   key={kind}
                   icon={<ViewIcon kind={kind} size={16} />}
-                  label={viewKindLabel(kind)}
+                  label={shownViewKind(kind, t)}
                   selected={menuView.kind === kind}
                   onSelect={() => changeLayout(menuView, kind)}
                 />
               ))}
               {menuView.kind === "board" && groupableProperties(properties).length > 1 ? (
                 <>
-                  <div className="menu__section-title">Group by</div>
+                  <div className="menu__section-title">{t("Group by")}</div>
                   {groupableProperties(properties).map((property) => (
                     <MenuItem
                       key={property.id}
                       icon={<PropertyIcon property={property} />}
-                      label={propertyName(property)}
+                      label={shownPropertyName(property, t)}
                       selected={boardProperty(menuView, properties)?.id === property.id}
                       onSelect={() => saveView({ ...menuView, group_by: property.id })}
                     />
@@ -232,14 +237,14 @@ export function DatabaseMenus({
               {menuView.kind === "calendar" &&
               properties.filter((property) => property.type === "date").length > 1 ? (
                 <>
-                  <div className="menu__section-title">Show by</div>
+                  <div className="menu__section-title">{t("Show by")}</div>
                   {properties
                     .filter((property) => property.type === "date")
                     .map((property) => (
                       <MenuItem
                         key={property.id}
                         icon={<PropertyIcon property={property} />}
-                        label={propertyName(property)}
+                        label={shownPropertyName(property, t)}
                         selected={calendarProperty(menuView, properties)?.id === property.id}
                         onSelect={() => saveView({ ...menuView, date_by: property.id })}
                       />
@@ -252,7 +257,7 @@ export function DatabaseMenus({
               <MenuDivider />
               <MenuItem
                 icon={<Copy size={16} />}
-                label="Duplicate view"
+                label={t("Duplicate view")}
                 onSelect={() => {
                   const copied = duplicateView(config, menuView.id, createId("view"));
                   if (!copied) return;
@@ -264,7 +269,7 @@ export function DatabaseMenus({
               {config.views.length > 1 ? (
                 <MenuItem
                   icon={<Trash2 size={16} />}
-                  label="Delete view"
+                  label={t("Delete view")}
                   tone="danger"
                   onSelect={() => {
                     const next = removeView(config, menuView.id);
@@ -276,7 +281,7 @@ export function DatabaseMenus({
               ) : (
                 <MenuItem
                   icon={<Plus size={16} />}
-                  label="Add a view"
+                  label={t("Add a view")}
                   onSelect={() => {
                     if (menu?.anchor) setMenu({ kind: "add-view", anchor: menu.anchor });
                   }}
@@ -286,7 +291,7 @@ export function DatabaseMenus({
               {menuView.kind === "table" ? (
                 <MenuItem
                   icon={<Minimize2 size={16} />}
-                  label="Minimal table"
+                  label={t("Minimal table")}
                   selected={Boolean(menuView.minimal)}
                   onSelect={() => saveView({ ...menuView, minimal: !menuView.minimal })}
                 />
@@ -294,7 +299,7 @@ export function DatabaseMenus({
               {variant === "inline" ? (
                 <MenuItem
                   icon={<ArrowUpRight size={16} />}
-                  label="Open as full page"
+                  label={t("Open as full page")}
                   onSelect={() => {
                     setMenu(null);
                     selectPage(databaseId);
@@ -303,7 +308,7 @@ export function DatabaseMenus({
               ) : null}
               {document
                 ? (() => {
-                    const convertible = databaseConvertible(document.state.pages, databaseId);
+                    const convertible = databaseConvertible(document.state.pages, databaseId, t);
                     const turn = async (as: "table" | "list") => {
                       setMenu(null);
                       if (!authorDisplayName) return;
@@ -323,6 +328,7 @@ export function DatabaseMenus({
                         },
                         { now: new Date().toISOString(), author: authorDisplayName },
                         ordersBetween,
+                        t,
                       );
                       if ("refusal" in done) toast(done.refusal, "error");
                       else commitWrites(done.mutations);
@@ -331,18 +337,18 @@ export function DatabaseMenus({
                     if (convertible.table && convertible.list) return null;
                     return (
                       <>
-                        <div className="menu__section-title">Turn into</div>
+                        <div className="menu__section-title">{t("Turn into")}</div>
                         {convertible.table ? null : (
                           <MenuItem
                             icon={<Table size={16} />}
-                            label="Table"
+                            label={t("Table")}
                             onSelect={() => void turn("table")}
                           />
                         )}
                         {convertible.list ? null : (
                           <MenuItem
                             icon={<List size={16} />}
-                            label="List"
+                            label={t("List")}
                             onSelect={() => void turn("list")}
                           />
                         )}
@@ -361,16 +367,16 @@ export function DatabaseMenus({
         open={menu?.kind === "views"}
         anchor={menu?.kind === "views" ? menu.anchor : null}
         placement="bottom-start"
-        label="Views"
+        label={t("Views")}
         onDismiss={() => setMenu(null)}
       >
-        <MenuList label="Views" autoFocus>
-          <div className="menu__section-title">Views</div>
+        <MenuList label={t("Views")} autoFocus>
+          <div className="menu__section-title">{t("Views")}</div>
           {config.views.map((item) => (
             <MenuItem
               key={item.id}
               icon={<ViewIcon kind={item.kind} size={16} />}
-              label={item.name || viewKindLabel(item.kind)}
+              label={shownViewName(item, t)}
               selected={item.id === view.id}
               onSelect={() => {
                 openView(item.id);
@@ -381,14 +387,14 @@ export function DatabaseMenus({
           <MenuDivider />
           <MenuItem
             icon={<SlidersHorizontal size={16} />}
-            label="Edit this view"
+            label={t("Edit this view")}
             onSelect={() => {
               if (menu?.anchor) setMenu({ kind: "view", viewId: view.id, anchor: menu.anchor });
             }}
           />
           <MenuItem
             icon={<Plus size={16} />}
-            label="Add a view"
+            label={t("Add a view")}
             onSelect={() => {
               if (menu?.anchor) setMenu({ kind: "add-view", anchor: menu.anchor });
             }}
@@ -400,16 +406,16 @@ export function DatabaseMenus({
         open={menu?.kind === "add-view"}
         anchor={menu?.kind === "add-view" ? menu.anchor : null}
         placement="bottom-start"
-        label="Add a view"
+        label={t("Add a view")}
         onDismiss={() => setMenu(null)}
       >
-        <MenuList label="Add a view" autoFocus>
-          <div className="menu__section-title">Add a view</div>
+        <MenuList label={t("Add a view")} autoFocus>
+          <div className="menu__section-title">{t("Add a view")}</div>
           {VIEW_KINDS.map((kind) => (
             <MenuItem
               key={kind}
               icon={<ViewIcon kind={kind} size={16} />}
-              label={viewKindLabel(kind)}
+              label={shownViewKind(kind, t)}
               onSelect={() => addView(kind)}
             />
           ))}
@@ -420,14 +426,14 @@ export function DatabaseMenus({
         open={menu?.kind === "sort"}
         anchor={menu?.kind === "sort" ? menu.anchor : null}
         placement="bottom-end"
-        label="Sort"
+        label={t("Sort")}
         onDismiss={() => setMenu(null)}
       >
         {sorts.length ? (
           <SortPanel sorts={sorts} columns={sortColumns} onChange={saveSorts} />
         ) : (
-          <MenuList label="Sort by" autoFocus>
-            <div className="menu__section-title">Sort by</div>
+          <MenuList label={t("Sort by")} autoFocus>
+            <div className="menu__section-title">{t("Sort by")}</div>
             {sortColumns.map((column) => (
               <MenuItem
                 key={column.id}
@@ -446,15 +452,15 @@ export function DatabaseMenus({
         open={menu?.kind === "load-limit"}
         anchor={menu?.kind === "load-limit" ? menu.anchor : null}
         placement="bottom-start"
-        label="Load limit"
+        label={t("Load limit")}
         onDismiss={() => setMenu(null)}
       >
-        <MenuList label="Load limit" autoFocus>
-          <div className="menu__section-title">Load limit</div>
+        <MenuList label={t("Load limit")} autoFocus>
+          <div className="menu__section-title">{t("Load limit")}</div>
           {LOAD_LIMITS.map((count) => (
             <MenuItem
               key={count}
-              label={`${count} pages`}
+              label={t("{count} pages", { count })}
               selected={loadLimit(view) === count}
               onSelect={() => {
                 saveView({ ...view, load_limit: count });
@@ -469,15 +475,15 @@ export function DatabaseMenus({
         open={menu?.kind === "property"}
         anchor={menu?.kind === "property" ? menu.anchor : null}
         placement="bottom-start"
-        label="Add property"
+        label={t("Add property")}
         onDismiss={() => setMenu(null)}
       >
-        <MenuList label="Property type" autoFocus>
+        <MenuList label={t("Property type")} autoFocus>
           {PROPERTY_TYPES.map((type) => (
             <MenuItem
               key={type}
               icon={<TypeIcon type={type} />}
-              label={PROPERTY_LABELS[type]}
+              label={t(PROPERTY_LABELS[type])}
               onSelect={() => addColumn(type, properties.length)}
             />
           ))}

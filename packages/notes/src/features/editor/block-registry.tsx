@@ -49,7 +49,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.text ?? [],
     canHaveChildren: true,
     placeholder: "Write something, or press ‘/’ for commands",
-    slash: { aliases: ["paragraph", "plain", "body"] },
+    slash: { aliases: ["paragraph", "plain", "body", "文本", "正文", "段落"] },
   },
   {
     kind: "heading1",
@@ -61,7 +61,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.heading1 ?? [],
     canHaveChildren: true,
     placeholder: "Heading 1",
-    slash: { aliases: ["h1", "title", "large heading"] },
+    slash: { aliases: ["h1", "title", "large heading", "标题", "一级标题", "大标题"] },
   },
   {
     kind: "heading2",
@@ -73,7 +73,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.heading2 ?? [],
     canHaveChildren: true,
     placeholder: "Heading 2",
-    slash: { aliases: ["h2", "section", "medium heading"] },
+    slash: { aliases: ["h2", "section", "medium heading", "标题", "二级标题"] },
   },
   {
     kind: "heading3",
@@ -85,7 +85,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.heading3 ?? [],
     canHaveChildren: true,
     placeholder: "Heading 3",
-    slash: { aliases: ["h3", "subheading", "small heading"] },
+    slash: { aliases: ["h3", "subheading", "small heading", "标题", "三级标题", "小标题"] },
   },
   {
     kind: "todo",
@@ -97,7 +97,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.todo ?? [],
     canHaveChildren: true,
     placeholder: "To-do",
-    slash: { aliases: ["checkbox", "task", "todo"] },
+    slash: { aliases: ["checkbox", "task", "todo", "待办", "任务", "清单"] },
   },
   {
     kind: "bullet",
@@ -109,7 +109,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.bullet ?? [],
     canHaveChildren: true,
     placeholder: "List",
-    slash: { aliases: ["list", "ul", "unordered"] },
+    slash: { aliases: ["list", "ul", "unordered", "列表", "无序列表", "项目符号"] },
   },
   {
     kind: "numbered",
@@ -121,7 +121,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.numbered ?? [],
     canHaveChildren: true,
     placeholder: "List",
-    slash: { aliases: ["ol", "ordered", "numbers"] },
+    slash: { aliases: ["ol", "ordered", "numbers", "列表", "有序列表", "编号"] },
   },
   {
     kind: "quote",
@@ -133,7 +133,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.quote ?? [],
     canHaveChildren: true,
     placeholder: "Empty quote",
-    slash: { aliases: ["blockquote", "cite"] },
+    slash: { aliases: ["blockquote", "cite", "引用"] },
   },
   {
     kind: "callout",
@@ -145,7 +145,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.callout ?? [],
     canHaveChildren: true,
     placeholder: "Callout",
-    slash: { aliases: ["note", "info", "aside"] },
+    slash: { aliases: ["note", "info", "aside", "提示", "标注", "提醒"] },
   },
   {
     kind: "code",
@@ -157,7 +157,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     shortcuts: BLOCK_SHORTCUTS.code ?? [],
     canHaveChildren: false,
     placeholder: "Code",
-    slash: { aliases: ["snippet", "pre", "fence"] },
+    slash: { aliases: ["snippet", "pre", "fence", "代码", "代码块"] },
   },
   {
     kind: "file",
@@ -178,7 +178,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     editable: false,
     shortcuts: BLOCK_SHORTCUTS.group ?? [],
     canHaveChildren: true,
-    slash: { aliases: ["block", "section", "thought"] },
+    slash: { aliases: ["block", "section", "thought", "分组", "组"] },
   },
   {
     // A sub-page shown in place, as the editor draws it (composite.ts): a
@@ -199,7 +199,9 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     editable: false,
     shortcuts: BLOCK_SHORTCUTS.table ?? [],
     canHaveChildren: false,
-    slash: { aliases: ["simple table", "grid", "cells", "rows", "columns", "spreadsheet"] },
+    slash: {
+      aliases: ["simple table", "grid", "cells", "rows", "columns", "spreadsheet", "表格"],
+    },
   },
   {
     kind: "divider",
@@ -208,7 +210,7 @@ export const BLOCK_DEFINITIONS: readonly BlockDefinition[] = [
     editable: false,
     shortcuts: BLOCK_SHORTCUTS.divider ?? [],
     canHaveChildren: false,
-    slash: { aliases: ["hr", "rule", "line", "separator"] },
+    slash: { aliases: ["hr", "rule", "line", "separator", "分割线", "分隔线"] },
   },
 ] as const;
 

@@ -188,15 +188,17 @@ function menuQuery(query: string, longest: number): boolean {
   return query.length <= longest && !/^[\s\u00a0]|[\s\u00a0]{2}|\n|\u2063/.test(query);
 }
 
-/** The `/` that opened the slash menu, and everything typed after it. A slash
- *  only counts at the start of the block or after whitespace, so a URL never
- *  opens the menu. The editor closes the menu itself once a space follows a
- *  query nothing answers to. */
+/** The `/` (or `、`, what a Chinese input method types for that key) that
+ *  opened the slash menu, and everything typed after it. It only counts at the
+ *  start of the block or after whitespace, so a URL never opens the menu. */
 export function slashQueryAt(text: string, caret: number): { from: number; query: string } | null {
   const head = text.slice(0, caret);
-  const from = head.lastIndexOf("/");
+  const opener = (mark: string) => {
+    const at = head.lastIndexOf(mark);
+    return at === 0 || (at > 0 && /[\s\u00a0]/.test(head.charAt(at - 1))) ? at : -1;
+  };
+  const from = Math.max(opener("/"), opener("、"));
   if (from < 0) return null;
-  if (from > 0 && !/[\s\u00a0]/.test(head.charAt(from - 1))) return null;
   const query = head.slice(from + 1);
   if (!menuQuery(query, 32)) return null;
   return { from, query };
