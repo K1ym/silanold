@@ -15,6 +15,7 @@ import {
   pickAutoDefaultSilanModel,
   recommendSilanChatModels,
   resolveSilanModelDraft,
+  resolveSilanModelEndpointDisplay,
   sanitizeModelTestError,
   selectAllSilanModels,
   setDefaultSilanModel,
@@ -381,3 +382,16 @@ describe("Silan model display helpers", () => {
     expect(formatEndpointDisplay("https://api.openai.com/v1", true)).toBe("api.openai.com/v1");
   });
 });
+
+describe("resolveSilanModelEndpointDisplay", () => {
+  it.each([
+    ["https://api.openai.com/v1", { providerLabel: "OpenAI", host: null }],
+    ["https://api.anthropic.com", { providerLabel: "Anthropic", host: null }],
+    ["http://localhost:11434/v1", { providerLabel: "Ollama", host: null }],
+    ["http://127.0.0.1:18082/v1", { providerLabel: null, host: "127.0.0.1:18082" }],
+    ["", { providerLabel: null, host: null }],
+  ])("shows %j as %j", (baseUrl, expected) => {
+    expect(resolveSilanModelEndpointDisplay(baseUrl)).toEqual(expected);
+  });
+});
+
