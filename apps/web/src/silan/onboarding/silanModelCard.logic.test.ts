@@ -394,4 +394,3 @@ describe("resolveSilanModelEndpointDisplay", () => {
     expect(resolveSilanModelEndpointDisplay(baseUrl)).toEqual(expected);
   });
 });
-

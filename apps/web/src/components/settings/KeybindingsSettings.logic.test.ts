@@ -450,4 +450,3 @@ describe("KeybindingsSettings.logic", () => {
     expect(described).not.toMatch(/&&|\|\||!/);
   });
 });
-

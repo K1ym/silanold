@@ -60,7 +60,9 @@ export function getProviderStatusKey(provider: ServerProvider | undefined): Prov
 const PROVIDER_MESSAGE_GUIDANCE: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /^Codex CLI is not authenticated\. Run `codex login` and try again\.?$/i,
-    msg("Codex is not signed in yet. Run codex login in a terminal on this device, then check again."),
+    msg(
+      "Codex is not signed in yet. Run codex login in a terminal on this device, then check again.",
+    ),
   ],
   [
     /^Claude Code is not authenticated\. Run `claude auth login` and try again\.?$/i,
@@ -111,7 +113,9 @@ export function getProviderSummary(
       detail:
         localizeProviderMessage(provider.message, resolve) ??
         resolve(
-          msg("This coding tool is not installed on this device yet. Install it, then check again."),
+          msg(
+            "This coding tool is not installed on this device yet. Install it, then check again.",
+          ),
         ),
     };
   }

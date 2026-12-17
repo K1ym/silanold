@@ -5,9 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createSilanHerLabelFormatters } from "./silanHerLabels";
 
 const gt = ((text: string, values: Record<string, unknown> = {}) =>
-  text.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key]))) as ReturnType<
-  typeof useGT
->;
+  text.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key]))) as ReturnType<typeof useGT>;
 
 const labels = createSilanHerLabelFormatters(gt, {
   globalLabel: "Global",

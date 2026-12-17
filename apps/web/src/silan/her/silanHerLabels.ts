@@ -168,7 +168,8 @@ export function createSilanHerLabelFormatters(
         belief: gt("Beliefs & values", { $context: "silan blocked inference category" }),
         thirdParty: gt("Notes about others", { $context: "silan blocked inference category" }),
       };
-      const category = categoryLabels[item.ruleKey.slice("inference:".length) as SilanInferenceCategory];
+      const category =
+        categoryLabels[item.ruleKey.slice("inference:".length) as SilanInferenceCategory];
       if (category) return gt("{category} · Not inferred", { category, ...ctx });
     }
     if ((silanWorkingRuleKeys as ReadonlyArray<string>).includes(item.ruleKey)) {
