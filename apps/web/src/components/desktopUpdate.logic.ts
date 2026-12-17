@@ -234,6 +234,32 @@ export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
   );
 }
 
+export function localizeDesktopUpdateMessage(
+  rawMessage: string | null | undefined,
+  resolve: MessageResolver = m,
+): string | null {
+  const trimmed = rawMessage?.trim();
+  if (!trimmed) return null;
+  switch (trimmed) {
+    case "Automatic updates are not available in this build.":
+      return resolve(msg("Automatic updates are not available in this build."));
+    case "Automatic updates are not available because no update feed is configured.":
+      return resolve(
+        msg("Automatic updates are not available because no update feed is configured."),
+      );
+    case "Automatic updates are only available in packaged production builds.":
+      return resolve(msg("Automatic updates are only available in packaged production builds."));
+    case "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.":
+      return resolve(msg("Automatic updates are disabled by a local environment setting."));
+    case "Automatic updates are disabled on this machine.":
+      return resolve(msg("Automatic updates are disabled on this machine."));
+    case "Automatic updates on Linux require the AppImage or the .deb package.":
+      return resolve(msg("Automatic updates on Linux require the AppImage or the .deb package."));
+    default:
+      return trimmed;
+  }
+}
+
 /** `managedDenial` is this machine's policy refusing updates (`managedUpdatesDenial`); it wins. */
 export function getDesktopUpdateDisabledReason(
   state: Pick<DesktopUpdateState, "enabled" | "status" | "message"> | null,
@@ -243,7 +269,8 @@ export function getDesktopUpdateDisabledReason(
   if (managedDenial !== undefined) return managedDenial;
   if (!state || (state.enabled && state.status !== "disabled")) return null;
   return (
-    state.message?.trim() || resolve(msg("Automatic updates are not available in this build."))
+    localizeDesktopUpdateMessage(state.message, resolve) ??
+    resolve(msg("Automatic updates are not available in this build."))
   );
 }
 

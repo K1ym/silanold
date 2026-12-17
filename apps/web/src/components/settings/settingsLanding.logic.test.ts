@@ -69,7 +69,7 @@ describe("settingsLanding.logic", () => {
       groups: SETTINGS_NAV_GROUPS,
       hasConnectedEnvironment: false,
     });
-    // Machines & system (/settings/connections) and Interface & interaction (/settings/appearance) come first.
+    // Connections, data & about (/settings/connections) and General & models (/settings/appearance) come first.
     expect(disconnectedOrder.slice(0, 2).map((group) => group.paths[0])).toEqual([
       "/settings/connections",
       "/settings/appearance",

@@ -107,8 +107,7 @@ export function SilanMemorySidePanel({
       (item.scopeKind === "space" && item.scopeId === spaceId) ||
       (item.scopeKind === "conversation" && item.scopeId === conversationId),
   );
-  const labels = createSilanHerLabelFormatters({
-    gt,
+  const labels = createSilanHerLabelFormatters(gt, {
     globalLabel: gt("All spaces", { $context: "silan memory side panel global scope" }),
     botNameById: new Map(),
     spacesById,

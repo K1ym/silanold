@@ -258,6 +258,19 @@ import { silanAppShell } from "./SilanShell";
 import { SilanSidebarList } from "./SilanSidebarList";
 
 describe("SilanSidebarList", () => {
+  it("shows static loading rows instead of the empty state while the computer is still connecting", async () => {
+    setup({ status: "loading" });
+    await using screen = await render(
+      <SidebarProvider defaultOpen>
+        <SilanSidebarList />
+      </SidebarProvider>,
+      { router: "/silan" },
+    );
+
+    expect(screen.container.querySelector("[data-silan-sidebar-loading]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-silan-no-spaces]")).toBeNull();
+  });
+
   it("hides Pinned when empty, renders compact Bots header with + creation menu, and routes bot creation", async () => {
     setup();
     await using screen = await render(

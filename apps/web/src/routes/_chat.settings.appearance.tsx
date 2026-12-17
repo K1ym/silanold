@@ -7,8 +7,8 @@ import { SettingsPageContainer } from "../components/settings/settingsLayout";
 function SettingsAppearanceRoute() {
   return (
     <SettingsPageContainer>
-      <AppearanceSettingsPanel />
       <DisplaySettingsSection />
+      <AppearanceSettingsPanel />
     </SettingsPageContainer>
   );
 }

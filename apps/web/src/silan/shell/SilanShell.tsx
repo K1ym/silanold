@@ -394,7 +394,7 @@ function SilanSidebarFooter() {
         aria-current={settingsActive ? "page" : undefined}
         onClick={handleSettingsClick}
         className={cn(
-          "relative flex h-7.5 w-full items-center gap-2.5 rounded-md px-2.5 text-xs leading-5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          "relative flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-silan-nav outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
           settingsActive
             ? "bg-silan-row-on font-medium text-foreground"
             : "font-normal text-muted-foreground",

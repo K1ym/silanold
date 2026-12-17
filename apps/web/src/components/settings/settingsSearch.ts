@@ -104,7 +104,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Code & Git"),
   "/settings/general": msg("General & notifications"),
-  "/settings/appearance": msg("Appearance & typography"),
+  "/settings/appearance": msg("General & appearance"),
   "/settings/chat": msg("Interaction & notifications"),
   "/settings/diffs": msg("Code & Git"),
   "/settings/keybindings": msg("Shortcuts"),
@@ -138,38 +138,38 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/access": msg("Sharing & access", { $context: "settings navigation item" }),
 };
 
-/** Sidebar order (Silan streamlined settings: 4 groups, 11 items; About Silan sits in the bottom version footer). */
+/** Sidebar order: 4 groups with a one-line plain subtitle; About Silan sits in the bottom version footer. */
 export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   readonly heading: string;
+  readonly subtitle?: string;
   readonly headingHidden?: true;
   readonly pinned?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 }> = [
   {
-    heading: msg("Silan & Bots"),
+    heading: msg("General & models", { $context: "settings navigation group" }),
+    subtitle: msg("Language, look, the model Silan uses, and shortcuts"),
     paths: [
+      "/settings/appearance",
       "/settings/silan-model",
-      "/settings/providers",
-      "/settings/delegation",
-      "/settings/usage",
+      "/settings/chat",
+      "/settings/keybindings",
     ],
   },
   {
-    heading: msg("Interface & interaction"),
-    paths: ["/settings/appearance", "/settings/chat", "/settings/keybindings"],
+    heading: msg("Bots, permissions & safety", { $context: "settings navigation group" }),
+    subtitle: msg("What Bots may do, saved credentials, and spending"),
+    paths: ["/settings/delegation", "/settings/secrets", "/settings/usage"],
   },
   {
-    heading: msg("Workspace & dev"),
-    paths: ["/settings/projects"],
+    heading: msg("Extensions & coding tools", { $context: "settings navigation group" }),
+    subtitle: msg("Coding assistants and code folders"),
+    paths: ["/settings/providers", "/settings/projects"],
   },
   {
-    heading: msg("Machines & system"),
-    paths: [
-      "/settings/connections",
-      "/settings/secrets",
-      "/settings/maintenance",
-      "/settings/archived",
-    ],
+    heading: msg("Connections, data & about", { $context: "settings navigation group" }),
+    subtitle: msg("Other devices, upkeep, and archived items"),
+    paths: ["/settings/connections", "/settings/maintenance", "/settings/archived"],
   },
 ];
 
@@ -973,6 +973,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "open-source-licenses",
     title: msg("Open source licenses"),
     to: "/settings/about",
+    targetId: "silan-acknowledgements",
   },
   {
     id: "keybindings",
@@ -1132,7 +1133,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "silan-acknowledgements",
-    title: msg("Open-source license & acknowledgements"),
+    title: msg("Open source & acknowledgements"),
     to: "/settings/about",
     searchTerms: [msg("open source mit license credits acknowledgements notices")],
   },

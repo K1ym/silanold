@@ -10,6 +10,7 @@ import { ArrowUpRightIcon, ChevronDownIcon, Code2Icon } from "lucide-react";
 import { PierreEntryIcon } from "../../components/chat/PierreEntryIcon";
 import { SilanWorkGitHandoffPanel } from "../../components/silan/SilanWorkGitHandoffPanel";
 import { SilanChurnSpark, SilanPinnedCodeLens } from "../../components/silan/viz";
+import { Checkbox } from "../../components/ui/checkbox";
 import { Input } from "../../components/ui/input";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { useRenderedAppearance } from "../../hooks/useTheme";
@@ -200,6 +201,7 @@ export function SilanInboxCardItem({
   onOpenTopicById,
   onExecuteMutation,
   onWorkUpdated,
+  batchSelect,
 }: {
   readonly environmentId: EnvironmentId;
   readonly card: SilanInboxCard;
@@ -223,6 +225,8 @@ export function SilanInboxCardItem({
     returnNote?: string,
   ) => void;
   readonly onWorkUpdated: (updated: SilanWork) => void;
+  /** Present when this request can be allowed together with others from the same source. */
+  readonly batchSelect?: { readonly checked: boolean; readonly onToggle: () => void } | undefined;
 }) {
   const gt = useGT();
   const appearance = useRenderedAppearance();
@@ -351,6 +355,19 @@ export function SilanInboxCardItem({
           onSelect();
         }}
       >
+        {batchSelect ? (
+          <span
+            data-silan-inb-batch-check=""
+            className="flex size-7 shrink-0 items-center justify-center"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <Checkbox
+              checked={batchSelect.checked}
+              onCheckedChange={() => batchSelect.onToggle()}
+              aria-label={gt("Select “{title}” to allow together", { title: card.title })}
+            />
+          </span>
+        ) : null}
         <div className="min-w-0 flex-1">
           <div data-silan-inb-card-title="">
             {card.credentialRequest ? card.credentialRequest.label : card.title}

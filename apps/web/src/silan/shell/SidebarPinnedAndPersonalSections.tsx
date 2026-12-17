@@ -129,7 +129,7 @@ export function SidebarPinnedSection({
 
   return (
     <section aria-label={pinnedSectionLabel} data-silan-sidebar-pinned="" className="mb-2">
-      <div className="flex h-6 items-center ps-2.5 pe-1 py-0.5 text-2xs leading-3.75 font-medium text-muted-foreground">
+      <div className="flex h-8 items-center ps-2.5 pe-1 text-2xs leading-3.75 font-medium text-muted-foreground">
         <button
           type="button"
           aria-expanded={!pinnedCollapsed}
@@ -160,7 +160,7 @@ export function SidebarPinnedSection({
                   data-silan-row=""
                   data-silan-pinned-item={item.key}
                   data-selected={isSelected ? "" : undefined}
-                  className="group/row relative flex min-h-7.5 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+                  className="group/row relative flex min-h-8 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
                 >
                   <button
                     type="button"
@@ -178,12 +178,12 @@ export function SidebarPinnedSection({
                       <MessageSquareIcon
                         aria-hidden="true"
                         strokeWidth={1.6}
-                        className="size-3.75 shrink-0 text-muted-foreground/80"
+                        className="size-3.75 shrink-0 text-muted-foreground"
                       />
                     )}
                     <span
                       className={cn(
-                        "min-w-0 flex-1 truncate text-xs leading-5",
+                        "min-w-0 flex-1 truncate text-silan-nav",
                         isSelected
                           ? "font-medium text-foreground"
                           : "text-muted-foreground group-hover/row:text-foreground",
@@ -195,7 +195,7 @@ export function SidebarPinnedSection({
                   <span className={sidebarRowHoverRevealClass}>
                     <SidebarIconBtnTooltip label={sidebarUnpinLabel}>
                       <Button
-                        size="icon-xs"
+                        size="icon-sm"
                         variant="ghost-muted"
                         aria-label={sidebarUnpinLabel}
                         onClick={() => onTogglePinTopic(item.conversationId)}
@@ -221,7 +221,7 @@ export function SidebarPinnedSection({
                   aria-current={isSelected ? "page" : undefined}
                   onClick={() => onOpenNote(item.note.id)}
                   className={cn(
-                    "group/row relative flex min-h-7.5 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-start text-xs leading-5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
+                    "group/row relative flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-start text-silan-nav outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
                     isSelected ? "font-medium text-foreground" : "text-muted-foreground",
                   )}
                 >
@@ -245,7 +245,7 @@ export function SidebarPinnedSection({
                 aria-current={isSelected ? "page" : undefined}
                 onClick={() => onGoToBot(item.bot.id)}
                 className={cn(
-                  "group/row relative flex min-h-7.5 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-start text-xs leading-5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
+                  "group/row relative flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-start text-silan-nav outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
                   isSelected ? "font-medium text-foreground" : "text-muted-foreground",
                 )}
               >
@@ -354,7 +354,7 @@ export function SidebarPersonalTopicsSection({
         </button>
         <SidebarIconBtnTooltip label={gt("New topic")}>
           <Button
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost-muted"
             aria-label={gt("New topic")}
             onClick={onStartLooseTopic}
@@ -390,12 +390,12 @@ export function SidebarPersonalTopicsSection({
                   <MessageSquareIcon
                     aria-hidden="true"
                     strokeWidth={1.6}
-                    className="size-3.5 shrink-0 text-muted-foreground/75"
+                    className="size-3.5 shrink-0 text-muted-foreground"
                   />
                 )}
                 <span
                   className={cn(
-                    "min-w-0 flex-1 truncate text-xs leading-5",
+                    "min-w-0 flex-1 truncate text-silan-nav",
                     isSelectedTopic
                       ? "font-medium text-foreground"
                       : "text-muted-foreground group-hover/row:text-foreground",
@@ -408,7 +408,7 @@ export function SidebarPersonalTopicsSection({
                     aria-hidden="true"
                     strokeWidth={1.5}
                     data-silan-fork-cue=""
-                    className="size-3 shrink-0 text-muted-foreground/70"
+                    className="size-3 shrink-0 text-muted-foreground"
                   />
                 ) : null}
               </button>
@@ -420,7 +420,7 @@ export function SidebarPersonalTopicsSection({
                 data-silan-row=""
                 data-silan-loose-topic={topic.id}
                 data-selected={isSelectedTopic ? "" : undefined}
-                className="group/row relative flex min-h-7.5 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+                className="group/row relative flex min-h-8 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
               >
                 {forkTooltip ? (
                   <Tooltip>
@@ -437,7 +437,7 @@ export function SidebarPersonalTopicsSection({
                       <MenuTrigger
                         render={
                           <Button
-                            size="icon-xs"
+                            size="icon-sm"
                             variant="ghost-muted"
                             aria-label={gt("More actions for {name}", {
                               name: displayTitle,
@@ -476,7 +476,7 @@ export function SidebarPersonalTopicsSection({
             <button
               type="button"
               onClick={onToggleShowAllOtherTopics}
-              className="flex h-7 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-xs text-muted-foreground tabular-nums hover:bg-silan-row hover:text-foreground"
+              className="flex h-8 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-silan-nav text-muted-foreground tabular-nums hover:bg-silan-row hover:text-foreground"
             >
               {showAllOtherTopics
                 ? gt("Show fewer topics")

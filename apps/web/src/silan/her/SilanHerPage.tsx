@@ -185,7 +185,7 @@ function SilanHerConnectedView({
   }
 
   const globalLabel = gt("Global", { $context: "silan her space scope" });
-  const labels = createSilanHerLabelFormatters({ gt, globalLabel, botNameById, spacesById });
+  const labels = createSilanHerLabelFormatters(gt, { globalLabel, botNameById, spacesById });
 
   const mem = useSilanHerMemoryController({
     environmentId,

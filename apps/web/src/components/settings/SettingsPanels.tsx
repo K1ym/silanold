@@ -2,7 +2,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
-import { PRIVACY_POLICY_URL } from "../../legalLinks";
+import {
+  PRIVACY_POLICY_URL,
+  SILAN_ACKNOWLEDGEMENTS_URL,
+  SILAN_LICENSE_URL,
+} from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -47,6 +51,7 @@ import {
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   isDesktopUpdateButtonDisabled,
+  localizeDesktopUpdateMessage,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
 import { openDesktopUpdateReleaseNotes } from "../../components/desktopUpdate.toast";
@@ -91,6 +96,7 @@ import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -287,7 +293,7 @@ function AboutVersionSection() {
               title: gt("Could not check for updates"),
               description:
                 updatesDenial ??
-                result.state.message ??
+                localizeDesktopUpdateMessage(result.state.message, resolveMessage) ??
                 gt("Automatic updates are not available in this build."),
             }),
           );
@@ -566,7 +572,7 @@ export function DisplaySettingsSection() {
     : SYSTEM_LANGUAGE;
 
   return (
-    <SettingsSection id="display" title={gt("Display")}>
+    <SettingsSection id="display" title={gt("Language & time")}>
       <SettingsRow
         {...setting("language")}
         description={<T>System default follows your browser or OS language.</T>}
@@ -583,32 +589,21 @@ export function DisplaySettingsSection() {
           ) : null
         }
         control={
-          <Select
-            value={languageValue}
-            onValueChange={(value) => {
-              if (value) {
-                updateSettings({ language: value });
-              }
+          <ToggleGroup
+            aria-label={gt("Language")}
+            variant="segmented"
+            value={[languageValue]}
+            onValueChange={(next) => {
+              if (next[0]) updateSettings({ language: next[0] });
             }}
           >
-            <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Language")}>
-              <SelectValue>
-                {languageValue === SYSTEM_LANGUAGE
-                  ? m(TIMESTAMP_FORMAT_LABELS.locale)
-                  : nativeLanguageName(languageValue)}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem hideIndicator value={SYSTEM_LANGUAGE}>
-                {m(TIMESTAMP_FORMAT_LABELS.locale)}
-              </SelectItem>
-              {SUPPORTED_LOCALES.map((locale) => (
-                <SelectItem hideIndicator key={locale} value={locale}>
-                  {nativeLanguageName(locale)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+            <Toggle value={SYSTEM_LANGUAGE}>{m(TIMESTAMP_FORMAT_LABELS.locale)}</Toggle>
+            {SUPPORTED_LOCALES.map((locale) => (
+              <Toggle key={locale} value={locale}>
+                {nativeLanguageName(locale)}
+              </Toggle>
+            ))}
+          </ToggleGroup>
         }
       />
       <SettingsRow
@@ -2061,22 +2056,24 @@ export function AboutSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="credits-licenses" title={gt("Open-source licenses & acknowledgements")}>
+      <SettingsSection id="credits-licenses" title={gt("Open source")}>
         <SettingsRow
-          id={setting("silan-acknowledgements").id}
-          title={gt("Open-source license & acknowledgements")}
+          {...setting("silan-acknowledgements")}
           description={gt(
-            "Silan is open-source software under the MIT License. Read the license terms and acknowledgements.",
+            "Silan is open-source software under the MIT License. See the license, the people and projects it builds on, and notices for bundled dependencies.",
           )}
           control={
             <div className="flex flex-wrap items-center gap-2">
               <Button
+                render={<a href={SILAN_LICENSE_URL} target="_blank" rel="noreferrer noopener" />}
+                size="sm"
+                variant="outline"
+              >
+                <T>MIT License</T>
+              </Button>
+              <Button
                 render={
-                  <a
-                    href="https://github.com/K1ym/Silan/blob/main/docs/acknowledgements.md"
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  />
+                  <a href={SILAN_ACKNOWLEDGEMENTS_URL} target="_blank" rel="noreferrer noopener" />
                 }
                 size="sm"
                 variant="outline"
@@ -2084,32 +2081,13 @@ export function AboutSettingsPanel() {
                 <T>Acknowledgements</T>
               </Button>
               <Button
-                render={
-                  <a
-                    href="https://github.com/K1ym/Silan/blob/main/LICENSE"
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  />
-                }
+                render={<Link to="/settings/open-source-licenses" />}
                 size="sm"
                 variant="outline"
               >
-                <T>MIT License</T>
+                <T>Third-party notices</T>
               </Button>
             </div>
-          }
-        />
-        <SettingsRow
-          {...setting("open-source-licenses")}
-          description={gt("Notices for dependencies, fonts, woodblock assets, and bundled tools.")}
-          control={
-            <Button
-              render={<Link to="/settings/open-source-licenses" />}
-              size="sm"
-              variant="outline"
-            >
-              <T>View licenses</T>
-            </Button>
           }
         />
       </SettingsSection>

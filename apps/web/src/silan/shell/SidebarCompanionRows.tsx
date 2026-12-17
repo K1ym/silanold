@@ -126,7 +126,7 @@ export function SidebarBotRow({
       <SilanCompanionAvatar avatar={bot.avatar} diameterPx={18} state={bot.ringState} />
       <span
         className={cn(
-          "min-w-0 flex-1 truncate text-xs leading-5",
+          "min-w-0 flex-1 truncate text-silan-nav",
           isSelected
             ? "font-medium text-foreground"
             : bot.ringState !== "idle"
@@ -159,7 +159,7 @@ export function SidebarBotRow({
       data-silan-bot-row={bot.id}
       data-selected={isSelected ? "" : undefined}
       data-now-linked={isNowLinked ? "" : undefined}
-      className="group/row relative flex min-h-7.5 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+      className="group/row relative flex min-h-8 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
     >
       {tooltipText ? (
         <Tooltip>
@@ -181,7 +181,7 @@ export function SidebarBotRow({
               <MenuTrigger
                 render={
                   <Button
-                    size="icon-xs"
+                    size="icon-sm"
                     variant="ghost-muted"
                     aria-label={gt("More actions for {name}", { name: bot.name })}
                     disabled={pendingActionKey !== null}
@@ -285,7 +285,7 @@ export function SidebarGroupRow({
       data-silan-row=""
       data-silan-group-row={group.id}
       data-selected={isSelected ? "" : undefined}
-      className="group/row relative flex min-h-7.5 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+      className="group/row relative flex min-h-8 items-center gap-1 px-2.5 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
     >
       <button
         type="button"
@@ -300,7 +300,7 @@ export function SidebarGroupRow({
         />
         <span
           className={cn(
-            "min-w-0 flex-1 truncate text-xs leading-5",
+            "min-w-0 flex-1 truncate text-silan-nav",
             isSelected
               ? "font-medium text-foreground"
               : "text-muted-foreground group-hover/row:text-foreground",
@@ -318,7 +318,7 @@ export function SidebarGroupRow({
             <MenuTrigger
               render={
                 <Button
-                  size="icon-xs"
+                  size="icon-sm"
                   variant="ghost-muted"
                   aria-label={gt("More actions for {name}", { name: group.title })}
                   disabled={pendingActionKey !== null}

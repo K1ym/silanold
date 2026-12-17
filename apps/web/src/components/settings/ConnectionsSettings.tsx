@@ -149,6 +149,7 @@ import {
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 import { SilanConnectSettingsBanner } from "./SilanConnectSettingsBanner";
+import { resolveSilanEnvironmentDisplayLabel } from "../../silan/shell/silanMachineLabel.logic";
 import {
   type ConnectDeviceRevokeRequest,
   RevokeConnectDeviceDialog,
@@ -1428,8 +1429,18 @@ function ConnectionsSettingsContent({
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
-              accessEnvironment?.label ??
-              (desktopBridge ? gt("This machine") : gt("Primary computer"))
+              accessEnvironment
+                ? resolveSilanEnvironmentDisplayLabel(
+                    {
+                      rawLabel: accessEnvironment.label,
+                      isPrimary: isPrimaryAccess,
+                      isDesktopApp: Boolean(desktopBridge),
+                    },
+                    { thisComputer: gt("This computer"), thisMachine: gt("This machine") },
+                  )
+                : desktopBridge
+                  ? gt("This machine")
+                  : gt("Primary computer")
             }
             icon={
               <EnvironmentMachineIcon

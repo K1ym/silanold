@@ -14,7 +14,7 @@ import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "r
 
 import { SilanConfirmDialog } from "../../components/silan/SilanConfirmDialog";
 import { showSilanUndoToast } from "../../components/silan/silanUndoToast";
-import { Button, InlineButton } from "../../components/ui/button";
+import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -356,7 +356,10 @@ export default function SilanNotesIndexView({
               data-silan-notes-filter-tabs=""
               className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap"
             >
-              {SILAN_NOTES_INDEX_VIEWS.map((item) => (
+              {/* Empty filters stay hidden until they hold something, except the one in use. */}
+              {SILAN_NOTES_INDEX_VIEWS.filter(
+                (item) => item === "all" || item === view || counts[item] > 0,
+              ).map((item) => (
                 <button
                   key={item}
                   type="button"
@@ -495,12 +498,23 @@ export default function SilanNotesIndexView({
               ) : null}
             </div>
           ) : visible.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-10 text-center">
-              <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+            <div
+              data-silan-notes-empty=""
+              className="flex flex-col items-center gap-2 py-10 text-center"
+            >
+              <p className="text-silan-heading font-medium text-foreground">{emptyMessage}</p>
+              {view === "all" && counts.all === 0 ? (
+                <p className="max-w-100 text-sm text-muted-foreground">
+                  <T>
+                    Notes are documents you and Silan can both edit. Everything here is searchable
+                    with ⌘K.
+                  </T>
+                </p>
+              ) : null}
               {view === "all" && canWrite ? (
-                <InlineButton tone="default" onClick={() => createNote("document")}>
+                <Button size="sm" onClick={() => createNote("document")}>
                   <T>New note</T>
-                </InlineButton>
+                </Button>
               ) : null}
             </div>
           ) : (

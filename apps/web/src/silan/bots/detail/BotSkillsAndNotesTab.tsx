@@ -28,6 +28,7 @@ import {
   buildSkillNoteBlockEditMutation,
   extractSkillNoteBlockPlainText,
   shouldSubmitBotSkillNoteKeyDown,
+  skillNoteBlockRepeatsInstructions,
 } from "../botState.logic";
 
 export function BotSkillsAndNotesTab({
@@ -60,7 +61,14 @@ export function BotSkillsAndNotesTab({
       (block): block is Extract<SilanNoteBlock, { data: SilanNoteBlockData }> =>
         block.data !== null,
     )
-    .sort((left, right) => left.data.order - right.data.order);
+    .sort((left, right) => left.data.order - right.data.order)
+    .filter(
+      (block) =>
+        !skillNoteBlockRepeatsInstructions(
+          extractSkillNoteBlockPlainText(block.data),
+          bot.instructions,
+        ),
+    );
 
   const handleEnsureNote = async () => {
     if (submitting) return;

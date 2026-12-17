@@ -54,7 +54,7 @@ function HeaderIconTooltip({ label, children }: { label: string; children: React
 
 function toolRowClass(active: boolean): string {
   return cn(
-    "relative flex h-7.5 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-start text-xs leading-5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-40",
+    "relative flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-start text-silan-nav outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-40",
     active ? "bg-silan-row-on font-medium text-foreground" : "font-normal text-muted-foreground",
   );
 }
@@ -302,7 +302,7 @@ export function SilanSidebarHeader({
           {!isNoComputer ? (
             <HeaderIconTooltip label={newTopicLabel}>
               <Button
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost-muted"
                 aria-label={newTopicLabel}
                 disabled={noComputerConnected}
@@ -315,7 +315,7 @@ export function SilanSidebarHeader({
           {isMobile ? (
             <HeaderIconTooltip label={closeSidebarLabel}>
               <Button
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost-muted"
                 aria-label={closeSidebarLabel}
                 onClick={() => setOpenMobile(false)}
@@ -326,7 +326,7 @@ export function SilanSidebarHeader({
           ) : (
             <HeaderIconTooltip label={toggleSidebarLabel}>
               <Button
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost-muted"
                 aria-label={gt("Toggle main sidebar")}
                 onClick={toggleSidebar}
@@ -353,7 +353,7 @@ export function SilanSidebarHeader({
         >
           <SearchIcon aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.6} />
           <span className="min-w-0 flex-1 truncate">{searchLabel}</span>
-          <kbd className="ms-auto shrink-0 font-sans text-2xs text-muted-foreground/70">
+          <kbd className="ms-auto shrink-0 font-sans text-2xs text-muted-foreground">
             {searchShortcutLabel}
           </kbd>
         </button>

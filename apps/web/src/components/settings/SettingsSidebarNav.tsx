@@ -501,12 +501,15 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       <h3
         id={`settings-nav-group-${index}`}
         className={cn(
-          "px-2.5 pt-1 pb-0.5 text-2xs text-sidebar-muted-foreground/85",
+          "px-2.5 pt-1 text-xs font-medium text-sidebar-muted-foreground",
           group.headingHidden && "sr-only",
         )}
       >
         {m(group.heading)}
       </h3>
+      {group.subtitle && !group.headingHidden ? (
+        <p className="px-2.5 pb-0.5 text-2xs text-sidebar-muted-foreground">{m(group.subtitle)}</p>
+      ) : null}
       {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
         <SidebarMenu>

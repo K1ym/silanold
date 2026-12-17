@@ -75,16 +75,16 @@ describe("searchSettings", () => {
 
   it("exposes the standalone Credentials page while keeping external 1Password providers hidden when secrets feature is disabled", () => {
     expect(SETTINGS_NAV_GROUPS.flatMap((group) => group.paths)).toEqual([
-      "/settings/silan-model",
-      "/settings/providers",
-      "/settings/delegation",
-      "/settings/usage",
       "/settings/appearance",
+      "/settings/silan-model",
       "/settings/chat",
       "/settings/keybindings",
+      "/settings/delegation",
+      "/settings/secrets",
+      "/settings/usage",
+      "/settings/providers",
       "/settings/projects",
       "/settings/connections",
-      "/settings/secrets",
       "/settings/maintenance",
       "/settings/archived",
     ]);
@@ -248,7 +248,7 @@ describe("searchSettings", () => {
       ["7-day usage", "silan-usage"],
       ["Feedback", "silan-feedback"],
       ["Anonymous usage telemetry", "silan-telemetry"],
-      ["Open-source license & acknowledgements", "silan-acknowledgements"],
+      ["Open source & acknowledgements", "silan-acknowledgements"],
       ["Network proxy", "network-proxy"],
       ["proxy", "network-proxy"],
     ] as const) {

@@ -114,7 +114,7 @@ export function SidebarBotsAndGroupsSection({
       <IconBtnTooltip label={gt("Add bot or group")}>
         <MenuTrigger
           render={
-            <Button size="icon-xs" variant="ghost-muted" aria-label={gt("Add bot or group")} />
+            <Button size="icon-sm" variant="ghost-muted" aria-label={gt("Add bot or group")} />
           }
         >
           <PlusIcon strokeWidth={1.5} />
@@ -131,7 +131,7 @@ export function SidebarBotsAndGroupsSection({
   if (companionEntries.length === 0) {
     return (
       <section aria-label={botsLabel} data-silan-sidebar-companions="">
-        <div className="flex h-6.5 items-center ps-2.5 pe-1 pt-2.5 pb-0.5 text-2xs leading-3.75 font-medium text-muted-foreground">
+        <div className="flex h-9 items-center ps-2.5 pe-1 pt-1 text-2xs leading-3.75 font-medium text-muted-foreground">
           <span className="truncate">{botsLabel}</span>
           <span className="flex-1" />
           {addMenuControl}
@@ -236,7 +236,7 @@ export function SidebarBotsAndGroupsSection({
             <button
               type="button"
               onClick={onToggleShowAllCompanions}
-              className="flex h-7 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-xs text-muted-foreground tabular-nums hover:bg-silan-row hover:text-foreground"
+              className="flex h-8 w-full cursor-pointer items-center rounded-md px-2.5 text-start text-silan-nav text-muted-foreground tabular-nums hover:bg-silan-row hover:text-foreground"
             >
               {showAllCompanions
                 ? gt("Show fewer")

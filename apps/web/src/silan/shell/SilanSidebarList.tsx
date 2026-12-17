@@ -199,6 +199,7 @@ export function SilanSidebarList() {
     assignConversationToSpace,
     setSpaceStatus,
     updateSpaceMeta,
+    isPending: spacesPending,
   } = useSilanSpacesState(environmentId);
 
   const envReady = environmentId !== null && selection.status === "ready";
@@ -514,6 +515,7 @@ export function SilanSidebarList() {
   const groupBadgeWord = gt("Group", { $context: "silan group breadcrumb" });
 
   const visibleSpaceRows = [...activeSpaces, ...settledSpaces];
+  const spacesLoading = spacesPending || selection.status === "loading";
   const liveSetAsideSpaces =
     environmentId === null
       ? []
@@ -602,6 +604,7 @@ export function SilanSidebarList() {
         pinnedCollapsed={pinnedCollapsed}
         pinnedTopicIdSet={pinnedTopicIdSet}
         visibleSpaceRows={visibleSpaceRows}
+        spacesLoading={spacesLoading}
         spaceGroupsBySpaceId={spaceGroupsBySpaceId}
         spaceNotesBySpaceId={spaceNotesBySpaceId}
         groupMetaById={groupMetaById}

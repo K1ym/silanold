@@ -751,6 +751,32 @@ export function extractSkillNoteBlockPlainText(block: SilanNoteBlockData): strin
   return block.content.map(extractInlineNoteText).join("").trim();
 }
 
+const normalizeInstructionText = (text: string) =>
+  text
+    .replace(/^[\s>*#\-•\d.)]+/u, "")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLowerCase();
+
+/**
+ * True when a skill-note paragraph only repeats the Bot's standing instructions, which the
+ * page already shows above the note; it would otherwise render the same rules twice.
+ */
+export function skillNoteBlockRepeatsInstructions(
+  blockText: string,
+  instructions: string,
+): boolean {
+  const block = normalizeInstructionText(blockText);
+  if (block.length === 0) return false;
+  const whole = normalizeInstructionText(instructions);
+  if (whole.length === 0) return false;
+  if (block === whole) return true;
+  return instructions
+    .split(/\n+/u)
+    .map(normalizeInstructionText)
+    .some((paragraph) => paragraph.length > 0 && paragraph === block);
+}
+
 export function buildBotInstructionsUpdateChange(input: {
   readonly botId: SilanBotId;
   readonly expectedRevision: SilanRevision;

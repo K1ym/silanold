@@ -45,6 +45,7 @@ import {
   type SilanModelPresetId,
   type SilanModelValidationError,
 } from "./silanModelCard.logic";
+import { describeSilanModelProbeFailure } from "./silanModelProbeError.logic";
 import "./silanOnboarding.css";
 
 export type SilanModelPingState =
@@ -283,9 +284,10 @@ export function SilanModelCard({
       return;
     }
 
-    const detail = sanitizeModelTestError(
-      formatEnvironmentQueryError(result.cause),
-      keyResolution.rawKey,
+    const detail = describeSilanModelProbeFailure(
+      sanitizeModelTestError(formatEnvironmentQueryError(result.cause), keyResolution.rawKey),
+      {},
+      m,
     );
     setFetchError(detail);
     setManualInputOpen(true);
@@ -349,9 +351,10 @@ export function SilanModelCard({
         return;
       }
 
-      const detail = sanitizeModelTestError(
-        formatEnvironmentQueryError(result.cause),
-        keyResolution.rawKey,
+      const detail = describeSilanModelProbeFailure(
+        sanitizeModelTestError(formatEnvironmentQueryError(result.cause), keyResolution.rawKey),
+        { modelId: candidate },
+        m,
       );
       updatePing({ status: "failed", detail });
       setFetchError(detail);
@@ -413,9 +416,10 @@ export function SilanModelCard({
       return;
     }
 
-    const detail = sanitizeModelTestError(
-      formatEnvironmentQueryError(result.cause),
-      keyResolution.rawKey,
+    const detail = describeSilanModelProbeFailure(
+      sanitizeModelTestError(formatEnvironmentQueryError(result.cause), keyResolution.rawKey),
+      { modelId: draft.model.trim() },
+      m,
     );
     updatePing({ status: "failed", detail });
   };

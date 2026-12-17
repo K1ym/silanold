@@ -94,10 +94,10 @@ it.each([1280, 390])("names each group by a heading outside it at %ipx wide", as
   await using _screen = await renderNav();
 
   for (const name of [
-    "Silan & Bots",
-    "Interface & interaction",
-    "Workspace & dev",
-    "Machines & system",
+    "General & models",
+    "Bots, permissions & safety",
+    "Extensions & coding tools",
+    "Connections, data & about",
   ]) {
     const heading = page.getByRole("heading", { name, level: 3 });
     await expect.element(heading).toBeInTheDocument();

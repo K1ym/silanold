@@ -22,3 +22,25 @@ export function resolveSilanMachineDisplayLabel(
   if (isOpaqueMachineHostname(trimmed)) return fallback;
   return trimmed;
 }
+
+/**
+ * The name shown for an environment in primary UI: the desktop app's own backend is
+ * "This computer"; other environments keep their name unless it is an opaque hostname.
+ */
+export function resolveSilanEnvironmentDisplayLabel(
+  input: {
+    readonly rawLabel: string | null | undefined;
+    readonly isPrimary: boolean;
+    readonly isDesktopApp: boolean;
+  },
+  labels: { readonly thisComputer: string; readonly thisMachine: string },
+): string {
+  if (input.isPrimary && input.isDesktopApp) return labels.thisComputer;
+  return resolveSilanMachineDisplayLabel(input.rawLabel, labels.thisMachine);
+}
+
+/** The last folder name of a path, for showing a mount without the machine's full path. */
+export function silanFolderDisplayName(rawPath: string): string {
+  const parts = rawPath.trim().replace(/\\/gu, "/").split("/").filter(Boolean);
+  return parts.at(-1) ?? "";
+}

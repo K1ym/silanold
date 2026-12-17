@@ -20,13 +20,16 @@ export interface SilanHerLabelFormatters {
   readonly formatSuppressionLabel: (item: SilanMemorySuppression) => string;
 }
 
-export function createSilanHerLabelFormatters(input: {
-  readonly gt: ReturnType<typeof useGT>;
-  readonly globalLabel: string;
-  readonly botNameById: ReadonlyMap<string, string>;
-  readonly spacesById: ReadonlyMap<SilanSpaceId, { readonly title: string }>;
-}): SilanHerLabelFormatters {
-  const { gt, globalLabel, botNameById, spacesById } = input;
+// `gt` stays a direct parameter: GT's extractor only finds strings on a `useGT`-typed binding.
+export function createSilanHerLabelFormatters(
+  gt: ReturnType<typeof useGT>,
+  input: {
+    readonly globalLabel: string;
+    readonly botNameById: ReadonlyMap<string, string>;
+    readonly spacesById: ReadonlyMap<SilanSpaceId, { readonly title: string }>;
+  },
+): SilanHerLabelFormatters {
+  const { globalLabel, botNameById, spacesById } = input;
 
   const formatKindLabel = (kind: SilanMemoryEntryKind): string => {
     switch (kind) {

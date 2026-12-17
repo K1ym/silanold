@@ -33,7 +33,9 @@ export function SilanInboxCalmEmptyState({
       <p className="max-w-115 text-sm leading-6 text-muted-foreground tabular-nums">
         {completedTodayCount > 0
           ? gt("All {count} items handled today.", { count: completedTodayCount })
-          : gt("No pending approvals, proposals, or reviews.")}
+          : gt(
+              "When Silan or a Bot needs your go-ahead, the request waits here. Nothing needs you right now.",
+            )}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-4">
         <button

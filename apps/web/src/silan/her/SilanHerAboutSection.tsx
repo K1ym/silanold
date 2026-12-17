@@ -238,7 +238,10 @@ export function SilanHerAboutSection(props: SilanHerAboutSectionProps) {
           <T context="silan her empty title">Nothing recorded yet</T>
         </h2>
         <p className="max-w-100 text-sm leading-5.5 text-muted-foreground">
-          <T context="silan her empty desc">Memories and rules will appear here.</T>
+          <T context="silan her empty desc">
+            What you ask Silan to remember, and how you like things done, shows up here. You can
+            edit or forget any entry.
+          </T>
         </p>
         {canMutateMemory ? (
           <Button

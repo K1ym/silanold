@@ -20,12 +20,15 @@ const STATUS_DOT_CLASS: Readonly<Record<SilanSpaceStatus, string>> = {
 };
 
 export function SilanSpaceHeaderAndProgress({
+  hideProgress = false,
   space,
   spaceRingState,
   onUpdateGoal,
   onSetStatus,
   onSaveProgress,
 }: {
+  /** A brand-new space shows its starter card instead of an empty progress block. */
+  readonly hideProgress?: boolean;
   readonly space: SilanSpaceRecord;
   readonly spaceRingState: "idle" | "work" | "wait";
   readonly onUpdateGoal: (spaceId: SilanSpaceId, goal: string) => Promise<void>;
@@ -49,6 +52,11 @@ export function SilanSpaceHeaderAndProgress({
     completed: gt("Done", { $context: "silan space status" }),
     abandoned: gt("Set aside", { $context: "silan space status" }),
   };
+
+  // New spaces seed their status with the goal; the header already shows the goal.
+  const progressRepeatsGoal =
+    space.progress.whereWeAre.trim() === "" ||
+    space.progress.whereWeAre.trim() === space.goal.trim();
 
   const beginEditProgress = () => {
     setWhereDraft(space.progress.whereWeAre);
@@ -153,127 +161,136 @@ export function SilanSpaceHeaderAndProgress({
         </Menu>
       </header>
 
-      <section
-        aria-label={gt("Progress")}
-        data-silan-space-progress=""
-        className="space-y-2 border-t border-border/50 pt-3"
-      >
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 font-medium text-foreground">
-            <span>
-              <T>Progress</T>
-            </span>
-            <span className="font-normal text-muted-foreground tabular-nums">
-              · {formatDayAwareTimestamp(space.progress.updatedAt, "locale")}
-            </span>
+      {hideProgress ? null : (
+        <section
+          aria-label={gt("Progress")}
+          data-silan-space-progress=""
+          className="space-y-2 border-t border-border/50 pt-3"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-medium text-foreground">
+              <span>
+                <T>Progress</T>
+              </span>
+              <span className="font-normal text-muted-foreground tabular-nums">
+                · {formatDayAwareTimestamp(space.progress.updatedAt, "locale")}
+              </span>
+            </div>
+            {!editingProgress ? (
+              <InlineButton tone="muted" onClick={beginEditProgress}>
+                <T context="silan space progress">Revise</T>
+              </InlineButton>
+            ) : null}
           </div>
-          {!editingProgress ? (
-            <InlineButton tone="muted" onClick={beginEditProgress}>
-              <T context="silan space progress">Revise</T>
-            </InlineButton>
-          ) : null}
-        </div>
 
-        {editingProgress ? (
-          <div className="space-y-2.5 text-xs">
-            <div>
-              <label className="mb-1 block text-muted-foreground">
-                <T context="silan space progress status">Status</T>
-              </label>
-              <Textarea
-                rows={2}
-                value={whereDraft}
-                onChange={(event) => setWhereDraft(event.target.value)}
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {editingProgress ? (
+            <div className="space-y-2.5 text-xs">
               <div>
                 <label className="mb-1 block text-muted-foreground">
-                  <T context="silan space progress blockers">Blockers</T>
+                  <T context="silan space progress status">Status</T>
                 </label>
-                <Input
-                  size="sm"
-                  value={blockedDraft}
-                  onChange={(event) => setBlockedDraft(event.target.value)}
-                  placeholder={gt("No blockers noted")}
+                <Textarea
+                  rows={2}
+                  value={whereDraft}
+                  onChange={(event) => setWhereDraft(event.target.value)}
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-muted-foreground">
-                  <T context="silan space progress next">Next</T>
-                </label>
-                <Input
-                  size="sm"
-                  value={nextStepDraft}
-                  onChange={(event) => setNextStepDraft(event.target.value)}
-                  placeholder={gt("Next", { $context: "silan space progress next" })}
-                />
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-muted-foreground">
+                    <T context="silan space progress blockers">Blockers</T>
+                  </label>
+                  <Input
+                    size="sm"
+                    value={blockedDraft}
+                    onChange={(event) => setBlockedDraft(event.target.value)}
+                    placeholder={gt("No blockers noted")}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-muted-foreground">
+                    <T context="silan space progress next">Next</T>
+                  </label>
+                  <Input
+                    size="sm"
+                    value={nextStepDraft}
+                    onChange={(event) => setNextStepDraft(event.target.value)}
+                    placeholder={gt("Next", { $context: "silan space progress next" })}
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setEditingProgress(false)}
+                >
+                  <T>Cancel</T>
+                </Button>
+                <Button type="button" size="xs" onClick={() => void handleSaveProgress()}>
+                  <T>Save progress</T>
+                </Button>
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() => setEditingProgress(false)}
-              >
-                <T>Cancel</T>
-              </Button>
-              <Button type="button" size="xs" onClick={() => void handleSaveProgress()}>
-                <T>Save progress</T>
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <dl className="space-y-1.5 text-xs leading-relaxed">
-            <div className="flex items-baseline gap-2.5">
-              <dt className="flex w-16 shrink-0 items-center gap-1.5 text-muted-foreground">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-                <T context="silan space progress status">Status</T>
-              </dt>
-              <dd className="min-w-0 flex-1 font-normal text-foreground">
-                {space.progress.whereWeAre}
-              </dd>
-            </div>
-            <div className="flex items-baseline gap-2.5">
-              <dt className="flex w-16 shrink-0 items-center gap-1.5 text-muted-foreground">
-                <span
-                  aria-hidden="true"
+          ) : (
+            <dl className="space-y-1.5 text-xs leading-relaxed">
+              <div className="flex items-baseline gap-2.5">
+                <dt className="flex w-16 shrink-0 items-center gap-1.5 text-muted-foreground">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+                  <T context="silan space progress status">Status</T>
+                </dt>
+                <dd
                   className={cn(
-                    "size-1.5 rounded-full",
-                    space.progress.blockedOn ? "bg-silan-ochre" : "bg-border",
+                    "min-w-0 flex-1 font-normal",
+                    progressRepeatsGoal ? "text-muted-foreground" : "text-foreground",
                   )}
-                />
-                <T context="silan space progress blockers">Blockers</T>
-              </dt>
-              <dd
-                className={cn(
-                  "min-w-0 flex-1 font-normal",
-                  space.progress.blockedOn
-                    ? "text-silan-ochre-foreground"
-                    : "text-muted-foreground",
-                )}
-              >
-                {space.progress.blockedOn || gt("No blockers noted")}
-              </dd>
-            </div>
-            {space.progress.nextStep ? (
+                >
+                  {progressRepeatsGoal
+                    ? gt("No progress noted yet", { $context: "silan space progress status" })
+                    : space.progress.whereWeAre}
+                </dd>
+              </div>
               <div className="flex items-baseline gap-2.5">
                 <dt className="flex w-16 shrink-0 items-center gap-1.5 text-muted-foreground">
                   <span
                     aria-hidden="true"
-                    className="size-1.5 rounded-full bg-muted-foreground/70"
+                    className={cn(
+                      "size-1.5 rounded-full",
+                      space.progress.blockedOn ? "bg-silan-ochre" : "bg-border",
+                    )}
                   />
-                  <T context="silan space progress next">Next</T>
+                  <T context="silan space progress blockers">Blockers</T>
                 </dt>
-                <dd className="min-w-0 flex-1 font-normal text-foreground">
-                  {space.progress.nextStep}
+                <dd
+                  className={cn(
+                    "min-w-0 flex-1 font-normal",
+                    space.progress.blockedOn
+                      ? "text-silan-ochre-foreground"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {space.progress.blockedOn || gt("No blockers noted")}
                 </dd>
               </div>
-            ) : null}
-          </dl>
-        )}
-      </section>
+              {space.progress.nextStep ? (
+                <div className="flex items-baseline gap-2.5">
+                  <dt className="flex w-16 shrink-0 items-center gap-1.5 text-muted-foreground">
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 rounded-full bg-muted-foreground/70"
+                    />
+                    <T context="silan space progress next">Next</T>
+                  </dt>
+                  <dd className="min-w-0 flex-1 font-normal text-foreground">
+                    {space.progress.nextStep}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+          )}
+        </section>
+      )}
     </div>
   );
 }

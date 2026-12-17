@@ -356,7 +356,7 @@ export function SilanUsageStackedChartCard({
 
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground whitespace-nowrap">
-                <T>Total turns</T>
+                <T>Reply turns</T>
               </div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
                 <span
@@ -375,7 +375,7 @@ export function SilanUsageStackedChartCard({
           <>
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground whitespace-nowrap">
-                {gt("{period} net spend", { period: periodLabel })}
+                {gt("{period} estimated spend", { period: periodLabel })}
               </div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
                 <span
@@ -431,7 +431,7 @@ export function SilanUsageStackedChartCard({
 
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground whitespace-nowrap">
-                <T>Total turns</T>
+                <T>Reply turns</T>
               </div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
                 <span
@@ -452,6 +452,14 @@ export function SilanUsageStackedChartCard({
           </>
         )}
       </div>
+
+      <p data-silan-usage-estimate-note="" className="text-2xs text-muted-foreground">
+        <T>
+          Amounts are estimates from each provider's published per-token prices, or your reference
+          prices, and can differ from your bill. A reply turn is one answer from Silan or a Bot; one
+          turn can make several API requests.
+        </T>
+      </p>
 
       {summary.mode === "token-only" ? (
         <div className="flex items-start gap-2.5 rounded-lg bg-silan-mist px-3.5 py-2.5 text-xs text-foreground">

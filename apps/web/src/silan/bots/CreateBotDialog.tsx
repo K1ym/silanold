@@ -34,6 +34,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSilanSpaces } from "../spaces/silanSpacesQuery";
+import { BotEnableRecap } from "./BotEnableRecap";
 import { BUILTIN_BOT_AVATAR_PRESETS, normalizeBotAvatarSeed } from "./botAssets";
 import { extractBotCommandErrorMessage, silanBots, useSilanBotWorkspace } from "./botOperations";
 import {
@@ -732,6 +733,18 @@ export function CreateBotDialog({
                 }
               />
             )}
+
+            {mode !== "silan" || proposalBot ? (
+              <BotEnableRecap
+                name={name}
+                role={visibleSpaceRows[0]?.role ?? "member"}
+                spaceTitles={visibleSpaceRows.flatMap((row) => {
+                  const title = spaces.find((space) => space.id === row.spaceId)?.title;
+                  return title ? [title] : [];
+                })}
+                temporary={tenancy === "temporary"}
+              />
+            ) : null}
 
             {displayedErrorMessage ? (
               <p role="alert" className="text-xs text-destructive">

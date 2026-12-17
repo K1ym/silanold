@@ -482,9 +482,14 @@ export function SettingsMobileIndex() {
             <>
               {orderedGroups.map((group) => (
                 <section key={group.heading} className="space-y-1.5">
-                  <h2 className="px-1.5 text-2xs font-medium text-muted-foreground">
-                    {m(group.heading)}
-                  </h2>
+                  <div className="px-1.5">
+                    <h2 className="text-xs font-medium text-muted-foreground">
+                      {m(group.heading)}
+                    </h2>
+                    {group.subtitle ? (
+                      <p className="text-2xs text-muted-foreground">{m(group.subtitle)}</p>
+                    ) : null}
+                  </div>
                   <div className="divide-y divide-border/60 overflow-hidden rounded-xl bg-(--silan-side-panel) ring-1 ring-inset ring-border/60">
                     {group.paths.map((to) => {
                       const available =

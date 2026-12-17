@@ -62,6 +62,8 @@ import { SilanSpaceGitTopology } from "./SilanSpaceGitTopology";
 import { SilanSpaceHeaderAndProgress } from "./SilanSpaceHeader";
 import { SilanSpaceLiveWorksSection } from "./SilanSpaceLiveWorksSection";
 import { SilanCreateSpaceDialog, SilanSpaceMountDialog } from "./SilanSpaceMountDialog";
+import { resolveSilanSpaceMounts } from "./silanSpaceMounts.logic";
+import { isFreshSilanSpace, SilanSpaceStarterCard } from "./SilanSpaceStarterCard";
 import {
   SilanSpaceMountStrip,
   SpaceCompanionsAndMountsSection,
@@ -69,7 +71,6 @@ import {
   SpaceNotesSection,
   SpaceTopicsSection,
   SpaceWorkflowsSection,
-  type ResolvedSpaceMount,
 } from "./SilanSpaceSections";
 import { partitionSpaceLiveWorks, resolveSilanSpaceRingState } from "./silanSpaceLiveWorks.logic";
 import {
@@ -315,13 +316,11 @@ export function SilanSpacePage({
     );
   }
 
-  const mountableById = new Map(mountableProjects.map((project) => [project.projectId, project]));
-  const resolvedMounts: ReadonlyArray<ResolvedSpaceMount> = space.mounts.map((mount) => {
-    const fallbackProject = mountableById.get(mount.projectId);
-    const title = mount.label ?? mount.repoTitle ?? fallbackProject?.title ?? mount.projectId;
-    const workspaceRoot = mount.workspaceRoot ?? fallbackProject?.workspaceRoot ?? "";
-    return { mount, projectId: mount.projectId, title, workspaceRoot };
-  });
+  const resolvedMounts = resolveSilanSpaceMounts(
+    space.mounts,
+    mountableProjects,
+    gt("Folder", { $context: "silan space mount" }),
+  );
 
   const allPendingCredRequests =
     syncedPendingCredentialRequests.length > 0
@@ -545,6 +544,14 @@ export function SilanSpacePage({
     (item) => item.credential.name,
   );
 
+  const freshSpace = isFreshSilanSpace({
+    topicCount: spaceTopics.length,
+    noteCount: spaceNotes.length,
+    mountCount: resolvedMounts.length,
+    botCount: spaceBots.length,
+    workCount: spaceWorks.length,
+  });
+
   return (
     <>
       <SidebarInset
@@ -647,6 +654,7 @@ export function SilanSpacePage({
           <div className="px-5 pt-5 pb-8 sm:px-10 sm:pt-7 sm:pb-10 lg:px-14">
             <div className="mx-auto w-full max-w-160 space-y-6">
               <SilanSpaceHeaderAndProgress
+                hideProgress={freshSpace}
                 space={space}
                 spaceRingState={spaceRingState}
                 onUpdateGoal={async (id, goal) => {
@@ -682,7 +690,16 @@ export function SilanSpacePage({
                 />
               ) : null}
 
+              {freshSpace ? (
+                <SilanSpaceStarterCard
+                  onStartTopic={focusSpaceComposer}
+                  onCreateNote={() => void handleCreateSpaceNote()}
+                  onMountFolder={() => setMountDialogOpen(true)}
+                />
+              ) : null}
+
               <nav
+                hidden={freshSpace}
                 aria-label={gt("Space sections")}
                 data-silan-space-tabs=""
                 data-h-scroll-fade=""
@@ -708,7 +725,7 @@ export function SilanSpacePage({
                 })}
               </nav>
 
-              {activeTab === "overview" ? (
+              {freshSpace ? null : activeTab === "overview" ? (
                 <div className="space-y-7">
                   {workSupported && spaceWorks.length > 0 ? (
                     <>

@@ -542,6 +542,13 @@ function NewTopicHeader({ compact = false }: { readonly compact?: boolean }) {
           {greeting}
         </h1>
       </div>
+      {compact ? null : (
+        <p data-silan-nt-hint="" className="mt-1.5 text-sm text-muted-foreground">
+          {gt("Type a question or a task below. Use @ to bring in a Bot.", {
+            $context: "silan empty stage hint",
+          })}
+        </p>
+      )}
     </div>
   );
 }

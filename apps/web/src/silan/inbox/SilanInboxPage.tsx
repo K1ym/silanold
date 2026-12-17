@@ -41,6 +41,7 @@ import {
   useMinuteNow,
 } from "../shell/silanShellState";
 import { useSilanSpaces } from "../spaces/silanSpacesQuery";
+import { SilanInboxBatchBar } from "./SilanInboxBatchBar";
 import { SilanInboxCardItem } from "./SilanInboxCardItem";
 import { SilanInboxCalmEmptyState, SilanInboxFooterStrip } from "./SilanInboxEmptyAndFooter";
 import {
@@ -56,6 +57,7 @@ import {
 } from "./silanInbox.logic";
 import { formatInboxKindLabel } from "./silanInboxLabels";
 import { useSilanInboxActions } from "./useSilanInboxActions";
+import { useSilanInboxBatch } from "./useSilanInboxBatch";
 import "./silanInbox.css";
 
 const noCapability = Atom.make(false);
@@ -286,6 +288,12 @@ function SilanInboxConnectedView({
     });
   };
 
+  const batch = useSilanInboxBatch({
+    environmentId,
+    cards: view.visibleCards,
+    onRefreshWorks: () => ownerWorksQuery.refresh(),
+  });
+
   const {
     displayedCards,
     busyCardKey,
@@ -306,7 +314,7 @@ function SilanInboxConnectedView({
   } = useSilanInboxActions({
     environmentId,
     explicitEnvironmentId,
-    visibleCards: view.visibleCards,
+    visibleCards: view.visibleCards.filter((card) => !batch.hiddenKeys.has(card.key)),
     cardElementsRef,
     onNavigate: (args) => void navigate(args as never),
     onOpenConversation: openConversation,
@@ -656,6 +664,18 @@ function SilanInboxConnectedView({
                     </p>
                   ) : null}
 
+                  <SilanInboxBatchBar
+                    group={batch.selection.group}
+                    selectedCount={batch.selection.cardKeys.length}
+                    busy={batch.busy}
+                    feedback={batch.feedback}
+                    onApprove={() => void batch.approveSelected()}
+                    onSelectAll={batch.selectWholeGroup}
+                    onClear={batch.clear}
+                    onUndo={() => void batch.undo()}
+                    onDismissFeedback={batch.dismissFeedback}
+                  />
+
                   {displayedCards.length === 0 ? (
                     <div className="py-11 text-center text-sm text-muted-foreground">
                       <p>
@@ -728,6 +748,14 @@ function SilanInboxConnectedView({
                                   void executeMutation(cardKey, mutation, note)
                                 }
                                 onWorkUpdated={() => ownerWorksQuery.refresh()}
+                                batchSelect={
+                                  batch.batchableKeys.has(card.key)
+                                    ? {
+                                        checked: batch.selection.cardKeys.includes(card.key),
+                                        onToggle: () => batch.toggle(card.key),
+                                      }
+                                    : undefined
+                                }
                               />
                             ))}
                           </section>

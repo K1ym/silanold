@@ -103,6 +103,8 @@ export interface SidebarSpacesSectionProps {
   readonly pinnedCollapsed: boolean;
   readonly pinnedTopicIdSet: ReadonlySet<string>;
   readonly visibleSpaceRows: ReadonlyArray<SilanSidebarSpaceRow>;
+  /** Spaces are still loading (cold start or reconnect); never show the empty state yet. */
+  readonly spacesLoading: boolean;
   readonly spaceGroupsBySpaceId: ReadonlyMap<string, ReadonlyArray<SilanSidebarGroupRow>>;
   readonly spaceNotesBySpaceId: ReadonlyMap<string, SilanSidebarSpaceNotesBucket>;
   readonly groupMetaById: ReadonlyMap<
@@ -173,6 +175,7 @@ export function SidebarSpacesSection({
   pinnedCollapsed,
   pinnedTopicIdSet,
   visibleSpaceRows,
+  spacesLoading,
   spaceGroupsBySpaceId,
   spaceNotesBySpaceId,
   groupMetaById,
@@ -239,12 +242,12 @@ export function SidebarSpacesSection({
       />
 
       <section aria-label={gt("Spaces")} data-silan-sidebar-spaces="">
-        <div className="flex h-6 items-center ps-2.5 pe-1 py-0.5 text-2xs leading-3.75 font-medium text-muted-foreground">
+        <div className="flex h-8 items-center ps-2.5 pe-1 text-2xs leading-3.75 font-medium text-muted-foreground">
           <span>{gt("Spaces")}</span>
           <span className="flex-1" />
           <IconBtnTooltip label={gt("New space")}>
             <Button
-              size="icon-xs"
+              size="icon-sm"
               variant="ghost-muted"
               aria-label={gt("New space")}
               onClick={() => onOpenNewSpace(null)}
@@ -254,7 +257,9 @@ export function SidebarSpacesSection({
           </IconBtnTooltip>
         </div>
 
-        {visibleSpaceRows.length === 0 ? (
+        {visibleSpaceRows.length === 0 && spacesLoading ? (
+          <SidebarLoadingRows label={gt("Loading spaces…")} />
+        ) : visibleSpaceRows.length === 0 ? (
           <p
             data-silan-no-spaces=""
             className="px-2.5 py-1 text-xs leading-relaxed text-muted-foreground"
@@ -312,7 +317,7 @@ export function SidebarSpacesSection({
                 </span>
                 <span
                   className={cn(
-                    "min-w-0 flex-1 truncate text-xs leading-5",
+                    "min-w-0 flex-1 truncate text-silan-nav",
                     isSelected ? "font-medium text-foreground" : "text-foreground",
                     (space.status === "completed" || space.status === "abandoned") &&
                       "text-muted-foreground",
@@ -341,7 +346,7 @@ export function SidebarSpacesSection({
                       aria-label={gt("Toggle items in {space}", { space: space.title })}
                       aria-expanded={expanded}
                       onClick={() => onToggleSpaceExpand(space.id)}
-                      className="grid size-5 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset outline-none"
+                      className="relative grid size-5 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset outline-none"
                     >
                       <ChevronRightIcon
                         aria-hidden="true"
@@ -368,7 +373,7 @@ export function SidebarSpacesSection({
                         <MenuTrigger
                           render={
                             <Button
-                              size="icon-xs"
+                              size="icon-sm"
                               variant="ghost-muted"
                               aria-label={gt("More actions for {name}", {
                                 name: space.title,
@@ -427,13 +432,13 @@ export function SidebarSpacesSection({
                           data-silan-row=""
                           data-silan-group-row={spaceGroup.id}
                           data-selected={isGroupSelected ? "" : undefined}
-                          className="group/row relative flex h-7.5 items-center rounded-md px-2 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
+                          className="group/row relative flex h-8 items-center rounded-md px-2 hover:bg-silan-row data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on"
                         >
                           <button
                             type="button"
                             aria-current={isGroupSelected ? "page" : undefined}
                             onClick={() => onGoToGroup(spaceGroup.id)}
-                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start text-xs leading-4.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-start text-silan-nav outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                           >
                             <SilanGroupAvatar
                               front={spaceGroup.frontAvatar}
@@ -485,7 +490,7 @@ export function SidebarSpacesSection({
                           aria-current={isChildSelected ? "page" : undefined}
                           onClick={() => onChildJump(child)}
                           className={cn(
-                            "flex h-7.5 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs leading-4.5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
+                            "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-silan-nav outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
                             isChildSelected
                               ? "font-medium text-foreground"
                               : "text-muted-foreground",
@@ -528,7 +533,7 @@ export function SidebarSpacesSection({
                               aria-hidden="true"
                               strokeWidth={1.5}
                               data-silan-fork-cue=""
-                              className="size-3 shrink-0 text-muted-foreground/70 transition-opacity duration-(--silan-dur-press,120ms) ease-out"
+                              className="size-3 shrink-0 text-muted-foreground transition-opacity duration-(--silan-dur-press,120ms) ease-out"
                             />
                           ) : null}
                         </button>
@@ -556,7 +561,7 @@ export function SidebarSpacesSection({
                           aria-current={isNoteSelected ? "page" : undefined}
                           onClick={() => onOpenNote(note.id)}
                           className={cn(
-                            "flex h-7.5 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-xs leading-4.5 outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
+                            "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-start text-silan-nav outline-none hover:bg-silan-row hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-selected:bg-silan-row-on data-selected:hover:bg-silan-row-on",
                             isNoteSelected
                               ? "font-medium text-foreground"
                               : "text-muted-foreground",
@@ -593,7 +598,7 @@ export function SidebarSpacesSection({
               type="button"
               aria-expanded={setAsideExpanded}
               onClick={onToggleSetAsideExpanded}
-              className="flex h-7.5 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:bg-silan-row hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 text-silan-nav text-muted-foreground transition-colors hover:bg-silan-row hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
               <span className="inline-flex min-w-0 items-center gap-1.5">
                 <ChevronRightIcon
@@ -632,7 +637,7 @@ export function SidebarSpacesSection({
                       className="silan-collapse-row"
                       data-collapsed={isCollapsed ? "true" : undefined}
                     >
-                      <div className="flex h-8 items-center justify-between gap-2 rounded-md px-2 text-xs text-muted-foreground hover:bg-silan-row">
+                      <div className="flex h-8 items-center justify-between gap-2 rounded-md px-2 text-silan-nav text-muted-foreground hover:bg-silan-row">
                         <span className="inline-flex min-w-0 items-center gap-2">
                           <SilanSpaceSeal space={row.space} size="sm" dimmed />
                           <span className="truncate">{row.space.title}</span>
@@ -684,5 +689,19 @@ export function SidebarSpacesSection({
         onOpenNewSpace={onOpenNewSpace}
       />
     </>
+  );
+}
+
+/** Static neutral placeholder bars: no shimmer or pulse (DESIGN.md §6). */
+function SidebarLoadingRows({ label }: { readonly label: string }) {
+  return (
+    <div data-silan-sidebar-loading="" role="status" aria-label={label} className="flex flex-col">
+      {[0.72, 0.56, 0.64].map((width) => (
+        <div key={width} aria-hidden="true" className="flex h-8 items-center gap-2 px-2.5">
+          <span className="size-4 shrink-0 rounded-sm bg-silan-row" />
+          <span className="h-2.5 rounded-sm bg-silan-row" style={{ width: `${width * 100}%` }} />
+        </div>
+      ))}
+    </div>
   );
 }

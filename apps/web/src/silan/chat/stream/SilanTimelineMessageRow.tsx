@@ -34,6 +34,7 @@ import { silan } from "../../../state/silan";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatDayAwareTimestamp } from "../../../timestampFormat";
 import { Button } from "../../../components/ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../../components/ui/tooltip";
 import { ProviderInstanceIcon } from "../../../components/chat/ProviderInstanceIcon";
 import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import type { CodingProviderSetupReadyItem } from "../../../components/silan/CodingProviderSetupCard";
@@ -580,34 +581,64 @@ export function SilanTimelineJumpPill({
   readonly onJumpToLatest: () => void;
 }) {
   const gt = useGT();
+  const explanation = [
+    waitingOnYouCount > 0
+      ? gt("Waiting on you: approvals, sign-ins, or reviews in this topic that need your answer.")
+      : null,
+    runningUpdatesCount > 0
+      ? gt(
+          "New updates: tasks still running in this topic, plus messages that arrived below where you are reading.",
+        )
+      : null,
+  ]
+    .filter((line): line is string => line !== null)
+    .join(" ");
+  const button = (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={onJumpToLatest}
+      data-silan-jump-pill=""
+      aria-description={explanation || undefined}
+    >
+      <ArrowDownIcon />
+      {waitingOnYouCount > 0 && runningUpdatesCount > 0 ? (
+        <span>
+          {gt("{waiting} waiting on you · {updates} new updates", {
+            waiting: waitingOnYouCount,
+            updates: runningUpdatesCount,
+          })}
+        </span>
+      ) : waitingOnYouCount > 0 ? (
+        <span>
+          {gt("{count, plural, one {# waiting on you} other {# waiting on you}}", {
+            count: waitingOnYouCount,
+          })}
+        </span>
+      ) : runningUpdatesCount > 0 ? (
+        <span>
+          {gt("{count, plural, one {# new update} other {# new updates}}", {
+            count: runningUpdatesCount,
+          })}
+        </span>
+      ) : (
+        <T>Jump to latest</T>
+      )}
+    </Button>
+  );
   return (
     <div className="chat-scroll-to-bottom pointer-events-none absolute bottom-2 flex justify-center">
       <span className="pointer-events-auto">
-        <Button size="sm" variant="outline" onClick={onJumpToLatest}>
-          <ArrowDownIcon />
-          {waitingOnYouCount > 0 && runningUpdatesCount > 0 ? (
-            <span>
-              {gt("{waiting} waiting on you · {updates} new updates", {
-                waiting: waitingOnYouCount,
-                updates: runningUpdatesCount,
-              })}
-            </span>
-          ) : waitingOnYouCount > 0 ? (
-            <span>
-              {gt("{count, plural, one {# waiting on you} other {# waiting on you}}", {
-                count: waitingOnYouCount,
-              })}
-            </span>
-          ) : runningUpdatesCount > 0 ? (
-            <span>
-              {gt("{count, plural, one {# new update} other {# new updates}}", {
-                count: runningUpdatesCount,
-              })}
-            </span>
-          ) : (
-            <T>Jump to latest</T>
-          )}
-        </Button>
+        {explanation ? (
+          <Tooltip>
+            <TooltipTrigger render={button} />
+            <TooltipPopup side="top">
+              {explanation} {gt("Click to jump to the latest.")}
+            </TooltipPopup>
+          </Tooltip>
+        ) : (
+          button
+        )}
       </span>
     </div>
   );

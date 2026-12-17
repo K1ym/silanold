@@ -29,6 +29,7 @@ import {
   type SilanModelPresetId,
   type SilanModelValidationError,
 } from "../onboarding/silanModelCard.logic";
+import { describeSilanModelProbeFailure } from "../onboarding/silanModelProbeError.logic";
 import { listSilanReadyProviders } from "../onboarding/silanOnboarding.logic";
 import { SilanCreateSpaceDialog, useSilanSpacesState } from "../spaces";
 import {
@@ -190,7 +191,11 @@ export function SilanFirstRunInlineCard({
       setSavingKeyForm(false);
       if (probe._tag === "Failure") {
         setSaveError(
-          sanitizeModelTestError(formatEnvironmentQueryError(probe.cause), draft.keyDraft.trim()),
+          describeSilanModelProbeFailure(
+            sanitizeModelTestError(formatEnvironmentQueryError(probe.cause), draft.keyDraft.trim()),
+            { modelId: resolution.value.model },
+            m,
+          ),
         );
         return;
       }
