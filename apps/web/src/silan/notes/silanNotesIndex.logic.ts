@@ -1,12 +1,12 @@
 import type { SilanSpaceId, SilanWorkObjectId } from "@t3tools/contracts/silan/domain";
 import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
-import { pageName } from "@t3tools/notes/core/block-tree";
 import { pageAncestry } from "@t3tools/notes/core/page-tree";
 import type { NotePage } from "@t3tools/notes/core/types";
 
 import {
   isNotePinned,
   SILAN_NOTE_PINNED_PROP,
+  silanNotePageTitle,
   type SilanNotesSpaceFilter,
 } from "./silanNotes.logic";
 
@@ -74,7 +74,7 @@ export function buildSilanNotesIndexRows(input: {
 
   const resolveTitle = (id: string): string | null => {
     const targetPage = input.pages[id];
-    if (targetPage) return pageName(targetPage) || input.untitledLabel;
+    if (targetPage) return silanNotePageTitle(targetPage, input.untitledLabel);
     const targetSummary = input.summaries.get(id as SilanWorkObjectId);
     if (targetSummary) return targetSummary.title.trim() || input.untitledLabel;
     return null;
@@ -112,7 +112,9 @@ export function buildSilanNotesIndexRows(input: {
     const kind: "document" | "database" =
       (page?.kind ?? summary.fields?.kind) === "database" ? "database" : "document";
     const icon = page?.icon.trim() || summary.fields?.icon?.trim() || null;
-    const title = (page ? pageName(page) : summary.title.trim()) || input.untitledLabel;
+    const title = page
+      ? silanNotePageTitle(page, input.untitledLabel)
+      : summary.title.trim() || input.untitledLabel;
 
     rows.push({
       id: summary.id,

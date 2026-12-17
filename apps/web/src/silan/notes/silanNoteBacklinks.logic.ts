@@ -1,11 +1,10 @@
 import { SilanWorkObjectId, type SilanSpaceId } from "@t3tools/contracts/silan/domain";
 import type { SilanNotePage } from "@t3tools/contracts/silan/notes";
-import { pageName } from "@t3tools/notes/core/block-tree";
 import type { NotePage } from "@t3tools/notes/core/types";
 import type { DocumentWikiLinkCandidate } from "@t3tools/notes/editor/DocumentEditor";
 import * as Schema from "effect/Schema";
 
-import { resolveNoteEffectiveSpaceId } from "./silanNotes.logic";
+import { resolveNoteEffectiveSpaceId, silanNotePageTitle } from "./silanNotes.logic";
 
 const validWorkObjectId = Schema.is(SilanWorkObjectId);
 const MAX_WIKILINK_CANDIDATES = 6;
@@ -101,7 +100,7 @@ export function resolveWikiLinkCandidates(input: {
       continue;
     }
 
-    const name = pageName(page).trim() || untitledLabel;
+    const name = silanNotePageTitle(page, untitledLabel);
     const matchRank = rankTitleMatch(name.toLowerCase(), needle);
     if (matchRank < 0) continue;
 

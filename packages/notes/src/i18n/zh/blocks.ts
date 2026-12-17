@@ -1,2 +1,82 @@
-/** English source text → Simplified Chinese. */
-export const ZH_BLOCKS: Readonly<Record<string, string>> = {};
+/** English source text → Simplified Chinese: the line handles, simple tables,
+ *  media, embeds, cards and mentions inside the editor. */
+export const ZH_BLOCKS: Readonly<Record<string, string>> = {
+  // Line handles (BlockRow.tsx) — tooltips and screen-reader labels.
+  "Add below": "在下方添加",
+  "Click to add below": "点击在下方添加",
+  "Alt-click to add above": "按住 Alt 点击在上方添加",
+  "Line options": "行操作",
+  "Table options": "表格操作",
+  "Drag to move": "拖动以移动",
+  "Click or ⌘/ to open menu": "点击或按 ⌘/ 打开菜单",
+  "Drag to move · right-click for more": "拖动以移动 · 右键查看更多",
+  "Right-click for more": "右键查看更多",
+  "Show {name} here": "在此显示「{name}」",
+  "Change callout icon": "更换提示块图标",
+  "Code language": "代码语言",
+  "Copy code": "复制代码",
+  "Mark as done": "标记为已完成",
+  "Mark as not done": "标记为未完成",
+
+  // Simple tables (SimpleTable.tsx, RichField.tsx).
+  "Add a column": "添加一列",
+  "Add a row": "添加一行",
+  "Clear contents": "清空内容",
+  Column: "列",
+  "Column {number} options": "第 {number} 列操作",
+  "Row {number} options": "第 {number} 行操作",
+  "Row {row}, column {column}": "第 {row} 行，第 {column} 列",
+  "Resize column {number}": "调整第 {number} 列宽度",
+  "Insert above": "在上方插入",
+  "Insert below": "在下方插入",
+  "Cell formatting": "单元格格式",
+
+  // Media, files and galleries (MediaBlocks.tsx, GalleryBlock.tsx, useMedia.ts).
+  "Add a file": "添加文件",
+  "Replace file": "替换文件",
+  Loading: "正在加载",
+  Previous: "上一个",
+  Next: "下一个",
+  "{index} of {count}": "第 {index} 个，共 {count} 个",
+  "This image could not be loaded.": "这张图片无法加载。",
+  "This video could not be loaded.": "这段视频无法加载。",
+  "Try again": "重试",
+  "Upload failed": "上传失败",
+  "Upload failed. Try again": "上传失败，请重试",
+  Uploading: "正在上传",
+  "Uploading…": "正在上传…",
+  "Could not read that file": "无法读取该文件",
+  "Add to gallery": "添加到画廊",
+  "Card options": "卡片操作",
+
+  // Web embeds and link cards (EmbedBlock.tsx, cards.tsx).
+  "A post on X": "X 上的一条帖子",
+  "YouTube video": "YouTube 视频",
+  "Play {title}": "播放「{title}」",
+  "Open on {site}": "在 {site} 打开",
+  "Card actions": "卡片操作",
+  Card: "卡片",
+  "Turn into mention": "转为提及",
+  "This card’s link can’t be shown.": "这张卡片的链接无法显示。",
+  "This post can’t be shown here.": "这条帖子无法在此显示。",
+  Sensitive: "敏感",
+  "Sensitive media": "敏感媒体",
+  "{count} picture": "{count} 张图片",
+  "{count} pictures": "{count} 张图片",
+  "a video": "1 段视频",
+  "{count} videos": "{count} 段视频",
+  "{first} and {second}": "{first}和{second}",
+
+  // Mentions and page links (MentionMenu.tsx, mentions.ts, useCopyPageLink.ts).
+  "Link to a page": "链接到页面",
+  "Inside this page": "在此页面中",
+  "No pages found": "未找到页面",
+  "Type a note title to link": "输入笔记标题以链接",
+  "New page “{title}”": "新建页面「{title}」",
+  "New “{title}”": "新建「{title}」",
+  "No access": "无权访问",
+  "Link copied to clipboard": "已复制链接到剪贴板",
+
+  // Avatars.
+  Online: "在线",
+};

@@ -1,3 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Scans the package sources from disk.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { BLOCK_DEFINITIONS } from "../features/editor/block-registry.tsx";
@@ -68,5 +73,28 @@ describe("notes i18n", () => {
     ];
     // "AI" reads the same in Chinese; everything else must change.
     expect(texts.filter((text) => text !== "AI" && t(text) === text)).toEqual([]);
+  });
+
+  it("has Chinese for every literal text the editor passes to t()", () => {
+    const root = NodeURL.fileURLToPath(new URL("..", import.meta.url));
+    const sources = NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => !file.startsWith("i18n"))
+      .map((file) => NodeFS.readFileSync(NodePath.join(root, file), "utf8"));
+    const t = notesTranslator("zh");
+    const missing = new Set<string>();
+    for (const source of sources) {
+      for (const match of source.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)) {
+        const text = match[1]!;
+        if (text !== "AI" && t(text) === text) missing.add(text);
+      }
+    }
+    expect([...missing]).toEqual([]);
+  });
+
+  it("names the line handles in Chinese for screen readers", () => {
+    const t = notesTranslator("zh");
+    expect(t("Add below")).toBe("在下方添加");
+    expect(t("Line options")).toBe("行操作");
   });
 });
