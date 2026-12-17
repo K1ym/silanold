@@ -154,3 +154,40 @@ export function resolveSilanSpaceRingState(input: {
   }
   return "idle";
 }
+
+export type SpaceWorkRowStatus =
+  | "acceptedPendingMerge"
+  | "acceptedNoCommit"
+  | "awaitingApproval"
+  | "waitingForAnswer"
+  | "needsAttention"
+  | "readyToMerge"
+  | "awaitingAcceptance";
+
+/** The one status a Space work row shows; it follows the work's real state, never "done" early. */
+export function resolveSpaceWorkRowStatus(
+  work: Pick<SilanWork, "status" | "delegation">,
+  input: { readonly isFailed: boolean; readonly canQuickFastForward: boolean },
+): SpaceWorkRowStatus {
+  const result = work.delegation?.result;
+  const accepted = result?.status === "userAccepted" || work.status === "completed";
+  if (accepted && result?.mergeReceipt === undefined) {
+    return result?.gitHandoff ? "acceptedPendingMerge" : "acceptedNoCommit";
+  }
+  if (work.status === "proposed") return "awaitingApproval";
+  if (work.delegation?.status === "clarification") return "waitingForAnswer";
+  if (input.isFailed) return "needsAttention";
+  if (input.canQuickFastForward) return "readyToMerge";
+  return "awaitingAcceptance";
+}
+
+/** A finished Git task that was accepted but never reached the main branch. */
+export function isAcceptedButUnmerged(work: Pick<SilanWork, "status" | "delegation" | "resource">) {
+  const result = work.delegation?.result;
+  const accepted = result?.status === "userAccepted" || work.status === "completed";
+  return (
+    accepted &&
+    result?.mergeReceipt === undefined &&
+    (result?.gitHandoff !== undefined || work.resource.kind === "projectWorktree")
+  );
+}

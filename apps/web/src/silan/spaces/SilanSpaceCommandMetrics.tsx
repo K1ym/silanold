@@ -26,6 +26,22 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
       gt("{count} accepted · pending merge", { count: wave.acceptedPendingCount }),
     );
   }
+  if (wave.awaitingAcceptanceCount > 0) {
+    waveFootnoteParts.push(
+      gt("{count} awaiting acceptance", {
+        count: wave.awaitingAcceptanceCount,
+        $context: "silan space kpi wave footnote",
+      }),
+    );
+  }
+  if (wave.awaitingDecisionCount > 0) {
+    waveFootnoteParts.push(
+      gt("{count} waiting for you", {
+        count: wave.awaitingDecisionCount,
+        $context: "silan space kpi wave footnote",
+      }),
+    );
+  }
   if (wave.readyToMergeCount > 0) {
     waveFootnoteParts.push(
       gt("{count} ready", {
@@ -50,16 +66,20 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
       }),
     );
   }
+  // "All caught up" is only true when nothing is outstanding, not merely when nothing merged.
   const waveFootnote =
     waveFootnoteParts.length > 0
       ? waveFootnoteParts.join(" · ")
-      : gt("All caught up", { $context: "silan space kpi wave empty" });
+      : wave.totalCount === 0
+        ? gt("No tasks yet", { $context: "silan space kpi wave empty" })
+        : gt("All caught up", { $context: "silan space kpi wave empty" });
 
   const remainingIdle = Math.max(
     0,
     wave.totalCount -
       wave.completedCount -
       wave.acceptedPendingCount -
+      wave.awaitingAcceptanceCount -
       wave.readyToMergeCount -
       wave.runningCount -
       wave.needsRebaseCount,
@@ -82,6 +102,16 @@ export function SilanSpaceCommandMetrics({ metrics }: { readonly metrics: SpaceC
             id: "accepted",
             label: gt("Accepted · Pending merge"),
             weight: wave.acceptedPendingCount,
+            tone: "subtle" as const,
+          },
+        ]
+      : []),
+    ...(wave.awaitingAcceptanceCount > 0
+      ? [
+          {
+            id: "awaitingAcceptance",
+            label: gt("Awaiting acceptance", { $context: "silan space progress segment" }),
+            weight: wave.awaitingAcceptanceCount,
             tone: "subtle" as const,
           },
         ]

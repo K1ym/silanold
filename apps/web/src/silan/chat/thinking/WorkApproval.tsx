@@ -10,7 +10,7 @@ import type {
   SilanWorkProgress,
 } from "@t3tools/contracts/silan/work";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
@@ -45,6 +45,10 @@ import {
   selectDefaultExpandedWorkId,
   type WorkDecisionReceipt,
 } from "./WorkApproval.logic";
+import {
+  resolveSilanWorkApprovalReason,
+  resolveSilanWorkDisplayTitle,
+} from "./silanWorkTitle.logic";
 import { WorkAskBlock } from "./WorkAskBlock";
 import { WorkItemRow } from "./WorkItemRow";
 
@@ -579,11 +583,15 @@ function WorkDecisionLine({
   readonly onUndo: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const title = resolveSilanWorkDisplayTitle(work, m);
+  const decisionReason =
+    decision.kind === "silanApproved" ? resolveSilanWorkApprovalReason(decision.reason, m) : null;
   if (decision.kind === "revoked") {
     return (
       <div className="flex items-baseline gap-2 text-sm leading-6 text-muted-foreground">
-        <span>{gt("Withdrawn: “{title}”", { title: work.title })}</span>
+        <span>{gt("Withdrawn: “{title}”", { title })}</span>
       </div>
     );
   }
@@ -595,9 +603,9 @@ function WorkDecisionLine({
       />
       <span className="min-w-0 wrap-anywhere">
         {decision.kind === "silanApproved"
-          ? gt("Silan approved “{title}”", { title: work.title })
-          : gt("You approved “{title}”", { title: work.title })}
-        {decision.kind === "silanApproved" && decision.reason ? ` · ${decision.reason}` : null}
+          ? gt("Silan approved “{title}”", { title })
+          : gt("You approved “{title}”", { title })}
+        {decisionReason ? ` · ${decisionReason}` : null}
         {decision.kind === "userApproved"
           ? ` · ${formatDayAwareTimestamp(decision.at, timestampFormat)}`
           : null}

@@ -1,6 +1,7 @@
 import type { SilanWork, SilanWorkId, SilanWorkProgress } from "@t3tools/contracts/silan/work";
 
 import {
+  isWorkResultReviewable,
   resolveWorkGateStatus,
   shortGitSha,
 } from "../../components/silan/SilanWorkGitHandoffPanel.logic";
@@ -24,6 +25,10 @@ export interface SpaceCommandMetrics {
   readonly wave: {
     readonly completedCount: number;
     readonly acceptedPendingCount: number;
+    /** Finished tasks whose result still waits for the user's acceptance. */
+    readonly awaitingAcceptanceCount: number;
+    /** Proposals and questions waiting on the user. */
+    readonly awaitingDecisionCount: number;
     readonly totalCount: number;
     readonly readyToMergeCount: number;
     readonly runningCount: number;
@@ -283,6 +288,8 @@ export function computeSpaceCommandMetrics(input: {
     null;
 
   let acceptedPendingCount = 0;
+  let awaitingAcceptanceCount = 0;
+  let awaitingDecisionCount = 0;
   let completedCount = 0;
   let readyToMergeCount = 0;
   let runningCount = 0;
@@ -332,6 +339,7 @@ export function computeSpaceCommandMetrics(input: {
     }
 
     if (work.status === "proposed" || execStatus === "clarification") {
+      awaitingDecisionCount += 1;
       pendingWorkConfirmations += 1;
       continue;
     }
@@ -358,7 +366,24 @@ export function computeSpaceCommandMetrics(input: {
       }
     }
 
-    if (result?.status === "verified" || result?.status === "executed") {
+    // A finished result the user has not accepted yet is "awaiting acceptance", never done.
+    const reviewable = isWorkResultReviewable(work);
+    if (reviewable.canAccept || reviewable.canReject) {
+      awaitingAcceptanceCount += 1;
+      pendingWorkConfirmations += 1;
+      continue;
+    }
+
+    const accepted = result?.status === "userAccepted" || work.status === "completed";
+    const isGitWork = gitHandoff !== undefined || work.resource.kind === "projectWorktree";
+    if (accepted && isGitWork) {
+      // Accepted on a branch but not in main yet (possibly without any commit): still outstanding.
+      acceptedPendingCount += 1;
+      pendingWorkConfirmations += 1;
+      continue;
+    }
+
+    if (gitHandoff && (result?.status === "verified" || result?.status === "executed")) {
       readyToMergeCount += 1;
       pendingWorkConfirmations += 1;
     }
@@ -397,6 +422,8 @@ export function computeSpaceCommandMetrics(input: {
     wave: {
       completedCount,
       acceptedPendingCount,
+      awaitingAcceptanceCount,
+      awaitingDecisionCount,
       totalCount: normalizedWaveTotal,
       readyToMergeCount,
       runningCount,
@@ -422,10 +449,7 @@ export function computeSpaceCommandMetrics(input: {
   };
 }
 
-function summarizeLiveProgress(
-  work: SilanWork,
-  progress: SilanWorkProgress | undefined,
-): string | null {
+function summarizeLiveProgress(progress: SilanWorkProgress | undefined): string | null {
   const runningStep = progress?.steps?.find((step) => step.status === "running");
   if (runningStep?.text.trim()) {
     return runningStep.text.trim().slice(0, 28);
@@ -433,12 +457,7 @@ function summarizeLiveProgress(
   if (progress?.tests && progress.tests.total > 0) {
     return `${progress.tests.passed}/${progress.tests.total}`;
   }
-  if (progress?.files.length) {
-    return `${progress.files.length} files`;
-  }
-  if (work.approval?.autoStart?.status === "queued_to_start" && !work.delegation) {
-    return "queued";
-  }
+  // File counts and queue state are already shown elsewhere; this caption stays language-neutral.
   return null;
 }
 
@@ -580,7 +599,7 @@ export function buildSpaceGitTopology(input: {
       insertions: gitHandoff?.diffStat.insertions ?? 0,
       deletions: gitHandoff?.diffStat.deletions ?? 0,
       attempt: work.delegation?.attempt ?? null,
-      progressSummary: summarizeLiveProgress(work, liveProgress),
+      progressSummary: summarizeLiveProgress(liveProgress),
       mergedShortSha: mergeReceipt ? shortGitSha(mergeReceipt.mergedCommit) : null,
       targetBranch: mergeReceipt?.targetBranch ?? primaryMount.branchName ?? "main",
       canFastForwardMerge:

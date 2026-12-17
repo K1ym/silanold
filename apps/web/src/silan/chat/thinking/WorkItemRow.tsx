@@ -2,7 +2,7 @@ import type { SilanCompanionAvatarInput } from "@t3tools/client-runtime/state/si
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SilanWork, SilanWorkProgress } from "@t3tools/contracts/silan/work";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -37,6 +37,7 @@ import {
   type WorkAvatarState,
   type WorkRowTone,
 } from "./WorkApproval.logic";
+import { resolveSilanWorkDisplayTitle } from "./silanWorkTitle.logic";
 import { WorkCriteria } from "./WorkAskBlock";
 
 const emptyFiles: ReadonlyArray<string> = [];
@@ -201,6 +202,8 @@ export function WorkItemRow({
   readonly onUndoQueued?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
+  const workTitle = resolveSilanWorkDisplayTitle(work, messages);
   const resolvedTheme = useRenderedAppearance();
   const delegation = work.delegation;
   const start = delegation ? Date.parse(delegation.startedAt ?? delegation.requestedAt) : null;
@@ -238,7 +241,7 @@ export function WorkItemRow({
         conversationId: work.conversationId,
         threadId: work.delegation?.threadId,
         botId: work.botId,
-        title: work.title,
+        title: workTitle,
         subtab,
       });
   };
@@ -258,7 +261,7 @@ export function WorkItemRow({
           <div className="inline-flex min-w-0 items-center gap-2">
             <SilanCompanionAvatar avatar={companionAvatar} state="wait" diameterPx={20} />
             <span className="min-w-0 truncate text-sm font-medium text-foreground">
-              {actorName ? `${actorName} · ${work.title}` : work.title}
+              {actorName ? `${actorName} · ${workTitle}` : workTitle}
             </span>
           </div>
           {runnerName || selectedModel ? (
@@ -352,7 +355,7 @@ export function WorkItemRow({
     stateLabel === "cancelled",
   );
 
-  const displayTitle = actorName ? `${actorName} · ${work.title}` : work.title;
+  const displayTitle = actorName ? `${actorName} · ${workTitle}` : workTitle;
   const durationNode =
     running && start !== null && Number.isFinite(start) ? (
       <RunningTime start={start} />

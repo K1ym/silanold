@@ -15,6 +15,7 @@ export type WaveLanePhase =
   | "running"
   | "waiting"
   | "failed"
+  | "awaitingAcceptance"
   | "done"
   | "merged";
 
@@ -188,6 +189,10 @@ function resolveLanePhase(work: SilanWork, nowMs: number): WaveLanePhase {
   const classified = classifySilanWork(work, expired);
   if (classified.state.label === "clarification") return "waiting";
   if (classified.state.running) return "running";
+  // A result waiting for the user's acceptance is not done yet, whatever the runner reported.
+  if (classified.surface.kind === "ask") {
+    return classified.surface.askKind === "review" ? "awaitingAcceptance" : "waiting";
+  }
   if (classified.surface.kind === "failure" || classified.state.label === "cancelled") {
     return "failed";
   }
@@ -235,6 +240,8 @@ function computeLaneProgressRatio(
     }
     case "failed":
       return 0.68;
+    case "awaitingAcceptance":
+      return 0.88;
     case "done":
       return 0.93;
     case "merged":
@@ -382,7 +389,11 @@ export function buildWaveTopologyLayout(input: {
   const allTerminal =
     lanes.length > 0 &&
     lanes.every(
-      (lane) => lane.phase === "done" || lane.phase === "merged" || lane.phase === "failed",
+      (lane) =>
+        lane.phase === "done" ||
+        lane.phase === "merged" ||
+        lane.phase === "failed" ||
+        lane.phase === "awaitingAcceptance",
     );
   const convergenceState = allMerged
     ? "merged"

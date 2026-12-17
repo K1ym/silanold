@@ -4,6 +4,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import type { SilanWork, SilanWorkId, SilanWorkProgress } from "@t3tools/contracts/silan/work";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { buildMetroBranchPath } from "../../components/silan/viz";
@@ -139,6 +140,7 @@ export function SilanSpaceGitTopology({
   });
 
   const [busyWorkId, setBusyWorkId] = useState<SilanWorkId | null>(null);
+  const [showDiagram, setShowDiagram] = useState(false);
   const [feedback, setFeedback] = useState<{
     readonly tone: "ok" | "err";
     readonly text: string;
@@ -204,7 +206,7 @@ export function SilanSpaceGitTopology({
     setFeedback({
       tone: "ok",
       text: gt("Rebased {branch} onto {target}.", {
-        branch: lane.branchLabel,
+        branch: lane.workTitle,
         target: outcome.value.targetBranch,
       }),
     });
@@ -238,7 +240,7 @@ export function SilanSpaceGitTopology({
     setFeedback({
       tone: "ok",
       text: gt("Fast-forward merged {branch} into {target}.", {
-        branch: lane.branchLabel,
+        branch: lane.workTitle,
         target: outcome.value.targetBranch,
       }),
     });
@@ -252,9 +254,19 @@ export function SilanSpaceGitTopology({
     >
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-medium whitespace-nowrap text-foreground">
-            <T>Dual-mount & active branch topology</T>
-          </span>
+          <InlineButton
+            tone="muted"
+            aria-expanded={showDiagram}
+            data-silan-topology-toggle=""
+            onClick={() => setShowDiagram((open) => !open)}
+          >
+            {showDiagram ? (
+              <ChevronDownIcon aria-hidden="true" className="size-3" />
+            ) : (
+              <ChevronRightIcon aria-hidden="true" className="size-3" />
+            )}
+            <span>{showDiagram ? gt("Hide branch details") : gt("Show branch details")}</span>
+          </InlineButton>
           {selectedFilterKey !== null ? (
             <InlineButton
               tone="muted"
@@ -266,391 +278,391 @@ export function SilanSpaceGitTopology({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-silan-ok" />
-            <T context="silan topology legend">Ready to merge</T>
-          </span>
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-            <T context="silan topology legend">In progress</T>
-          </span>
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-silan-ochre" />
-            <T context="silan topology legend">Needs rebase</T>
-          </span>
-          {topology.secondaryRail ? (
+        {showDiagram ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground/60" />
-              <T context="silan topology legend">Read-only snapshot</T>
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-silan-ok" />
+              <T context="silan topology legend">Ready to merge</T>
             </span>
-          ) : null}
-        </div>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+              <T context="silan topology legend">In progress</T>
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-silan-ochre" />
+              <T context="silan topology legend">Needs rebase</T>
+            </span>
+            {topology.secondaryRail ? (
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground/60" />
+                <T context="silan topology legend">Read-only snapshot</T>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      <div className="w-full overflow-x-auto">
-        <svg
-          viewBox={`0 0 ${topology.viewBoxWidth} ${topology.viewBoxHeight}`}
-          fill="none"
-          role="img"
-          aria-label={gt("{primary} active branch topology", {
-            primary: topology.primaryTitle,
-          })}
-          className="block h-auto w-full min-w-[540px]"
-        >
-          <defs>
-            <marker
-              id={markerId}
-              viewBox="0 0 8 8"
-              refX="6.2"
-              refY="4"
-              markerWidth="5.5"
-              markerHeight="5.5"
-              orient="auto"
-            >
-              <path
-                d="M1.2 1.5L6.5 4L1.2 6.5"
-                stroke="var(--muted-foreground)"
-                strokeWidth="1.3"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </marker>
-          </defs>
-
-          {/* Left Primary Mount Title */}
-          <text
-            x="2"
-            y={topology.trunkY - 4}
-            fill="var(--foreground)"
-            fontSize="12"
-            fontWeight="500"
+      {showDiagram ? (
+        <div className="w-full overflow-x-auto">
+          <svg
+            viewBox={`0 0 ${topology.viewBoxWidth} ${topology.viewBoxHeight}`}
+            fill="none"
+            role="img"
+            aria-label={gt("{primary} active branch topology", {
+              primary: topology.primaryTitle,
+            })}
+            className="block h-auto w-full min-w-[540px]"
           >
-            {topology.primaryTitle.slice(0, 12)}
-          </text>
-          <text x="2" y={topology.trunkY + 11} fill="var(--muted-foreground)" fontSize="10">
-            {`${gt("Primary", { $context: "silan topology mount role" })} · ${topology.primaryBranch}`}
-          </text>
-
-          {/* Primary Trunk */}
-          <line
-            x1={topology.trunkStartX}
-            y1={topology.trunkY}
-            x2={topology.trunkSolidEndX}
-            y2={topology.trunkY}
-            stroke="var(--foreground)"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-          <line
-            x1={topology.trunkSolidEndX}
-            y1={topology.trunkY}
-            x2={634}
-            y2={topology.trunkY}
-            stroke="var(--border)"
-            strokeWidth="1"
-            strokeDasharray="3 3"
-          />
-
-          {/* Trunk Commit Anchors */}
-          {topology.anchors.map((anchor) => (
-            <g key={anchor.sha}>
-              <circle
-                cx={anchor.x}
-                cy={topology.trunkY}
-                r={anchor.isHead ? 3.8 : 3.2}
-                fill="var(--foreground)"
-              />
-              <text
-                x={anchor.x}
-                y={anchor.isHead ? topology.trunkY + 15 : topology.trunkY - 12}
-                textAnchor="middle"
-                fill={anchor.isHead ? "var(--foreground)" : "var(--muted-foreground)"}
-                fontSize="10"
-                fontFamily="var(--font-mono, monospace)"
+            <defs>
+              <marker
+                id={markerId}
+                viewBox="0 0 8 8"
+                refX="6.2"
+                refY="4"
+                markerWidth="5.5"
+                markerHeight="5.5"
+                orient="auto"
               >
-                {anchor.shortSha}
-              </text>
-            </g>
-          ))}
+                <path
+                  d="M1.2 1.5L6.5 4L1.2 6.5"
+                  stroke="var(--muted-foreground)"
+                  strokeWidth="1.3"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </marker>
+            </defs>
 
-          {/* Branch Lanes */}
-          {topology.lanes.map((lane) => {
-            const selected = selectedFilterKey === lane.filterKey;
-            const caption = formatLaneCaption(lane, gt);
-            const labelX = lane.nodeX + 14;
-            const captionX = Math.min(
-              462,
-              labelX + Math.max(82, lane.branchLabel.length * 6.6 + 12),
-            );
+            {/* Left Primary Mount Title */}
+            <text
+              x="2"
+              y={topology.trunkY - 4}
+              fill="var(--foreground)"
+              fontSize="12"
+              fontWeight="500"
+            >
+              {topology.primaryTitle.slice(0, 12)}
+            </text>
+            <text x="2" y={topology.trunkY + 11} fill="var(--muted-foreground)" fontSize="10">
+              {`${gt("Primary", { $context: "silan topology mount role" })} · ${topology.primaryBranch}`}
+            </text>
 
-            return (
+            {/* Primary Trunk */}
+            <line
+              x1={topology.trunkStartX}
+              y1={topology.trunkY}
+              x2={topology.trunkSolidEndX}
+              y2={topology.trunkY}
+              stroke="var(--foreground)"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <line
+              x1={topology.trunkSolidEndX}
+              y1={topology.trunkY}
+              x2={634}
+              y2={topology.trunkY}
+              stroke="var(--border)"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+            />
+
+            {/* Trunk Commit Anchors */}
+            {topology.anchors.map((anchor) => (
+              <g key={anchor.sha}>
+                <circle
+                  cx={anchor.x}
+                  cy={topology.trunkY}
+                  r={anchor.isHead ? 3.8 : 3.2}
+                  fill="var(--foreground)"
+                />
+                <text
+                  x={anchor.x}
+                  y={anchor.isHead ? topology.trunkY + 15 : topology.trunkY - 12}
+                  textAnchor="middle"
+                  fill={anchor.isHead ? "var(--foreground)" : "var(--muted-foreground)"}
+                  fontSize="10"
+                  fontFamily="var(--font-mono, monospace)"
+                >
+                  {anchor.shortSha}
+                </text>
+              </g>
+            ))}
+
+            {/* Branch Lanes */}
+            {topology.lanes.map((lane) => {
+              const selected = selectedFilterKey === lane.filterKey;
+              const caption = formatLaneCaption(lane, gt);
+              const labelX = lane.nodeX + 14;
+              const captionX = Math.min(
+                462,
+                labelX + Math.max(82, lane.branchLabel.length * 6.6 + 12),
+              );
+
+              return (
+                <g
+                  key={lane.workId}
+                  role="button"
+                  tabIndex={0}
+                  data-silan-topology-lane={lane.branchLabel}
+                  data-selected={selected ? "true" : "false"}
+                  aria-pressed={selected}
+                  onClick={() => handleToggleFilter(lane.filterKey)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      handleToggleFilter(lane.filterKey);
+                    }
+                  }}
+                  className="cursor-pointer outline-none"
+                >
+                  <rect
+                    x={lane.nodeX - 8}
+                    y={lane.y - 12}
+                    width={Math.max(180, 634 - (lane.nodeX - 8))}
+                    height="23"
+                    rx="6"
+                    fill={
+                      selected
+                        ? "color-mix(in srgb, var(--foreground) 10%, transparent)"
+                        : "transparent"
+                    }
+                  />
+
+                  {lane.kind === "merged" ? (
+                    <>
+                      <circle
+                        cx={lane.returnX ?? 306}
+                        cy={topology.trunkY}
+                        r="4.2"
+                        fill="var(--color-silan-ok)"
+                      />
+                      <text
+                        x={labelX}
+                        y={lane.y + 3.5}
+                        fill="var(--color-silan-ok-foreground)"
+                        fontSize="11"
+                        fontFamily="var(--font-mono, monospace)"
+                      >
+                        {`${lane.branchLabel} · ${caption}`}
+                      </text>
+                    </>
+                  ) : lane.kind === "readyToMerge" ? (
+                    <>
+                      <path
+                        d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
+                        stroke="var(--color-silan-ok)"
+                        strokeWidth="1.25"
+                        fill="none"
+                      />
+                      {lane.returnX !== null ? (
+                        <circle
+                          cx={lane.returnX}
+                          cy={topology.trunkY}
+                          r="2.8"
+                          fill="var(--color-silan-mist)"
+                          stroke="var(--color-silan-ok)"
+                          strokeWidth="1.25"
+                        />
+                      ) : null}
+                      <circle cx={lane.nodeX} cy={lane.y} r="3.6" fill="var(--color-silan-ok)" />
+                      <text
+                        x={labelX}
+                        y={lane.y + 3.5}
+                        fill="var(--foreground)"
+                        fontSize="11"
+                        fontFamily="var(--font-mono, monospace)"
+                      >
+                        {lane.branchLabel}
+                      </text>
+                      <text
+                        x={captionX}
+                        y={lane.y + 3.5}
+                        fill="var(--color-silan-ok-foreground)"
+                        fontSize="11"
+                      >
+                        {caption}
+                      </text>
+                    </>
+                  ) : lane.kind === "running" ? (
+                    <>
+                      <path
+                        d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
+                        stroke="var(--foreground)"
+                        strokeWidth="1.25"
+                        fill="none"
+                      />
+                      <circle
+                        cx={lane.nodeX}
+                        cy={lane.y}
+                        r="6.4"
+                        className="text-primary/15"
+                        fill="currentColor"
+                        stroke="var(--primary)"
+                        strokeWidth="1.15"
+                      />
+                      <circle cx={lane.nodeX} cy={lane.y} r="2.9" fill="var(--primary)" />
+                      <text
+                        x={labelX}
+                        y={lane.y + 3.5}
+                        fill="var(--foreground)"
+                        fontSize="11"
+                        fontFamily="var(--font-mono, monospace)"
+                      >
+                        {lane.branchLabel}
+                      </text>
+                      <text
+                        x={captionX}
+                        y={lane.y + 3.5}
+                        fill="var(--muted-foreground)"
+                        fontSize="11"
+                      >
+                        {caption}
+                      </text>
+                    </>
+                  ) : (
+                    <>
+                      <path
+                        d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
+                        stroke="var(--color-silan-ochre)"
+                        strokeWidth="1.25"
+                        strokeDasharray="4 3"
+                        fill="none"
+                      />
+                      <circle
+                        cx={lane.nodeX}
+                        cy={lane.y}
+                        r="3.5"
+                        fill="var(--color-silan-mist)"
+                        stroke="var(--color-silan-ochre)"
+                        strokeWidth="1.5"
+                      />
+                      <text
+                        x={labelX}
+                        y={lane.y + 3.5}
+                        fill="var(--foreground)"
+                        fontSize="11"
+                        fontFamily="var(--font-mono, monospace)"
+                      >
+                        {lane.branchLabel}
+                      </text>
+                      <text
+                        x={captionX}
+                        y={lane.y + 3.5}
+                        fill="var(--color-silan-ochre-foreground)"
+                        fontSize="11"
+                      >
+                        {caption}
+                      </text>
+                    </>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Secondary Spec / Auxiliary Mount Sub-Rail + Vertical SHA-256 Read-Only Snapshot Arrow */}
+            {topology.secondaryRail ? (
               <g
-                key={lane.workId}
                 role="button"
                 tabIndex={0}
-                data-silan-topology-lane={lane.branchLabel}
-                data-selected={selected ? "true" : "false"}
-                aria-pressed={selected}
-                onClick={() => handleToggleFilter(lane.filterKey)}
+                data-silan-topology-secondary-rail=""
+                data-selected={
+                  selectedFilterKey === topology.secondaryRail.filterKey ? "true" : "false"
+                }
+                onClick={() => handleToggleFilter(topology.secondaryRail!.filterKey)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    handleToggleFilter(lane.filterKey);
+                    handleToggleFilter(topology.secondaryRail!.filterKey);
                   }
                 }}
                 className="cursor-pointer outline-none"
               >
-                <rect
-                  x={lane.nodeX - 8}
-                  y={lane.y - 12}
-                  width={Math.max(180, 634 - (lane.nodeX - 8))}
-                  height="23"
-                  rx="6"
-                  fill={
-                    selected
-                      ? "color-mix(in srgb, var(--foreground) 10%, transparent)"
-                      : "transparent"
-                  }
-                />
-
-                {lane.kind === "merged" ? (
-                  <>
-                    <circle
-                      cx={lane.returnX ?? 306}
-                      cy={topology.trunkY}
-                      r="4.2"
-                      fill="var(--color-silan-ok)"
-                    />
-                    <text
-                      x={labelX}
-                      y={lane.y + 3.5}
-                      fill="var(--color-silan-ok-foreground)"
-                      fontSize="11"
-                      fontFamily="var(--font-mono, monospace)"
-                    >
-                      {`${lane.branchLabel} · ${caption}`}
-                    </text>
-                  </>
-                ) : lane.kind === "readyToMerge" ? (
-                  <>
-                    <path
-                      d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
-                      stroke="var(--color-silan-ok)"
-                      strokeWidth="1.25"
-                      fill="none"
-                    />
-                    {lane.returnX !== null ? (
-                      <circle
-                        cx={lane.returnX}
-                        cy={topology.trunkY}
-                        r="2.8"
-                        fill="var(--color-silan-mist)"
-                        stroke="var(--color-silan-ok)"
-                        strokeWidth="1.25"
-                      />
-                    ) : null}
-                    <circle cx={lane.nodeX} cy={lane.y} r="3.6" fill="var(--color-silan-ok)" />
-                    <text
-                      x={labelX}
-                      y={lane.y + 3.5}
-                      fill="var(--foreground)"
-                      fontSize="11"
-                      fontFamily="var(--font-mono, monospace)"
-                    >
-                      {lane.branchLabel}
-                    </text>
-                    <text
-                      x={captionX}
-                      y={lane.y + 3.5}
-                      fill="var(--color-silan-ok-foreground)"
-                      fontSize="11"
-                    >
-                      {caption}
-                    </text>
-                  </>
-                ) : lane.kind === "running" ? (
-                  <>
-                    <path
-                      d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
-                      stroke="var(--foreground)"
-                      strokeWidth="1.25"
-                      fill="none"
-                    />
-                    <circle
-                      cx={lane.nodeX}
-                      cy={lane.y}
-                      r="6.4"
-                      className="text-primary/15"
-                      fill="currentColor"
-                      stroke="var(--primary)"
-                      strokeWidth="1.15"
-                    />
-                    <circle cx={lane.nodeX} cy={lane.y} r="2.9" fill="var(--primary)" />
-                    <text
-                      x={labelX}
-                      y={lane.y + 3.5}
-                      fill="var(--foreground)"
-                      fontSize="11"
-                      fontFamily="var(--font-mono, monospace)"
-                    >
-                      {lane.branchLabel}
-                    </text>
-                    <text
-                      x={captionX}
-                      y={lane.y + 3.5}
-                      fill="var(--muted-foreground)"
-                      fontSize="11"
-                    >
-                      {caption}
-                    </text>
-                  </>
-                ) : (
-                  <>
-                    <path
-                      d={buildMetroBranchPath(lane.baseX, topology.trunkY, lane.nodeX, lane.y)}
-                      stroke="var(--color-silan-ochre)"
-                      strokeWidth="1.25"
-                      strokeDasharray="4 3"
-                      fill="none"
-                    />
-                    <circle
-                      cx={lane.nodeX}
-                      cy={lane.y}
-                      r="3.5"
-                      fill="var(--color-silan-mist)"
-                      stroke="var(--color-silan-ochre)"
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x={labelX}
-                      y={lane.y + 3.5}
-                      fill="var(--foreground)"
-                      fontSize="11"
-                      fontFamily="var(--font-mono, monospace)"
-                    >
-                      {lane.branchLabel}
-                    </text>
-                    <text
-                      x={captionX}
-                      y={lane.y + 3.5}
-                      fill="var(--color-silan-ochre-foreground)"
-                      fontSize="11"
-                    >
-                      {caption}
-                    </text>
-                  </>
-                )}
-              </g>
-            );
-          })}
-
-          {/* Secondary Spec / Auxiliary Mount Sub-Rail + Vertical SHA-256 Read-Only Snapshot Arrow */}
-          {topology.secondaryRail ? (
-            <g
-              role="button"
-              tabIndex={0}
-              data-silan-topology-secondary-rail=""
-              data-selected={
-                selectedFilterKey === topology.secondaryRail.filterKey ? "true" : "false"
-              }
-              onClick={() => handleToggleFilter(topology.secondaryRail!.filterKey)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  handleToggleFilter(topology.secondaryRail!.filterKey);
-                }
-              }}
-              className="cursor-pointer outline-none"
-            >
-              <text
-                x="2"
-                y={topology.secondaryRail.y - 4}
-                fill="var(--muted-foreground)"
-                fontSize="11.5"
-                fontWeight="500"
-              >
-                {topology.secondaryRail.title.slice(0, 12)}
-              </text>
-              <text
-                x="2"
-                y={topology.secondaryRail.y + 11}
-                fill="var(--muted-foreground)"
-                fontSize="10"
-              >
-                {`${gt("Spec mount", { $context: "silan topology mount role" })} · ${topology.secondaryRail.branchLabel}`}
-              </text>
-
-              <line
-                x1={topology.trunkStartX}
-                y1={topology.secondaryRail.y}
-                x2={topology.secondaryRail.endX}
-                y2={topology.secondaryRail.y}
-                stroke="var(--muted-foreground)"
-                strokeWidth="1"
-              />
-              <circle
-                cx={142}
-                cy={topology.secondaryRail.y}
-                r="2.4"
-                fill="var(--muted-foreground)"
-              />
-              <circle
-                cx={topology.secondaryRail.endX}
-                cy={topology.secondaryRail.y}
-                r="3.2"
-                fill="var(--muted-foreground)"
-              />
-              {topology.secondaryRail.headShortSha ? (
                 <text
-                  x={topology.secondaryRail.endX - 10}
-                  y={topology.secondaryRail.y - 8}
-                  textAnchor="end"
+                  x="2"
+                  y={topology.secondaryRail.y - 4}
+                  fill="var(--muted-foreground)"
+                  fontSize="11.5"
+                  fontWeight="500"
+                >
+                  {topology.secondaryRail.title.slice(0, 12)}
+                </text>
+                <text
+                  x="2"
+                  y={topology.secondaryRail.y + 11}
                   fill="var(--muted-foreground)"
                   fontSize="10"
-                  fontFamily="var(--font-mono, monospace)"
                 >
-                  {topology.secondaryRail.headShortSha}
+                  {`${gt("Spec mount", { $context: "silan topology mount role" })} · ${topology.secondaryRail.branchLabel}`}
                 </text>
-              ) : null}
 
-              <line
-                x1={topology.secondaryRail.arrowX}
-                y1={topology.secondaryRail.y - 6}
-                x2={topology.secondaryRail.arrowX}
-                y2={topology.secondaryRail.arrowTargetY}
-                stroke="var(--muted-foreground)"
-                strokeWidth="1.1"
-                strokeDasharray="2.5 2.5"
-                markerEnd={`url(#${markerId})`}
-              />
-              <text
-                x={topology.secondaryRail.endX + 14}
-                y={topology.secondaryRail.y + 3.5}
-                fill="var(--muted-foreground)"
-                fontSize="11"
-              >
-                {topology.secondaryRail.snapshot
-                  ? gt("Read-only spec snapshot · SHA-256 {sha}", {
-                      sha: topology.secondaryRail.snapshot.shortFingerprint,
-                    })
-                  : gt("Read-only auxiliary mount")}
-              </text>
-            </g>
-          ) : null}
-        </svg>
-      </div>
+                <line
+                  x1={topology.trunkStartX}
+                  y1={topology.secondaryRail.y}
+                  x2={topology.secondaryRail.endX}
+                  y2={topology.secondaryRail.y}
+                  stroke="var(--muted-foreground)"
+                  strokeWidth="1"
+                />
+                <circle
+                  cx={142}
+                  cy={topology.secondaryRail.y}
+                  r="2.4"
+                  fill="var(--muted-foreground)"
+                />
+                <circle
+                  cx={topology.secondaryRail.endX}
+                  cy={topology.secondaryRail.y}
+                  r="3.2"
+                  fill="var(--muted-foreground)"
+                />
+                {topology.secondaryRail.headShortSha ? (
+                  <text
+                    x={topology.secondaryRail.endX - 10}
+                    y={topology.secondaryRail.y - 8}
+                    textAnchor="end"
+                    fill="var(--muted-foreground)"
+                    fontSize="10"
+                    fontFamily="var(--font-mono, monospace)"
+                  >
+                    {topology.secondaryRail.headShortSha}
+                  </text>
+                ) : null}
+
+                <line
+                  x1={topology.secondaryRail.arrowX}
+                  y1={topology.secondaryRail.y - 6}
+                  x2={topology.secondaryRail.arrowX}
+                  y2={topology.secondaryRail.arrowTargetY}
+                  stroke="var(--muted-foreground)"
+                  strokeWidth="1.1"
+                  strokeDasharray="2.5 2.5"
+                  markerEnd={`url(#${markerId})`}
+                />
+                <text
+                  x={topology.secondaryRail.endX + 14}
+                  y={topology.secondaryRail.y + 3.5}
+                  fill="var(--muted-foreground)"
+                  fontSize="11"
+                >
+                  {topology.secondaryRail.snapshot
+                    ? gt("Read-only spec snapshot · SHA-256 {sha}", {
+                        sha: topology.secondaryRail.snapshot.shortFingerprint,
+                      })
+                    : gt("Read-only auxiliary mount")}
+                </text>
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
 
       {/* Inline Single-Click Git Action Bar (flat inside --mist, zero nested box) */}
       {actionableLane && actionableWork ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs">
-          <div className="min-w-0 truncate text-muted-foreground">
-            <span data-silan-mono="" className="font-medium text-foreground">
-              {actionableLane.branchLabel}
-            </span>
-            <span className="mx-1.5">·</span>
-            <span>{actionableLane.workTitle}</span>
+          <div className="min-w-0 truncate font-medium text-foreground">
+            {actionableLane.workTitle}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {actionableLane.canRebase && canRebasePerm ? (

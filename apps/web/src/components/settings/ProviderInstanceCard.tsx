@@ -82,6 +82,7 @@ import {
 } from "./customModelSaves.logic";
 import { getProviderRestartNotice } from "../ProviderUpdateLaunchNotification.logic";
 import {
+  formatProviderExecutableLabel,
   hasManagedRuntimeFiles,
   inferProviderInstallSource,
   readProviderExecutablePath,
@@ -1769,7 +1770,7 @@ export function ProviderInstanceCard({
               </div>
               <p className="truncate font-mono text-xs text-muted-foreground">
                 {executablePath
-                  ? executablePath
+                  ? formatProviderExecutableLabel(executablePath)
                   : installSource === "bundled"
                     ? gt("Bundled with Silan · no separate binary required")
                     : installSource === "managed"

@@ -216,6 +216,19 @@ it("chooses failure explanations and recovery actions from run status and activi
     });
   }
 
+  // Offline: generic model failures read as a connection drop, with Retry and no Settings link.
+  for (const failure of ["modelFailed", "modelTimeout", "modelOverloaded"] as const) {
+    expect(
+      describeSilanRunFailure({ status: "failed", failure }, { ...ready, offline: true }),
+    ).toEqual({ kind: "networkError", actions: ["retry"] });
+  }
+  expect(
+    describeSilanRunFailure(
+      { status: "failed", failure: "modelAuthFailed" },
+      { ...ready, offline: true },
+    ),
+  ).toEqual({ kind: "modelAuthFailed", actions: ["retry", "settings"] });
+
   expect(
     describeSilanRunFailure(
       {
