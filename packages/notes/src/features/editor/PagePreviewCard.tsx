@@ -3,8 +3,10 @@ import { Popover } from "../../components/Popover.tsx";
 import { useWorkspaceState } from "../../app/workspace-store.ts";
 import { pageName, pagePreview } from "../../core/block-tree.ts";
 import { pageAncestry } from "../../core/page-tree.ts";
+import type { NotePage } from "../../core/types.ts";
 import { pageGlyph } from "./block-registry.tsx";
 import type { HoveredLink } from "./LinkHoverCard.tsx";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 /** A page's card, as Notion shows one over a link to a page rested on: its
  *  icon and name, where it lives, and its first lines — pressed, the page
@@ -24,12 +26,18 @@ export function PagePreviewCard({
   onClose(): void;
   onOpen(pageId: string, full: boolean): void;
 }) {
+  const t = useNotesT();
   const pages = useWorkspaceState((state) => state.pages);
   const page = pages[pageId];
   if (!page) return null;
+  // pageName's own fallback is English; the reader sees theirs.
+  const nameOf = (item: NotePage) => {
+    const name = pageName(item);
+    return name === "Untitled" ? t("Untitled") : name;
+  };
   const trail = pageAncestry(pages, pageId)
     .slice(0, -1)
-    .map((item) => pageName(item))
+    .map((item) => nameOf(item))
     .join(" / ");
   // A mention or a picture is a mark among the words, not words: a line left
   // with nothing to read is not shown.
@@ -49,7 +57,7 @@ export function PagePreviewCard({
       placement="bottom-start"
       gap={4}
       role="dialog"
-      label="Page"
+      label={t("Page")}
       group="link"
       keepFocus
       onDismiss={onClose}
@@ -68,7 +76,7 @@ export function PagePreviewCard({
           <span className="page-card__icon" aria-hidden="true">
             {pageGlyph(page, 18)}
           </span>
-          <span className="page-card__title">{pageName(page)}</span>
+          <span className="page-card__title">{nameOf(page)}</span>
         </span>
         {trail ? <span className="page-card__trail">{trail}</span> : null}
         {lines.length ? (

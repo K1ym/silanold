@@ -13,6 +13,7 @@ import {
 } from "../../core/inline-content.ts";
 import type { Block, BlockTree, StoredFile } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { GroupIcon, PageIcon } from "./block-registry.tsx";
 import { usePublicPicture } from "./EmbedBlock.tsx";
 import { useFileUrl, type MediaActions, type UploadState } from "./MediaBlocks.tsx";
@@ -224,6 +225,7 @@ export const GalleryCard = memo(function GalleryCard({
   upload?: UploadState | undefined;
   actions: GalleryActions;
 }) {
+  const t = useNotesT();
   const shape = cardShape(block, actions.describeMention);
   if (shape.kind === "empty") return null;
   const label = shapeLabel(shape);
@@ -294,7 +296,7 @@ export const GalleryCard = memo(function GalleryCard({
       <button
         type="button"
         className="gallery__open"
-        aria-label={label || "Open"}
+        aria-label={label || t("Open")}
         onClick={() => actions.openCard(block)}
       >
         <span className="gallery__picture">
@@ -309,26 +311,26 @@ export const GalleryCard = memo(function GalleryCard({
       </button>
       {upload === "uploading" ? (
         <span className="gallery__status" role="status">
-          <span className="spinner" aria-label="Uploading" />
+          <span className="spinner" aria-label={t("Uploading")} />
         </span>
       ) : null}
       {upload === "failed" ? (
         <button
           type="button"
           className="gallery__status is-failed"
-          aria-label="Upload failed. Try again"
+          aria-label={t("Upload failed. Try again")}
           onClick={() => actions.retryUpload(block)}
         >
           <RotateCw size={14} />
         </button>
       ) : null}
       {readOnly ? null : (
-        <Tooltip label="Drag to move" hint="Click to open menu">
+        <Tooltip label={t("Drag to move")} hint={t("Click to open menu")}>
           <button
             type="button"
             className="gallery__handle"
             tabIndex={-1}
-            aria-label="Card options"
+            aria-label={t("Card options")}
             aria-haspopup="menu"
             onPointerDown={(event) => actions.rowPress(block, event)}
             onClick={(event) => actions.openBlockMenu(block, rectOf(event.currentTarget))}
@@ -373,7 +375,8 @@ export function GroupCard({
   onDragOver?: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
   onDrop?: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
 }) {
-  const name = groupLabel(tree, group, actions.describeMention) || "Untitled";
+  const t = useNotesT();
+  const name = groupLabel(tree, group, actions.describeMention) || t("Untitled");
   const cover = firstPicture(tree, group.id, actions.describeMention);
   const count = orderedBlocks(tree, group.id).length;
   return (
@@ -411,12 +414,12 @@ export function GroupCard({
         </span>
       </button>
       {readOnly ? null : (
-        <Tooltip label="Drag to move" hint="Click to open menu">
+        <Tooltip label={t("Drag to move")} hint={t("Click to open menu")}>
           <button
             type="button"
             className="gallery__handle"
             tabIndex={-1}
-            aria-label={`Options for ${name}`}
+            aria-label={t("Options for {name}", { name })}
             aria-haspopup="menu"
             draggable
             onDragStart={onDragStart}
@@ -450,6 +453,7 @@ export function GalleryGrid({
   onDragOver?: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
   onDrop?: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
 }) {
+  const t = useNotesT();
   return (
     <div
       className="gallery"
@@ -460,7 +464,12 @@ export function GalleryGrid({
     >
       {children}
       {onAdd ? (
-        <button type="button" className="gallery__add" aria-label="Add to gallery" onClick={onAdd}>
+        <button
+          type="button"
+          className="gallery__add"
+          aria-label={t("Add to gallery")}
+          onClick={onAdd}
+        >
           <Plus size={20} />
         </button>
       ) : null}

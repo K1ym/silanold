@@ -1,12 +1,14 @@
 import type { Dispatch, DragEvent, RefObject, SetStateAction } from "react";
 import type { CreatePageOptions } from "../../app/workspace-context.tsx";
 import type { ToastTone } from "../../components/Toast.tsx";
-import type { InlineContent, BlockTree, NotePage } from "../../core/types.ts";
+import type { Block, InlineContent, BlockTree, NotePage } from "../../core/types.ts";
 import type { ToggleableMark } from "../../core/inline-content.ts";
 import type { HistoryFocus, HistoryInput } from "../../core/workspace-history.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import type { NotesT } from "../../i18n/notes-i18n.ts";
 import type { PlatformClient } from "../../platform/client.ts";
 import type { WorkspaceDocument } from "../../platform/workspace-document.ts";
+import type { NotesAiCommand } from "./ai-writeback.ts";
 import type { CopiedBlocks } from "./block-clipboard.ts";
 import type { ShowInPlace } from "./composite.ts";
 import type { EditorTransaction } from "./editor-commands.ts";
@@ -15,7 +17,7 @@ import type { MentionTrigger, TypingResume } from "./inline-markdown.ts";
 import type { Rendered } from "./layout.ts";
 import type { MentionItem } from "./mentions.ts";
 import type { BlockTextRange, PendingTextSelection } from "./selection.ts";
-import type { Command } from "./SlashMenu.tsx";
+import type { Command } from "./slash-commands.ts";
 
 /* What the editor and the pieces it is made of share: where the caret goes
    next, what a menu typed in the words is doing, what a page shown in
@@ -100,6 +102,11 @@ export interface Editor {
   setSlashIndex: Dispatch<SetStateAction<number>>;
   slashDismissed: RefObject<{ blockId: string; from: number } | null>;
   commands: readonly Command[];
+  /** What the slash menu finds for a query, in the reader's language. */
+  slashCommandsFor(query: string): Command[];
+  /** An AI slash command chosen on `block`, its trigger already taken out
+   *  (`stripped`): the host's AI takes it from here. */
+  requestAi(block: Block, stripped: InlineContent, command: NotesAiCommand, caret: number): void;
   mention: MentionState | null;
   setMention: Dispatch<SetStateAction<MentionState | null>>;
   mentionIndex: number;
@@ -166,6 +173,8 @@ export interface Editor {
   lastCodeLanguage: string;
   rememberCodeLanguage(language: string): void;
   toast(message: string, tone?: ToastTone): void;
+  /** The reader's language, for what the editor's parts say. */
+  t: NotesT;
 }
 
 /** Keys that move the caret without typing. */

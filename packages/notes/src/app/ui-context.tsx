@@ -2,6 +2,9 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 
 import { ToastStack, type ToastMessage, type ToastTone } from "../components/Toast.tsx";
 import { createId } from "../core/ids.ts";
+import { useNotesT } from "../i18n/NotesLocale.tsx";
+
+const FILES_UNAVAILABLE = "File uploads are unavailable in Notes.";
 
 interface UiContextValue {
   toast(message: string, tone?: ToastTone): void;
@@ -18,8 +21,8 @@ export function UiProvider({
   children,
   dismissLabel,
   fileUnavailable,
-  pasteLinkPlaceholder = "Paste link",
-  filterPlaceholder = "Filter",
+  pasteLinkPlaceholder,
+  filterPlaceholder,
 }: {
   children: ReactNode;
   dismissLabel: string;
@@ -27,6 +30,7 @@ export function UiProvider({
   pasteLinkPlaceholder?: string;
   filterPlaceholder?: string;
 }) {
+  const t = useNotesT();
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [peekPageId, setPeekPageId] = useState<string | null>(null);
   const value = useMemo<UiContextValue>(
@@ -36,8 +40,11 @@ export function UiProvider({
           ...current.slice(-2),
           {
             id: createId("toast"),
+            // The host's own words for it, whether the editor said it in English or not.
             message:
-              message === "File uploads are unavailable in Notes." ? fileUnavailable : message,
+              message === FILES_UNAVAILABLE || message === t(FILES_UNAVAILABLE)
+                ? fileUnavailable
+                : message,
             tone,
           },
         ]);
@@ -45,10 +52,10 @@ export function UiProvider({
       peekPageId,
       openPeek: setPeekPageId,
       closePeek: () => setPeekPageId(null),
-      pasteLinkPlaceholder,
-      filterPlaceholder,
+      pasteLinkPlaceholder: pasteLinkPlaceholder ?? t("Paste link"),
+      filterPlaceholder: filterPlaceholder ?? t("Filter"),
     }),
-    [fileUnavailable, filterPlaceholder, pasteLinkPlaceholder, peekPageId],
+    [fileUnavailable, filterPlaceholder, pasteLinkPlaceholder, peekPageId, t],
   );
 
   return (

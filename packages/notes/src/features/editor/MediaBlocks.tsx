@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { formatFileSize, normalizeStoredFile } from "../../core/files.ts";
 import type { Block, StoredFile } from "../../core/types.ts";
 import { Modal } from "../../components/Modal.tsx";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { peekFileUrl, type ShownFile } from "./file-store.ts";
 
 export type UploadState = "uploading" | "failed";
@@ -70,6 +71,7 @@ function EmptyMedia({
   readOnly: boolean;
   actions: MediaActions;
 }) {
+  const t = useNotesT();
   return (
     <button
       type="button"
@@ -78,7 +80,7 @@ function EmptyMedia({
       onClick={() => actions.pickFile(block)}
     >
       <Paperclip size={18} />
-      <span>Add a file</span>
+      <span>{t("Add a file")}</span>
     </button>
   );
 }
@@ -98,6 +100,7 @@ export function FileBlock({
   progress?: number | undefined;
   actions: MediaActions;
 }) {
+  const t = useNotesT();
   const file = normalizeStoredFile(block.file);
   if (!file) return <EmptyMedia block={block} readOnly={readOnly} actions={actions} />;
   return (
@@ -115,7 +118,7 @@ export function FileBlock({
         <button
           type="button"
           className="icon-btn block__file-replace"
-          aria-label="Replace file"
+          aria-label={t("Replace file")}
           onClick={() => actions.pickFile(block)}
         >
           <Replace size={14} />
@@ -135,15 +138,15 @@ export function FileBlock({
               style={{ transform: `scaleX(${Math.min(1, Math.max(0, progress ?? 0))})` }}
             />
           </span>
-          Uploading…
+          {t("Uploading…")}
         </span>
       ) : null}
       {upload === "failed" ? (
         <span className="block__file-status is-failed" role="alert">
-          Upload failed
+          {t("Upload failed")}
           <button type="button" className="btn" onClick={() => actions.retryUpload(block)}>
             <RotateCw size={13} />
-            Try again
+            {t("Try again")}
           </button>
         </span>
       ) : null}
@@ -173,6 +176,7 @@ export function ImageViewer({
   onDownload(): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
   const { url, failed } = useFileUrl(file, "original", actions);
   const first = !browse || browse.index <= 0;
   const last = !browse || browse.index >= browse.count - 1;
@@ -197,13 +201,13 @@ export function ImageViewer({
         <span className="viewer__name">{file.name}</span>
         {browse && browse.count > 1 ? (
           <span className="viewer__count">
-            {browse.index + 1} of {browse.count}
+            {t("{index} of {count}", { index: browse.index + 1, count: browse.count })}
           </span>
         ) : null}
-        <button type="button" className="icon-btn" aria-label="Download" onClick={onDownload}>
+        <button type="button" className="icon-btn" aria-label={t("Download")} onClick={onDownload}>
           <Download size={16} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+        <button type="button" className="icon-btn" aria-label={t("Close")} onClick={onClose}>
           <X size={16} />
         </button>
       </div>
@@ -222,17 +226,19 @@ export function ImageViewer({
           <img src={url} alt={file.name} onClick={(event) => event.stopPropagation()} />
         ) : failed ? (
           <p className="viewer__missing">
-            {/^video\//i.test(file.type) ? "This video" : "This image"} could not be loaded.
+            {/^video\//i.test(file.type)
+              ? t("This video could not be loaded.")
+              : t("This image could not be loaded.")}
           </p>
         ) : (
-          <span className="spinner" aria-label="Loading" />
+          <span className="spinner" aria-label={t("Loading")} />
         )}
         {browse && browse.count > 1 ? (
           <>
             <button
               type="button"
               className="viewer__step viewer__step--back"
-              aria-label="Previous"
+              aria-label={t("Previous")}
               disabled={first}
               onClick={(event) => {
                 event.stopPropagation();
@@ -244,7 +250,7 @@ export function ImageViewer({
             <button
               type="button"
               className="viewer__step viewer__step--next"
-              aria-label="Next"
+              aria-label={t("Next")}
               disabled={last}
               onClick={(event) => {
                 event.stopPropagation();

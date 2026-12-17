@@ -22,6 +22,7 @@ import { Popover } from "../../components/Popover.tsx";
 import { pointRect, rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { useWorkspace } from "../../app/workspace-context.tsx";
 import { useUi } from "../../app/ui-context.tsx";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { createId } from "../../core/ids.ts";
 import { pageTitleContent, titleFields } from "../../core/title.ts";
 import {
@@ -139,6 +140,7 @@ import {
   convertBlocks,
   deleteAcrossBlocks,
   deleteBlocks,
+  documentOrder,
   embedLink,
   embedToLink,
   extractFragment,
@@ -164,6 +166,7 @@ import {
 import { cardFromUrl, cardLabel, cardSource, embedFromUrl } from "../../core/embeds.ts";
 import { CardMenu, CardTokens } from "./cards.tsx";
 import { FormatToolbar, type FormatState } from "./FormatToolbar.tsx";
+import { MARKS } from "./marks.ts";
 import { TitleField } from "./TitleField.tsx";
 import { layout, type Item, type Rendered } from "./layout.ts";
 import { PageFrame } from "./PageFrame.tsx";
@@ -213,7 +216,14 @@ import {
   type DomCaretPoint,
   type PendingTextSelection,
 } from "./selection.ts";
-import { slashCommands, SlashMenu } from "./SlashMenu.tsx";
+import { slashCommands } from "./slash-commands.ts";
+import {
+  planRewrite,
+  rewriteStillApplied,
+  type NotesAiCommand,
+  type RewriteTarget,
+} from "./ai-writeback.ts";
+import { SlashMenu } from "./SlashMenu.tsx";
 import { InlineDatabase } from "../database/InlineDatabase.tsx";
 import { linkedParagraphId, useCopyPageLink } from "../../hooks/useCopyPageLink.ts";
 import { usePages, useWorkspaceStore } from "../../app/workspace-store.ts";
@@ -369,11 +379,25 @@ function forwarded<T>(latest: RefObject<T | null>, names: Partial<Record<keyof T
 
 export type { FormatState } from "./FormatToolbar.tsx";
 
+/** What writing a confirmed rewrite came to. `applied` carries the one-press
+ *  way back; the others wrote nothing. */
+export type DocumentRewriteResult =
+  | { readonly status: "applied"; readonly undo: () => "undone" | "changed" }
+  | { readonly status: "changed" | "missing" | "empty" | "duplicate" };
+
 export interface DocumentSelectionToolbarActions {
   applyMark(mark: ToggleableMark | "link" | "color", value: boolean | string | undefined): void;
   openLink(): void;
   turnInto(kind: BlockKind): void;
   replaceSelection(replacementText: string): void;
+  /** Writes a rewrite over what the toolbar stands on — the selection, or the
+   *  line an AI slash command came from — only while it still reads as
+   *  `expected`, and once per `key`. The toolbar stays up to offer Undo. */
+  applyRewrite(input: {
+    readonly key: string;
+    readonly text: string;
+    readonly expected: string;
+  }): DocumentRewriteResult;
   restoreSelection(): void;
   close(): void;
 }
@@ -466,6 +490,12 @@ export function DocumentEditor({
     rosters,
   } = useWorkspace();
   const { toast, openPeek } = useUi();
+  const t = useNotesT();
+  /** A page's name as shown: pageName's English fallback in the reader's language. */
+  const nameShown = (...args: Parameters<typeof pageName>) => {
+    const name = pageName(...args);
+    return name === "Untitled" ? t("Untitled") : name;
+  };
   /* Mentions read the workspace as it is at the moment they are drawn: a
      title changed anywhere is redrawn in every mention of that page. What
      happens on a press reads it as it is then (`store.getState()`). */
@@ -692,7 +722,20 @@ export function DocumentEditor({
       ),
     [dragIds, tree],
   );
-  const commands = useMemo(() => (slash ? slashCommands(slash.query) : []), [slash]);
+  /* AI slash commands are offered where the host can run them: its toolbar
+     over selected words is the one that takes the request and its result. */
+  const aiCommands = Boolean(renderSelectionToolbar) && !readOnly && !historical;
+  const slashCommandsFor = useCallback(
+    (query: string) => slashCommands(query, { t, ai: aiCommands }),
+    [aiCommands, t],
+  );
+  const commands = useMemo(
+    () => (slash ? slashCommandsFor(slash.query) : []),
+    [slash, slashCommandsFor],
+  );
+  /* Rewrites already written, by key: a second press of Replace, or a
+     re-render handing the same result back, never writes it twice. */
+  const appliedRewrites = useRef(new Set<string>());
 
   const pagesRef = useRef(pages);
   /* The page being read: the one this editor shows, or — shown in place —
@@ -1036,8 +1079,8 @@ export function DocumentEditor({
     linkHover.close();
     void navigator.clipboard
       .writeText(link.href)
-      .then(() => toast("Link copied", "success"))
-      .catch(() => toast("Could not copy that link", "error"));
+      .then(() => toast(t("Link copied"), "success"))
+      .catch(() => toast(t("Could not copy that link"), "error"));
   };
   /** Where a hovered link's words (or its mention's one character) lie in
    *  its paragraph. */
@@ -1507,7 +1550,7 @@ export function DocumentEditor({
         tops.map((top) => top.id),
       );
       if (!span || span.blocks.length !== tops.length) {
-        toast("Only lines that stand together can become a database.", "error");
+        toast(t("Only lines that stand together can become a database."), "error");
         return;
       }
       const refusal = table ? null : listRefusal(tree, tops);
@@ -1667,7 +1710,7 @@ export function DocumentEditor({
         else append();
       }
       setBlockSelection(null);
-      toast(`Moved to ${pageName(target)}`, "success");
+      toast(t("Moved to {name}", { name: nameShown(target) }), "success");
     },
     [applyBlockMutations, composite, execute, movePage, movingPages, store, toast, tree, workspace],
   );
@@ -1742,6 +1785,50 @@ export function DocumentEditor({
     [execute],
   );
 
+  /* An AI slash command: the trigger goes, and the toolbar opens over the
+     line with the request — its words, or the note's when it is empty, the
+     result then filling it. */
+  const requestAi = (
+    block: Block,
+    stripped: InlineContent,
+    command: NotesAiCommand,
+    caret: number,
+  ) => {
+    execute(updateBlockContent(tree, block.id, stripped), {
+      id: block.id,
+      start: caret,
+      force: true,
+    });
+    const words = inlinePlainText(stripped);
+    const scope = words.trim() ? "block" : "note";
+    const source =
+      scope === "block"
+        ? words
+        : documentOrder(tree)
+            .filter((line) => line.id !== block.id)
+            .map((line) => inlinePlainText(line.content).trim())
+            .filter(Boolean)
+            .join("\n");
+    const anchor = anchorFor(block.id);
+    if (!source.trim()) {
+      toast(t("Write something first, then ask AI to work on it."), "info");
+      return;
+    }
+    if (!anchor) return;
+    setFormat({
+      anchor,
+      blockId: block.id,
+      kind: block.kind,
+      ranges: [{ blockId: block.id, start: 0, end: scope === "block" ? words.length : 0 }],
+      marks: Object.fromEntries(MARKS.map(({ mark }) => [mark, false])) as Record<
+        ToggleableMark,
+        boolean
+      >,
+      text: scope === "block" ? words : "",
+      ai: { id: createId("ai"), command, scope, blockId: block.id, source },
+    });
+  };
+
   const lastCodeLanguage = codeLanguage(preferences.code_language).id;
   const rememberCodeLanguage = (language: string) =>
     setPreference("code_language", codeLanguage(language).id);
@@ -1806,6 +1893,9 @@ export function DocumentEditor({
     lastCodeLanguage,
     rememberCodeLanguage,
     toast,
+    slashCommandsFor,
+    requestAi,
+    t,
   };
   const {
     uploads,
@@ -1843,7 +1933,7 @@ export function DocumentEditor({
   const setShown = useCallback(
     (ref: ShownRef, shown: boolean) => {
       if (readOnly) {
-        toast(VIEW_ONLY, "info");
+        toast(t(VIEW_ONLY), "info");
         return;
       }
       if ("line" in ref) {
@@ -1897,7 +1987,7 @@ export function DocumentEditor({
   const setLocked = useCallback(
     (ref: ShownRef, locked: boolean) => {
       if (readOnly) {
-        toast(VIEW_ONLY, "info");
+        toast(t(VIEW_ONLY), "info");
         return;
       }
       if ("line" in ref) {
@@ -2146,8 +2236,8 @@ export function DocumentEditor({
 
   /** What a page drawn here is called: as it is everywhere it is listed. */
   const nameOf = useCallback(
-    (id: string) => (pages[id] ? pageName(pages[id], describeMention) : "Untitled"),
-    [describeMention, pages],
+    (id: string) => (pages[id] ? nameShown(pages[id], describeMention) : t("Untitled")),
+    [describeMention, pages, t],
   );
 
   /** A group folded to its name, or unfolded: for everyone, as a sub-page
@@ -2164,7 +2254,7 @@ export function DocumentEditor({
       const words = inlineReadableText(line.content, describeMention).trim();
       if (words) return words;
     }
-    return "Group";
+    return t("Group");
   };
 
   /** Where a block drawn here is shown in other pages: each paragraph whose
@@ -2234,7 +2324,10 @@ export function DocumentEditor({
       execute(deleteBlocks(tree, [blockId], createId("block")), undefined, { cut: [blockId] });
       movePage(blockId, target.id);
       applyBlockMutations(target.id, mutations);
-      toast(`Removed from this page. it stays in ${pageName(target)}`, "success");
+      toast(
+        t("Removed from this page. it stays in {name}", { name: nameShown(target) }),
+        "success",
+      );
     },
     [applyBlockMutations, execute, mountsOf, movePage, pages, toast, tree],
   );
@@ -2908,7 +3001,7 @@ export function DocumentEditor({
       const before = stored.table ?? normalizeSimpleTable(undefined);
       const size = tableBytes(applyTableWrites(before, writes));
       if (size > TABLE_BYTE_BUDGET && size > tableBytes(before)) {
-        toast("This table is full. turn it into a database to keep adding to it.", "error");
+        toast(t("This table is full. turn it into a database to keep adding to it."), "error");
         return false;
       }
       const base = ["pages", owner, "block_tree", "by_id", block.id, "table"];
@@ -3024,8 +3117,8 @@ export function DocumentEditor({
       copyCode: (block) => {
         void navigator.clipboard
           .writeText(inlinePlainText(block.content))
-          .then(() => toast("Code copied", "success"))
-          .catch(() => toast("Could not copy that code", "error"));
+          .then(() => toast(t("Code copied"), "success"))
+          .catch(() => toast(t("Could not copy that code"), "error"));
       },
       change: onBlockChange,
       keyDown: onBlockKeyDown,
@@ -3038,7 +3131,7 @@ export function DocumentEditor({
         const file = normalizeStoredFile(block.file);
         if (!file || !platform) return;
         void downloadFile(platform.files, file).catch(() =>
-          toast("Could not download that file", "error"),
+          toast(t("Could not download that file"), "error"),
         );
       },
       retryUpload: (block) => retries.current.get(block.id)?.(),
@@ -3137,7 +3230,7 @@ export function DocumentEditor({
     async (source: File) => {
       if (!platform || readOnly) return;
       if (!isImageType(source.type)) {
-        toast("A cover is a picture. PNG, JPEG, GIF or WebP.", "error");
+        toast(t("A cover is a picture. PNG, JPEG, GIF or WebP."), "error");
         return;
       }
       const refusal = refuseFiles(platform.files, [source]);
@@ -3155,7 +3248,7 @@ export function DocumentEditor({
           space: spaceOfPage(pages, pageId),
         });
       } catch {
-        toast("Could not read that picture", "error");
+        toast(t("Could not read that picture"), "error");
         return;
       }
       updatePage(pageId, { cover_image: staged.file, cover: undefined });
@@ -3175,7 +3268,7 @@ export function DocumentEditor({
             false,
           );
         }
-        toast("Could not upload that picture", "error");
+        toast(t("Could not upload that picture"), "error");
       }
     },
     [
@@ -3277,7 +3370,7 @@ export function DocumentEditor({
     <div key={key} className="db-frame">
       <PageFrame
         pageId={target.id}
-        name={pageName(target)}
+        name={nameShown(target)}
         depth={0}
         readOnly={!handle.movable}
         locked={handle.locked}
@@ -3316,7 +3409,7 @@ export function DocumentEditor({
     if (shownPages.includes(target.id))
       return (
         <p key={key} className="mount-note" role="note">
-          This page is shown above.
+          {t("This page is shown above.")}
         </p>
       );
     return mountFrame(
@@ -3632,7 +3725,7 @@ export function DocumentEditor({
         title={
           group ? (
             <span className={`page-frame__title-label${label ? "" : " is-unnamed"}`}>
-              {label || "Gallery"}
+              {label || t("Gallery")}
             </span>
           ) : (
             <button
@@ -3661,7 +3754,7 @@ export function DocumentEditor({
   // A block opened from a gallery goes by what its card says.
   const peekName =
     peekGroup && tree.by_id[peekGroup]
-      ? groupLabel(tree, tree.by_id[peekGroup], describeMention) || "Group"
+      ? groupLabel(tree, tree.by_id[peekGroup], describeMention) || t("Group")
       : "";
 
   const blocksContainer = (
@@ -3803,7 +3896,7 @@ export function DocumentEditor({
         const { anchor } = open;
         return {
           pageId: page.id,
-          name: pageName(page, describeMention),
+          name: nameShown(page, describeMention),
           ...(readOnly
             ? {}
             : {
@@ -3813,7 +3906,7 @@ export function DocumentEditor({
                   ? {
                       onDelete: () => {
                         archivePage(page.id);
-                        toast("Moved to trash", "success");
+                        toast(t("Moved to trash"), "success");
                       },
                     }
                   : {}),
@@ -3855,7 +3948,7 @@ export function DocumentEditor({
         const { mount, anchor } = open;
         return {
           pageId: target.id,
-          name: pageName(target),
+          name: nameShown(target),
           ...shownActions(mount),
           ...(mount.movable && !target.share_space_id
             ? { onMoveTo: () => mount.moveTo(anchor) }
@@ -3864,7 +3957,7 @@ export function DocumentEditor({
             ? {
                 onDelete: () => {
                   mount.trash();
-                  toast("Moved to trash", "success");
+                  toast(t("Moved to trash"), "success");
                 },
               }
             : {}),
@@ -3918,7 +4011,7 @@ export function DocumentEditor({
       if (!block) return null;
       return {
         tab: "emoji",
-        label: "Callout icon",
+        label: t("Callout icon"),
         current: block.icon || "💡",
         onPick: (icon) => {
           execute(updateBlockFields(tree, block.id, { icon }));
@@ -4086,7 +4179,7 @@ export function DocumentEditor({
         <PageNameEditor
           anchor={naming.anchor}
           name={pages[naming.id]!.title || undefined}
-          firstLine={pageFirstLine(pages[naming.id]!, describeMention) || "Untitled"}
+          firstLine={pageFirstLine(pages[naming.id]!, describeMention) || t("Untitled")}
           onSave={(name) => updatePage(naming.id, { title: name ?? "" })}
           onClose={() => setNaming(null)}
         />
@@ -4147,6 +4240,33 @@ export function DocumentEditor({
                 );
               }
               setFormat(null);
+            },
+            applyRewrite: ({ key, text, expected }) => {
+              if (appliedRewrites.current.has(key)) return { status: "duplicate" };
+              const target: RewriteTarget = format.ai
+                ? {
+                    ranges: [{ blockId: format.ai.blockId, start: 0, end: expected.length }],
+                    expected,
+                    wholeBlock: true,
+                  }
+                : { ranges: format.ranges, expected };
+              const plan = planRewrite(tree, target, text, {
+                newId: () => createId("block"),
+                canHaveChildren: (item) => blockDefinition(item.kind).canHaveChildren,
+              });
+              if (plan.status !== "ready") return { status: plan.status };
+              appliedRewrites.current.add(key);
+              // No caret move: focus stays in the toolbar, which offers Undo.
+              execute(plan.transaction);
+              return {
+                status: "applied",
+                undo: () => {
+                  if (!rewriteStillApplied(treeNow.current, plan.applied)) return "changed";
+                  appliedRewrites.current.delete(key);
+                  execute(plan.undo);
+                  return "undone";
+                },
+              };
             },
             restoreSelection: () => {
               setFormat(null);
@@ -4218,8 +4338,8 @@ export function DocumentEditor({
           onCopyLink={() => {
             void navigator.clipboard
               .writeText(cardMenu.embed.url)
-              .then(() => toast("Link copied", "success"))
-              .catch(() => toast("Could not copy that link", "error"));
+              .then(() => toast(t("Link copied"), "success"))
+              .catch(() => toast(t("Could not copy that link"), "error"));
           }}
           onTurnIntoLink={() => {
             const change = embedToLink(tree, cardMenu.blockId, cardMenu.offset);
@@ -4277,13 +4397,13 @@ export function DocumentEditor({
           onCopy={() => {
             if (platform)
               void copyPicture(platform.files, pictureMenu.file).catch(() =>
-                toast("Could not copy that picture", "error"),
+                toast(t("Could not copy that picture"), "error"),
               );
           }}
           onDownload={() => {
             if (platform)
               void downloadFile(platform.files, pictureMenu.file).catch(() =>
-                toast("Could not download that file", "error"),
+                toast(t("Could not download that file"), "error"),
               );
           }}
           onClose={() => setPictureMenu(null)}
@@ -4297,7 +4417,7 @@ export function DocumentEditor({
           onDownload={() => {
             if (platform)
               void downloadFile(platform.files, viewing).catch(() =>
-                toast("Could not download that file", "error"),
+                toast(t("Could not download that file"), "error"),
               );
           }}
           onClose={() => setViewing(null)}
@@ -4325,7 +4445,7 @@ export function DocumentEditor({
             const file = browsing.files[browsing.index];
             if (platform && file)
               void downloadFile(platform.files, file).catch(() =>
-                toast("Could not download that file", "error"),
+                toast(t("Could not download that file"), "error"),
               );
           }}
           onClose={() => setBrowsing(null)}
@@ -4339,7 +4459,7 @@ export function DocumentEditor({
             <button
               type="button"
               className="icon-btn"
-              aria-label="Close"
+              aria-label={t("Close")}
               onClick={() => setPeekGroup(null)}
             >
               <X size={16} />
@@ -4397,7 +4517,7 @@ export function DocumentEditor({
       <div className="mount-doc" data-page-id={page.id}>
         <PageFrame
           pageId={page.id}
-          name={pageName(page)}
+          name={nameShown(page)}
           depth={0}
           readOnly={!mount?.movable}
           locked={mount?.locked}
@@ -4475,7 +4595,7 @@ export function DocumentEditor({
                   setPicker({ kind: "cover", anchor: rectOf(event.currentTarget) })
                 }
               >
-                Change cover
+                {t("Change cover")}
               </button>
               <button
                 type="button"
@@ -4488,12 +4608,12 @@ export function DocumentEditor({
                 }
               >
                 <RefreshCw size={13} />
-                Shuffle
+                {t("Shuffle")}
               </button>
               <button
                 type="button"
                 className="btn"
-                aria-label="Remove cover"
+                aria-label={t("Remove cover")}
                 onClick={() => updatePage(page.id, { cover: undefined, cover_image: undefined })}
               >
                 <X size={14} />
@@ -4515,7 +4635,7 @@ export function DocumentEditor({
                   onClick={() => updatePage(page.id, { icon: randomEmoji() })}
                 >
                   <Smile size={15} />
-                  Add icon
+                  {t("Add icon")}
                 </button>
               )}
               {cover ? null : (
@@ -4527,7 +4647,7 @@ export function DocumentEditor({
                   }
                 >
                   <ImageIcon size={15} />
-                  Add cover
+                  {t("Add cover")}
                 </button>
               )}
             </div>
@@ -4537,7 +4657,7 @@ export function DocumentEditor({
             <button
               type="button"
               className="doc__icon"
-              aria-label="Change page icon"
+              aria-label={t("Change page icon")}
               disabled={readOnly}
               onClick={(event) =>
                 setPicker({ kind: "icon", pageId: page.id, anchor: rectOf(event.currentTarget) })
@@ -4556,11 +4676,11 @@ export function DocumentEditor({
               titleRef.current = element;
             }}
             className="doc__title"
-            label="Page title"
+            label={t("Page title")}
             historyField="title"
             content={titleContent}
             readOnly={readOnly}
-            placeholder={pageFirstLine(page, describeMention) || "Untitled"}
+            placeholder={pageFirstLine(page, describeMention) || t("Untitled")}
             onChange={(next) => updatePage(page.id, titleFields(next))}
             onBlur={() => checkpointPage(page.id, "Renamed page")}
             onOpenPage={(href, full) => {
@@ -4621,7 +4741,7 @@ export function DocumentEditor({
                       >
                         <span className="doc__backlink-icon">{pageGlyph(source, 15)}</span>
                         <span className="doc__backlink-title">
-                          {pageName(source, describeMention)}
+                          {nameShown(source, describeMention)}
                         </span>
                       </button>
                     </li>

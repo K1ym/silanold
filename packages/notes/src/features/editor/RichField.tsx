@@ -32,6 +32,7 @@ import type { InlineContent } from "../../core/types.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import type { DismissReason } from "../../hooks/useDismiss.ts";
 import { useRovingFocus } from "../../hooks/useRovingFocus.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { LinkForm, linkHref, selectedAddress } from "./FormatToolbar.tsx";
 import { inlineFromNodes, keptOffset } from "./rich-text.ts";
 import { focusRange, selectionOffsets, selectionRect } from "./selection.ts";
@@ -152,6 +153,7 @@ export function RichField({
   onBlur,
   onOpenPage,
 }: RichFieldProps) {
+  const t = useNotesT();
   const ref = useRef<HTMLElement | null>(null);
   const composing = useRef(false);
   const sync = useRef<() => void>(() => {});
@@ -506,7 +508,7 @@ export function RichField({
           placement="top-start"
           gap={8}
           role="toolbar"
-          label={grammar.marks ? "Cell formatting" : "Name"}
+          label={grammar.marks ? t("Cell formatting") : t("Name")}
           group={POP_GROUP}
           keepFocus
           onDismiss={() => setBar(null)}
@@ -519,7 +521,7 @@ export function RichField({
                     type="button"
                     key={mark}
                     className={`icon-btn ${bar.marks[mark] ? "is-on" : ""}`}
-                    aria-label={markLabel}
+                    aria-label={t(markLabel)}
                     aria-pressed={bar.marks[mark]}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => toggleMark(mark, bar)}
@@ -537,7 +539,7 @@ export function RichField({
                 onClick={() => openBox(bar)}
               >
                 <Link2 size={15} />
-                {bar.link ? "Edit link" : "Link"}
+                {bar.link ? t("Edit link") : t("Link")}
               </button>
             </div>
           </div>
@@ -549,7 +551,7 @@ export function RichField({
         gap={8}
         placement="bottom-start"
         role="dialog"
-        label="Link"
+        label={t("Link")}
         group={POP_GROUP}
         closeOnScroll={false}
         onDismiss={closeBox}

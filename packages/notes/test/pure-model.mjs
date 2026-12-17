@@ -37,6 +37,7 @@ const uiExports = new Set([
   "./components/Popover",
   "./components/Tooltip",
   "./components/Toast",
+  "./i18n/NotesLocale",
 ]);
 const specifiers = Object.keys(manifest.exports)
   .filter((key) => !uiExports.has(key))

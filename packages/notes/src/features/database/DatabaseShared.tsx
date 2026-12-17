@@ -30,20 +30,21 @@ import type {
   NotePage,
 } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { followHref } from "../editor/RichField.tsx";
 import { offsetNearPoint, selectBetween } from "../editor/selection.ts";
 import { linkedWordsAt, NameWords, TitleField } from "../editor/TitleField.tsx";
 import {
   formatNumberValue,
   isCheckboxChecked,
-  propertyName,
   propertyValue,
   propertyValues,
   rowImages,
   valueText,
 } from "./database-model.ts";
+import { shownPropertyName } from "./database-labels.ts";
 import { ImageStrip } from "./ImageProperty.tsx";
-import { formatDay, OptionTag, shownText } from "./properties.tsx";
+import { formatDay, OptionTag, shownText, useDayLocale } from "./properties.tsx";
 
 export function ViewIcon({
   kind,
@@ -108,6 +109,8 @@ export function RowChips({
   exclude?: string | undefined;
   limit: number;
 }) {
+  const t = useNotesT();
+  const dayLocale = useDayLocale();
   const pages = useWorkspaceState((state) => state.pages);
   const chips = properties
     .filter((property) => property.id !== exclude)
@@ -144,7 +147,7 @@ export function RowChips({
           return (
             <span key={property.id} className="db-chip db-chip--checked">
               <Check size={12} />
-              {propertyName(property)}
+              {shownPropertyName(property, t)}
             </span>
           );
         }
@@ -161,7 +164,7 @@ export function RowChips({
             return (
               <span key={`${property.id}:${targetId}`} className="db-chip db-chip--relation">
                 <ArrowUpRight size={11} />
-                {target ? pageName(target) || "Untitled" : "Missing page"}
+                {target ? pageName(target) || t("Untitled") : t("Missing page")}
               </span>
             );
           });
@@ -176,7 +179,7 @@ export function RowChips({
         }
         return (
           <span key={property.id} className="db-chip">
-            {property.type === "date" ? formatDay(value) : shownText(value)}
+            {property.type === "date" ? formatDay(value, dayLocale) : shownText(value)}
           </span>
         );
       })}
@@ -207,6 +210,7 @@ export function RowName({
   onStopRename(): void;
   onRename(row: NotePage, name: InlineContent): void;
 }) {
+  const t = useNotesT();
   if (renaming && !readOnly) {
     return (
       <>
@@ -214,7 +218,7 @@ export function RowName({
         <TitleField
           className={titleClass}
           content={pageTitleContent(row)}
-          placeholder="Untitled"
+          placeholder={t("Untitled")}
           label={label}
           historyField="title"
           focusOnMount={caret}
@@ -263,11 +267,12 @@ export function RowPageMark({
   size: number;
   onOpen(pageId: string, full?: boolean): void;
 }) {
+  const t = useNotesT();
   return (
     <button
       type="button"
       className={`${className} db__row-mark`}
-      aria-label={`Open ${row.title || "Untitled"}`}
+      aria-label={t("Open {name}", { name: row.title || t("Untitled") })}
       onClick={(event) => {
         event.stopPropagation();
         onOpen(row.id, fullPage(event));
@@ -326,13 +331,14 @@ export function RowActions({
   row: NotePage;
   onOpen(pageId: string, full?: boolean): void;
 }) {
+  const t = useNotesT();
   return (
     <span className="db__row-actions">
-      <Tooltip label="Open">
+      <Tooltip label={t("Open")}>
         <button
           type="button"
           className="db__open"
-          aria-label={`Open ${row.title || "Untitled"}`}
+          aria-label={t("Open {name}", { name: row.title || t("Untitled") })}
           onClick={(event) => onOpen(row.id, fullPage(event))}
         >
           <Maximize2 size={13} />
@@ -357,13 +363,14 @@ export function CardTitle({
   onRename(row: NotePage, name: InlineContent): void;
   onStopRename(): void;
 }) {
+  const t = useNotesT();
   if (renaming) {
     return (
       <TitleField
         className={`${className} card-title-input`}
         content={pageTitleContent(row)}
-        placeholder="Untitled"
-        label="Name"
+        placeholder={t("Untitled")}
+        label={t("Name")}
         historyField="title"
         focusOnMount="all"
         onChange={(next) => onRename(row, next)}
@@ -389,7 +396,7 @@ export function CardTitle({
     >
       {row.icon ? <span aria-hidden="true">{row.icon}</span> : null}
       <span className="card-open__name">
-        {row.title ? <NameWords content={pageTitleContent(row)} /> : "Untitled"}
+        {row.title ? <NameWords content={pageTitleContent(row)} /> : t("Untitled")}
       </span>
     </button>
   );
@@ -402,12 +409,13 @@ export function CardRename({
   row: NotePage;
   onStartRename(pageId: string): void;
 }) {
+  const t = useNotesT();
   return (
-    <Tooltip label="Rename">
+    <Tooltip label={t("Rename")}>
       <button
         type="button"
         className="card-rename"
-        aria-label={`Rename ${row.title || "Untitled"}`}
+        aria-label={t("Rename {name}", { name: row.title || t("Untitled") })}
         onClick={() => onStartRename(row.id)}
       >
         <Pencil size={13} />
@@ -430,18 +438,19 @@ export function LoadMore({
   onLimit?: ((anchor: AnchorRect) => void) | undefined;
   style?: CSSProperties | undefined;
 }) {
+  const t = useNotesT();
   return (
     <div className="db__load-more" style={style}>
       <button type="button" className="db__load-more-button" onClick={onMore}>
         <ArrowDown size={15} />
-        Load more
+        {t("Load more")}
       </button>
       {onLimit ? (
-        <Tooltip label="Load limit">
+        <Tooltip label={t("Load limit")}>
           <button
             type="button"
             className="db__tool"
-            aria-label="Load limit"
+            aria-label={t("Load limit")}
             onClick={(event) => onLimit(rectOf(event.currentTarget))}
           >
             <MoreHorizontal size={16} />

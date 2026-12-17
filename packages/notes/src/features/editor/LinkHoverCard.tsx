@@ -15,6 +15,7 @@ import type { Embed } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { hostOf, isWebLink } from "../../core/inline-content.ts";
 import { publicPicture, readLinkCard, type LinkCard } from "./embed-details.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 export interface HoveredLink {
   href: string;
@@ -153,6 +154,7 @@ export function LinkHoverCard({
   /** A web page's mention made its card. */
   onCard(link: HoveredLink): void;
 }) {
+  const t = useNotesT();
   if (link.mention) {
     return (
       <WebCard
@@ -176,7 +178,7 @@ export function LinkHoverCard({
       placement="bottom-start"
       gap={4}
       role="dialog"
-      label="Link"
+      label={t("Link")}
       keepFocus
       onDismiss={onClose}
     >
@@ -191,11 +193,11 @@ export function LinkHoverCard({
           <Globe size={14} aria-hidden="true" />
           <span className="link-card__url">{link.href}</span>
         </a>
-        <Tooltip label="Copy link">
+        <Tooltip label={t("Copy link")}>
           <button
             type="button"
             className="link-card__icon"
-            aria-label="Copy link"
+            aria-label={t("Copy link")}
             onClick={() => onCopy(link)}
           >
             <Copy size={14} />
@@ -203,17 +205,17 @@ export function LinkHoverCard({
         </Tooltip>
         {readOnly ? null : (
           <button type="button" className="link-card__action" onClick={() => onEdit(link)}>
-            Edit
+            {t("Edit")}
           </button>
         )}
         {readOnly || !isWebLink(link.href) ? null : (
           <button type="button" className="link-card__action" onClick={() => onMention(link)}>
-            Mention
+            {t("Mention")}
           </button>
         )}
         {readOnly || !embed ? null : (
           <button type="button" className="link-card__action" onClick={() => onEmbed(link, embed)}>
-            Embed
+            {t("Embed")}
           </button>
         )}
       </div>
@@ -243,6 +245,7 @@ function WebCard({
   onCard(link: HoveredLink): void;
 }) {
   const [card, setCard] = useState<LinkCard | null>(null);
+  const t = useNotesT();
   const [picture, setPicture] = useState<string | null>(null);
   const [menu, setMenu] = useState<AnchorRect | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Update the view when its asynchronous resource settles.
@@ -273,7 +276,7 @@ function WebCard({
       placement="bottom-start"
       gap={4}
       role="dialog"
-      label="Link"
+      label={t("Link")}
       group="link"
       keepFocus
       onDismiss={onClose}
@@ -307,7 +310,7 @@ function WebCard({
         <button
           type="button"
           className="web-card__more"
-          aria-label="More"
+          aria-label={t("More")}
           aria-haspopup="menu"
           onClick={(event) => setMenu(rectOf(event.currentTarget))}
         >
@@ -318,37 +321,37 @@ function WebCard({
             open
             anchor={menu}
             placement="bottom-end"
-            label="Link"
+            label={t("Link")}
             group="link"
             onDismiss={() => {
               setMenu(null);
               onRelease();
             }}
           >
-            <MenuList label="Link" autoFocus>
+            <MenuList label={t("Link")} autoFocus>
               <MenuItem
                 icon={<Copy size={16} />}
-                label="Copy link"
+                label={t("Copy link")}
                 onSelect={act(() => onCopy(link))}
               />
               {readOnly ? null : (
                 <MenuItem
                   icon={<PencilLine size={16} />}
-                  label="Edit"
+                  label={t("Edit")}
                   onSelect={act(() => onEdit(link))}
                 />
               )}
               {readOnly ? null : (
                 <MenuItem
                   icon={<Link2 size={16} />}
-                  label="Turn into link"
+                  label={t("Turn into link")}
                   onSelect={act(() => onUnmention(link))}
                 />
               )}
               {readOnly ? null : (
                 <MenuItem
                   icon={<LayoutPanelTop size={16} />}
-                  label="Turn into card"
+                  label={t("Turn into card")}
                   onSelect={act(() => onCard(link))}
                 />
               )}
@@ -380,14 +383,15 @@ export function CardOffer({
   onKeepLink(): void;
   onPoint(index: number): void;
 }) {
+  const t = useNotesT();
   const items = [
-    { label: embedVerb(offer.embed), run: onTake },
-    { label: "Keep as link", run: onKeepLink },
+    { label: t(embedVerb(offer.embed)), run: onTake },
+    { label: t("Keep as link"), run: onKeepLink },
   ];
   return (
     <Popover open anchor={offer.anchor} placement="bottom-start" keepFocus onDismiss={onKeepLink}>
-      <div className="menu card-offer" role="menu" aria-label="Paste as">
-        <div className="menu__section-title">Paste as</div>
+      <div className="menu card-offer" role="menu" aria-label={t("Paste as")}>
+        <div className="menu__section-title">{t("Paste as")}</div>
         {items.map((item, index) => (
           <button
             key={item.label}

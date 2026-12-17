@@ -12,6 +12,7 @@ import {
 import { derivedFromPages } from "../../core/page-changes.ts";
 import type { Block, BlockTree, NotePage } from "../../core/types.ts";
 import type { FoundLine } from "../../platform/workspace-document.ts";
+import type { NotesT } from "../../i18n/notes-i18n.ts";
 
 /** Mention labels follow the referenced page or block as it changes. Date labels can be relative to the reader's day. */
 
@@ -39,10 +40,13 @@ export function mentionDescriber(
   pages: () => Record<string, NotePage>,
   now: () => Date = () => new Date(),
   here: readonly string[] = [],
-  options?: { readonly missingLabel?: string | undefined },
+  options?: { readonly missingLabel?: string | undefined; readonly t?: NotesT | undefined },
 ): DescribeMention {
+  const t = options?.t ?? ((text: string) => text);
+  // A page with neither a title nor words goes by the core's English fallback.
+  const named = (name: string) => (name === "Untitled" ? t("Untitled") : name);
   const describe: DescribeMention = (mention) => {
-    if (mention.kind === "date") return { label: dateLabel(mention.date, now()) };
+    if (mention.kind === "date") return { label: t(dateLabel(mention.date, now())) };
     if (mention.kind === "image") return { label: mention.file.name };
     if (mention.kind === "card") return { label: cardLabel(mention.embed) };
     if (mention.kind === "link") return { label: linkLabel(mention) };
@@ -50,12 +54,12 @@ export function mentionDescriber(
     if (!page) {
       // Out of reach — but a published page keeps the names of the pages it
       // links to (spec/notes-publish), which read as named and closed.
-      const named = publishedName(pages(), mention.page_id);
-      if (!named) return { label: options?.missingLabel ?? "No access", state: "missing" };
+      const published = publishedName(pages(), mention.page_id);
+      if (!published) return { label: options?.missingLabel ?? t("No access"), state: "missing" };
       return {
-        label: named.name,
-        ...(named.icon ? { icon: named.icon } : {}),
-        ...(named.database ? { glyph: "database" as const } : {}),
+        label: published.name,
+        ...(published.icon ? { icon: published.icon } : {}),
+        ...(published.database ? { glyph: "database" as const } : {}),
         state: "private",
       };
     }
@@ -70,7 +74,7 @@ export function mentionDescriber(
       const paragraph = page.block_tree.by_id[mention.block_id];
       const words = paragraph ? excerpt(paragraphText(page.block_tree, paragraph, inner)) : "";
       return {
-        label: words || pageName(page, inner),
+        label: words || named(pageName(page, inner)),
         ...(page.archived ? { state: "trashed" as const } : {}),
       };
     }
@@ -80,7 +84,7 @@ export function mentionDescriber(
         ? ("here" as const)
         : undefined;
     return {
-      label: pageName(page, inner),
+      label: named(pageName(page, inner)),
       ...(page.icon ? { icon: page.icon } : {}),
       ...(page.kind === "database" ? { glyph: "database" as const } : {}),
       ...(state ? { state } : {}),

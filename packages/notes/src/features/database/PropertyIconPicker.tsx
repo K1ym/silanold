@@ -5,6 +5,7 @@ import { Popover } from "../../components/Popover.tsx";
 import { Tooltip } from "../../components/Tooltip.tsx";
 import { imeComposing } from "../../core/keyboard.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesLocale, useNotesT } from "../../i18n/NotesLocale.tsx";
 import { findPropertyIcons, PROPERTY_ICON_KEYS, propertyIcon } from "./property-icons.tsx";
 
 /** "arrow-up-right" → "Arrow up right", for the cell's name. */
@@ -30,8 +31,13 @@ export function PropertyIconPicker({
   onRemove(): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
+  const zh = useNotesLocale() === "zh";
   const [query, setQuery] = useState("");
-  const keys = useMemo(() => findPropertyIcons(query), [query]);
+  const keys = useMemo(
+    () => findPropertyIcons(query, zh ? (key) => t(iconLabel(key)) : undefined),
+    [query, zh, t],
+  );
 
   return (
     <Popover
@@ -39,7 +45,7 @@ export function PropertyIconPicker({
       anchor={anchor}
       placement="bottom-start"
       role="dialog"
-      label="Property icon"
+      label={t("Property icon")}
       group={group}
       onDismiss={onClose}
     >
@@ -50,8 +56,8 @@ export function PropertyIconPicker({
             <input
               autoFocus
               value={query}
-              placeholder="Filter…"
-              aria-label="Filter icons"
+              placeholder={t("Filter…")}
+              aria-label={t("Filter icons")}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 // Enter takes the first mark the filter found.
@@ -61,11 +67,11 @@ export function PropertyIconPicker({
               }}
             />
           </label>
-          <Tooltip label="Random">
+          <Tooltip label={t("Random")}>
             <button
               type="button"
               className="icon-btn picker__shuffle"
-              aria-label="Random icon"
+              aria-label={t("Random icon")}
               onClick={() =>
                 onPick(PROPERTY_ICON_KEYS[Math.floor(Math.random() * PROPERTY_ICON_KEYS.length)]!)
               }
@@ -75,7 +81,7 @@ export function PropertyIconPicker({
           </Tooltip>
           {current && propertyIcon(current) ? (
             <button type="button" className="picker__remove" onClick={onRemove}>
-              Remove
+              {t("Remove")}
             </button>
           ) : null}
         </div>
@@ -88,7 +94,7 @@ export function PropertyIconPicker({
                   type="button"
                   key={key}
                   className={`picker__cell ${key === current ? "is-selected" : ""}`}
-                  aria-label={iconLabel(key)}
+                  aria-label={t(iconLabel(key))}
                   aria-pressed={key === current}
                   data-icon={key}
                   onClick={() => onPick(key)}
@@ -98,7 +104,9 @@ export function PropertyIconPicker({
               );
             })}
           </div>
-          {keys.length ? null : <div className="slash__empty">No icons match “{query}”</div>}
+          {keys.length ? null : (
+            <div className="slash__empty">{t("No icons match “{query}”", { query })}</div>
+          )}
         </div>
       </div>
     </Popover>

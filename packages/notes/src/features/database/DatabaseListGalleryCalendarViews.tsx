@@ -7,6 +7,7 @@ import { pagePreview } from "../../core/block-tree.ts";
 import { isoDate } from "../../core/inline-content.ts";
 import type { DatabaseProperty, DatabaseView as View, NotePage } from "../../core/types.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { CoverImage } from "../editor/CoverImage.tsx";
 import { pageCover } from "../editor/page-decoration.ts";
 import {
@@ -14,11 +15,11 @@ import {
   cardProperties,
   localeWeekStart,
   monthGrid,
-  propertyName,
   propertyValue,
   toggleCardProperty,
   type CardPreview,
 } from "./database-model.ts";
+import { shownPropertyName } from "./database-labels.ts";
 import {
   CardRename,
   CardTitle,
@@ -35,7 +36,7 @@ import {
   type RowRenaming,
 } from "./DatabaseShared.tsx";
 import { CardImage } from "./ImageProperty.tsx";
-import { ISO_DAY, PropertyIcon } from "./properties.tsx";
+import { ISO_DAY, PropertyIcon, useDayLocale } from "./properties.tsx";
 
 export function ListLayout({
   rows,
@@ -60,6 +61,7 @@ export function ListLayout({
     limit: number;
     onLoadLimit(anchor: AnchorRect): void;
   }) {
+  const t = useNotesT();
   const [count, loadMore] = useSteps(limit);
   return (
     <div className="db-list">
@@ -104,7 +106,7 @@ export function ListLayout({
       {readOnly ? null : (
         <button type="button" className="db__add-row" onClick={onAddInline}>
           <Plus size={15} />
-          New page
+          {t("New page")}
         </button>
       )}
     </div>
@@ -161,6 +163,7 @@ export function GalleryLayout({
   onLoadLimit,
 }: LayoutProps &
   CardEditing & { preview: CardPreview; limit: number; onLoadLimit(anchor: AnchorRect): void }) {
+  const t = useNotesT();
   const [count, loadMore] = useSteps(limit);
   return (
     <>
@@ -197,7 +200,7 @@ export function GalleryLayout({
         {readOnly ? null : (
           <button type="button" className="db-card db-card--new" onClick={() => onAddInline()}>
             <Plus size={16} />
-            New
+            {t("New")}
           </button>
         )}
       </div>
@@ -215,6 +218,8 @@ export function CalendarLayout({
   onAdd,
   readOnly,
 }: LayoutProps & { property: DatabaseProperty }) {
+  const t = useNotesT();
+  const dayLocale = useDayLocale();
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -236,12 +241,12 @@ export function CalendarLayout({
     return map;
   }, [property, rows]);
 
-  const month = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(
+  const month = new Intl.DateTimeFormat(dayLocale, { month: "long", year: "numeric" }).format(
     new Date(cursor.year, cursor.month, 1),
   );
   const weekdays = days
     .slice(0, 7)
-    .map((day) => new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(day));
+    .map((day) => new Intl.DateTimeFormat(dayLocale, { weekday: "short" }).format(day));
   const step = (delta: number) =>
     setCursor(({ year, month: current }) => {
       const next = new Date(year, current + delta, 1);
@@ -256,7 +261,7 @@ export function CalendarLayout({
           <button
             type="button"
             className="icon-btn icon-btn--sm"
-            aria-label="Previous month"
+            aria-label={t("Previous month")}
             onClick={() => step(-1)}
           >
             <ChevronLeft size={15} />
@@ -269,12 +274,12 @@ export function CalendarLayout({
               setCursor({ year: now.getFullYear(), month: now.getMonth() });
             }}
           >
-            Today
+            {t("Today")}
           </button>
           <button
             type="button"
             className="icon-btn icon-btn--sm"
-            aria-label="Next month"
+            aria-label={t("Next month")}
             onClick={() => step(1)}
           >
             <ChevronRight size={15} />
@@ -291,7 +296,7 @@ export function CalendarLayout({
           const key = isoDate(day);
           const items = byDay.get(key) ?? [];
           const outside = day.getMonth() !== cursor.month;
-          const label = new Intl.DateTimeFormat(undefined, {
+          const label = new Intl.DateTimeFormat(dayLocale, {
             month: "long",
             day: "numeric",
           }).format(day);
@@ -307,7 +312,7 @@ export function CalendarLayout({
                 <button
                   type="button"
                   className="db-cal__add"
-                  aria-label={`New row on ${label}`}
+                  aria-label={t("New row on {date}", { date: label })}
                   onClick={() => onAdd({ [property.id]: key })}
                 >
                   <Plus size={12} />
@@ -321,11 +326,13 @@ export function CalendarLayout({
                   data-page-id={row.id}
                   onClick={(event) => onOpen(row.id, fullPage(event))}
                 >
-                  {row.title || "Untitled"}
+                  {row.title || t("Untitled")}
                 </button>
               ))}
               {items.length > 3 ? (
-                <span className="db-cal__more">+{items.length - 3} more</span>
+                <span className="db-cal__more">
+                  {t("+{count} more", { count: items.length - 3 })}
+                </span>
               ) : null}
             </div>
           );
@@ -344,19 +351,20 @@ export function GallerySettings({
   properties: DatabaseProperty[];
   onChange(next: View): void;
 }) {
+  const t = useNotesT();
   const preview = cardPreview(view, properties);
   const shown = new Set(cardProperties(view, properties).map((property) => property.id));
   const choices: Array<{ value: string; label: string; icon: ReactNode; on: boolean }> = [
-    { value: "none", label: "None", icon: <EyeOff size={16} />, on: preview.kind === "none" },
+    { value: "none", label: t("None"), icon: <EyeOff size={16} />, on: preview.kind === "none" },
     {
       value: "cover",
-      label: "Page cover",
+      label: t("Page cover"),
       icon: <PanelTop size={16} />,
       on: preview.kind === "cover",
     },
     {
       value: "content",
-      label: "Page content",
+      label: t("Page content"),
       icon: <FileText size={16} />,
       on: preview.kind === "content",
     },
@@ -364,14 +372,14 @@ export function GallerySettings({
       .filter((property) => property.type === "image")
       .map((property) => ({
         value: property.id,
-        label: propertyName(property),
+        label: shownPropertyName(property, t),
         icon: <PropertyIcon property={property} />,
         on: preview.kind === "image" && preview.property.id === property.id,
       })),
   ];
   return (
     <>
-      <div className="menu__section-title">Card preview</div>
+      <div className="menu__section-title">{t("Card preview")}</div>
       {choices.map((choice) => (
         <MenuItem
           key={choice.value}
@@ -383,12 +391,12 @@ export function GallerySettings({
       ))}
       {properties.length ? (
         <>
-          <div className="menu__section-title">Properties</div>
+          <div className="menu__section-title">{t("Properties")}</div>
           {properties.map((property) => (
             <MenuItem
               key={property.id}
               icon={<PropertyIcon property={property} />}
-              label={propertyName(property)}
+              label={shownPropertyName(property, t)}
               selected={shown.has(property.id)}
               onSelect={() => onChange(toggleCardProperty(view, properties, property.id))}
             />

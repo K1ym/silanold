@@ -18,11 +18,12 @@ import { useState } from "react";
 import { Avatar } from "../../components/Avatar.tsx";
 import { imeComposing } from "../../core/keyboard.ts";
 import type { DatabaseProperty, NotePage, PropertyValue } from "../../core/types.ts";
+import { useNotesLocale, useNotesT } from "../../i18n/NotesLocale.tsx";
+import { shownPropertyName, shownStatusName } from "./database-labels.ts";
 import {
   isCheckboxChecked,
   optionColor,
   parseNumberValue,
-  propertyName,
   STATUS_GROUPS,
   statusOf,
   statusOptions,
@@ -42,10 +43,11 @@ import { useColumnIcon } from "./property-icon-store.ts";
  *  per option. A status's is a pill with a dot; a select's is Notion's
  *  rounded box. */
 export function OptionTag({ property, value }: { property: DatabaseProperty; value: string }) {
+  const t = useNotesT();
   const status = property.type === "status";
   return (
     <span className={`tag ${status ? "tag--status" : ""}`} data-tone={optionColor(property, value)}>
-      <span className="tag__label">{value}</span>
+      <span className="tag__label">{status ? shownStatusName(value, t) : value}</span>
     </span>
   );
 }
@@ -97,16 +99,22 @@ export function TitleIcon({
 
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
 
+/** The locale dates are written in: Chinese in a Chinese editor, else the
+ *  platform's own, as before. */
+export function useDayLocale(): string | undefined {
+  return useNotesLocale() === "zh" ? "zh-CN" : undefined;
+}
+
 /** "Sep 20", or "Sep 20, 2025" outside this year. A value that is not a date
  *  is shown exactly as it was typed rather than hidden. */
-export function formatDay(value: string): string {
+export function formatDay(value: string, locale?: string): string {
   if (!ISO_DAY.test(value)) return value;
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
   if (year === undefined || month === undefined || day === undefined) return value;
   const date = new Date(year, month - 1, day);
   const sameYear = year === new Date().getFullYear();
   return new Intl.DateTimeFormat(
-    undefined,
+    locale,
     sameYear
       ? { month: "short", day: "numeric" }
       : { month: "short", day: "numeric", year: "numeric" },
@@ -139,6 +147,7 @@ function TextValue({
   readOnly: boolean;
   wrap: boolean;
 }) {
+  const t = useNotesT();
   const shown = shownText(value);
   // The field is given its words here, caret and all, so React finds them
   // already there and does not put the caret at their end.
@@ -155,9 +164,9 @@ function TextValue({
         className="db__cell db__cell--text"
         rows={1}
         value={shown}
-        aria-label={propertyName(property)}
+        aria-label={shownPropertyName(property, t)}
         data-history-field={`property:${property.id}`}
-        placeholder="Empty"
+        placeholder={t("Empty")}
         readOnly={readOnly}
         onChange={(event) => {
           const field = event.currentTarget;
@@ -214,6 +223,7 @@ function NumberValue({
   readOnly: boolean;
   onChange(next: string): void;
 }) {
+  const t = useNotesT();
   const [draft, setDraft] = useState(value);
   const [focused, setFocused] = useState(false);
 
@@ -240,9 +250,9 @@ function NumberValue({
       inputMode="decimal"
       className="db__cell db__cell--number"
       value={focused ? draft : value}
-      aria-label={propertyName(property)}
+      aria-label={shownPropertyName(property, t)}
       data-history-field={`property:${property.id}`}
-      placeholder="Empty"
+      placeholder={t("Empty")}
       readOnly={readOnly}
       onFocus={() => {
         setDraft(value);
@@ -298,6 +308,7 @@ export function PropertyEditor({
   /** In a table's cell rather than a page's properties. */
   cell?: boolean | undefined;
 }) {
+  const t = useNotesT();
   if (property.type === "image") {
     return row ? (
       <ImageProperty row={row} property={property} readOnly={readOnly} cell={cell} />
@@ -311,7 +322,7 @@ export function PropertyEditor({
           type="button"
           role="checkbox"
           aria-checked={checked}
-          aria-label={propertyName(property)}
+          aria-label={shownPropertyName(property, t)}
           data-history-field={`property:${property.id}`}
           disabled={readOnly}
           className={`checkbox db__checkbox ${checked ? "is-checked" : ""}`}
@@ -385,6 +396,7 @@ function WordsEditor({
   readOnly: boolean;
   wrap: boolean;
 }) {
+  const t = useNotesT();
   if (property.type === "status") {
     // A status always reads as one of its options — unset, its default —
     // because the board groups by it. The platform's own picker lists them
@@ -395,7 +407,7 @@ function WordsEditor({
       <span className="db__cell db__cell--select">
         <OptionTag property={property} value={current} />
         <select
-          aria-label={propertyName(property)}
+          aria-label={shownPropertyName(property, t)}
           data-history-field={`property:${property.id}`}
           value={current}
           disabled={readOnly}
@@ -405,10 +417,10 @@ function WordsEditor({
           {STATUS_GROUPS.map(({ group, label }) => {
             const inGroup = options.filter((option) => option.group === group);
             return inGroup.length ? (
-              <optgroup key={group} label={label}>
+              <optgroup key={group} label={t(label)}>
                 {inGroup.map((option) => (
                   <option key={option.id} value={option.name}>
-                    {option.name}
+                    {shownStatusName(option.name, t)}
                   </option>
                 ))}
               </optgroup>
@@ -424,9 +436,9 @@ function WordsEditor({
         {value ? <Avatar name={value} size={20} /> : null}
         <input
           value={value}
-          aria-label={propertyName(property)}
+          aria-label={shownPropertyName(property, t)}
           data-history-field={`property:${property.id}`}
-          placeholder="Empty"
+          placeholder={t("Empty")}
           readOnly={readOnly}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -443,7 +455,7 @@ function WordsEditor({
           className="db__cell db__cell--date"
           value={set ? value.slice(0, 10) : ""}
           readOnly={readOnly}
-          aria-label={propertyName(property)}
+          aria-label={shownPropertyName(property, t)}
           data-history-field={`property:${property.id}`}
           onChange={(event) => onChange(event.target.value)}
           onBlur={(event) => {

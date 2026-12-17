@@ -10,6 +10,7 @@ import { homeFile, isImageType, refuseFiles, stageFile, type StagedFile } from "
 import type { UploadState } from "./MediaBlocks.tsx";
 import { spaceOfPage } from "../../core/page-tree.ts";
 import type { Editor } from "./editor-state.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 /** Where files land: among a line's words, in place of `start` to `end`; or
  *  lines of their own, before or after a line, or in place of an empty one
@@ -40,6 +41,7 @@ export function useMedia(editor: Editor) {
     selectBlocks,
     toast,
   } = editor;
+  const t = useNotesT();
   const [uploads, setUploads] = useState<Record<string, UploadState>>({});
   /** Pictures on their way up, by their file's path. */
   const [pictureUploads, setPictureUploads] = useState<Record<string, UploadState>>({});
@@ -164,7 +166,7 @@ export function useMedia(editor: Editor) {
       if (!platform || readOnly || !files.length) return;
       const refusal = refuseFiles(platform.files, files);
       if (refusal) {
-        toast(refusal, "error");
+        toast(t(refusal), "error");
         return;
       }
       // Stored with the page holding the line — a block may be shared apart.
@@ -178,7 +180,7 @@ export function useMedia(editor: Editor) {
       try {
         staged = await Promise.all(files.map((file) => stageFile(platform.files, file, place)));
       } catch {
-        toast("Could not read that file", "error");
+        toast(t("Could not read that file"), "error");
         return;
       }
       const current = latestTree();
@@ -282,6 +284,7 @@ export function useMedia(editor: Editor) {
       readOnly,
       selectBlocks,
       sendPicture,
+      t,
       toast,
       upload,
     ],

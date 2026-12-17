@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useUi } from "../app/ui-context.tsx";
+import { useNotesT } from "../i18n/NotesLocale.tsx";
 
 export function pageUrl(pageId: string, paragraphId?: string): string {
   return `${window.location.origin}${window.location.pathname}#${pageId}${paragraphId ? `:${paragraphId}` : ""}`;
@@ -15,13 +16,14 @@ export function linkedParagraphId(hash: string): string | null {
  *  Share, a paragraph's menu. */
 export function useCopyPageLink(): (pageId: string, paragraphId?: string) => void {
   const { toast } = useUi();
+  const t = useNotesT();
   return useCallback(
     (pageId: string, paragraphId?: string) => {
       void navigator.clipboard
         .writeText(pageUrl(pageId, paragraphId))
-        .then(() => toast("Link copied to clipboard", "success"))
-        .catch(() => toast("Could not copy that link", "error"));
+        .then(() => toast(t("Link copied to clipboard"), "success"))
+        .catch(() => toast(t("Could not copy that link"), "error"));
     },
-    [toast],
+    [t, toast],
   );
 }

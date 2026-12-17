@@ -228,6 +228,14 @@
     "./editor/landing": {
       "types": "./src/features/editor/landing.ts",
       "import": "./src/features/editor/landing.ts"
+    },
+    "./i18n/notes-i18n": {
+      "types": "./src/i18n/notes-i18n.ts",
+      "import": "./src/i18n/notes-i18n.ts"
+    },
+    "./i18n/NotesLocale": {
+      "types": "./src/i18n/NotesLocale.tsx",
+      "import": "./src/i18n/NotesLocale.tsx"
     }
   },
   "scripts": {

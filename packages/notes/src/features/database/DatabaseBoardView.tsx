@@ -2,7 +2,9 @@ import { Plus } from "lucide-react";
 import { useMemo, useState, type DragEvent } from "react";
 import { pagePreview } from "../../core/block-tree.ts";
 import type { DatabaseProperty, NotePage } from "../../core/types.ts";
-import { propertyName, propertyOptions, propertyValue } from "./database-model.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import { shownPropertyName, shownStatusName } from "./database-labels.ts";
+import { propertyOptions, propertyValue } from "./database-model.ts";
 import {
   CardRename,
   CardTitle,
@@ -32,6 +34,7 @@ export function BoardLayout({
     onMove(row: NotePage, value: string): void;
     limit: number;
   }) {
+  const t = useNotesT();
   const [dragRowId, setDragRowId] = useState<string | null>(null);
   const [dropColumn, setDropColumn] = useState<string | null>(null);
   const [loads, setLoads] = useState<Readonly<Record<string, number>>>({});
@@ -62,7 +65,11 @@ export function BoardLayout({
       {columns.map((value) => {
         const items = byColumn.get(value) ?? [];
         const count = limit * (loads[value] ?? 1);
-        const label = value || `No ${propertyName(property)}`;
+        const label = value
+          ? property.type === "status"
+            ? shownStatusName(value, t)
+            : value
+          : t("No {name}", { name: shownPropertyName(property, t) });
         return (
           <section
             key={value || "none"}
@@ -87,7 +94,7 @@ export function BoardLayout({
                 <button
                   type="button"
                   className="icon-btn"
-                  aria-label={`New row in ${label}`}
+                  aria-label={t("New row in {name}", { name: label })}
                   onClick={() => onAddInline(value ? { [property.id]: value } : undefined)}
                 >
                   <Plus size={15} />
@@ -143,7 +150,7 @@ export function BoardLayout({
                 onClick={() => onAddInline(value ? { [property.id]: value } : undefined)}
               >
                 <Plus size={14} />
-                New
+                {t("New")}
               </button>
             )}
           </section>

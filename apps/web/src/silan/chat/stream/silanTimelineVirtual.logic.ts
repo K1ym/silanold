@@ -318,6 +318,16 @@ interface TimelineVirtualSnapshot {
 
 const EMPTY_HEIGHTS: ReadonlyMap<string, number> = new Map();
 
+/** Rows already mounted but not yet measured. Rows mount in the same wrapper
+ *  below and above the threshold, so when a conversation crosses it the rows on
+ *  screen stay mounted (no remount of the streaming tail) and are measured here. */
+function timelineRowsAwaitingMeasurement<TNode>(
+  registered: ReadonlyMap<string, TNode>,
+  observed: ReadonlyMap<string, unknown>,
+): ReadonlyArray<readonly [string, TNode]> {
+  return [...registered].filter(([id]) => !observed.has(id));
+}
+
 function buildTimelineVirtualSnapshot(
   scopeKey: string | null,
   items: ReadonlyArray<TimelineVirtualItem>,
@@ -373,18 +383,6 @@ export function useSilanTimelineVirtualizer(input: {
       })
     : null;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest row offset snapshot available to observeResize callbacks without re-subscribing
-  useLayoutEffect(() => {
-    if (virtualWindow) {
-      latestSnapshotRef.current = buildTimelineVirtualSnapshot(
-        input.scopeKey,
-        input.items,
-        virtualWindow.offsets,
-        input.scrolledUp,
-      );
-    }
-  });
-
   const subscribeRowElement = (id: string, node: HTMLDivElement) => {
     const unsubscribe = observeResize(node, (entries) => {
       const snap = latestSnapshotRef.current;
@@ -414,6 +412,24 @@ export function useSilanTimelineVirtualizer(input: {
     });
     rowUnsubscribersRef.current.set(id, unsubscribe);
   };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps latest row offset snapshot available to observeResize callbacks without re-subscribing, and measures rows mounted before the conversation crossed the threshold
+  useLayoutEffect(() => {
+    if (!virtualWindow) return;
+    latestSnapshotRef.current = buildTimelineVirtualSnapshot(
+      input.scopeKey,
+      input.items,
+      virtualWindow.offsets,
+      input.scrolledUp,
+    );
+    // Those rows keep their nodes, so their ref never fires again.
+    for (const [id, node] of timelineRowsAwaitingMeasurement(
+      rowElementsRef.current,
+      rowUnsubscribersRef.current,
+    )) {
+      subscribeRowElement(id, node);
+    }
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes viewport size observer via observeResize when timeline virtualization is active
   useLayoutEffect(() => {

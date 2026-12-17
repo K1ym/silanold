@@ -5,6 +5,7 @@ import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { useRovingFocus } from "../../hooks/useRovingFocus.ts";
 import { useOptionalUi } from "../../app/ui-context.tsx";
 import { COVERS, EMOJI_GROUPS, randomEmoji } from "./page-decoration.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 type Tab = "emoji" | "cover";
 
@@ -31,13 +32,14 @@ export function IconPicker({
   onRemove(): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
   return (
     <Popover
       open
       anchor={anchor}
       placement="bottom-start"
       role="dialog"
-      label={label ?? (tab === "emoji" ? "Page icon" : "Page cover")}
+      label={label ?? (tab === "emoji" ? t("Page icon") : t("Page cover"))}
       onDismiss={onClose}
     >
       <div className="picker">
@@ -60,17 +62,22 @@ function EmojiPicker({
   onPick(value: string): void;
   onRemove(): void;
 }) {
+  const t = useNotesT();
   const [query, setQuery] = useState("");
   const ui = useOptionalUi();
 
+  // Group names are read in the reader's language, so the filter matches them so.
   const groups = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return EMOJI_GROUPS.map((group) => ({ ...group, emoji: [...group.emoji] }));
-    return EMOJI_GROUPS.map((group) => ({
-      ...group,
-      emoji: group.name.toLowerCase().includes(normalized) ? [...group.emoji] : [],
-    })).filter((group) => group.emoji.length);
-  }, [query]);
+    const named = EMOJI_GROUPS.map((group) => ({ ...group, name: t(group.name) }));
+    if (!normalized) return named.map((group) => ({ ...group, emoji: [...group.emoji] }));
+    return named
+      .map((group) => ({
+        ...group,
+        emoji: group.name.toLowerCase().includes(normalized) ? [...group.emoji] : [],
+      }))
+      .filter((group) => group.emoji.length);
+  }, [query, t]);
 
   return (
     <>
@@ -78,20 +85,20 @@ function EmojiPicker({
         <input
           autoFocus
           value={query}
-          placeholder={ui?.filterPlaceholder ?? "Filter"}
-          aria-label="Filter icons"
+          placeholder={ui?.filterPlaceholder ?? t("Filter")}
+          aria-label={t("Filter icons")}
           onChange={(event) => setQuery(event.target.value)}
         />
         <button
           type="button"
           className="icon-btn"
-          aria-label="Random icon"
+          aria-label={t("Random icon")}
           onClick={() => onPick(randomEmoji())}
         >
           <Shuffle size={15} />
         </button>
         {current ? (
-          <button type="button" className="icon-btn" aria-label="Remove" onClick={onRemove}>
+          <button type="button" className="icon-btn" aria-label={t("Remove")} onClick={onRemove}>
             <Trash2 size={15} />
           </button>
         ) : null}
@@ -116,7 +123,9 @@ function EmojiPicker({
             </div>
           </div>
         ))}
-        {groups.length ? null : <div className="slash__empty">No icons match “{query}”</div>}
+        {groups.length ? null : (
+          <div className="slash__empty">{t("No icons match “{query}”", { query })}</div>
+        )}
       </div>
     </>
   );
@@ -135,6 +144,7 @@ function CoverPicker({
   onUpload?: ((file: File) => void) | undefined;
   onRemove(): void;
 }) {
+  const t = useNotesT();
   const [source, setSource] = useState<"gallery" | "upload">("gallery");
   const [dropping, setDropping] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -156,7 +166,7 @@ function CoverPicker({
   return (
     <>
       <div className="picker__tabs">
-        <span className="picker__tab-group" role="tablist" aria-label="Cover from" {...tabs}>
+        <span className="picker__tab-group" role="tablist" aria-label={t("Cover from")} {...tabs}>
           {sources.map((item) => (
             <button
               type="button"
@@ -168,13 +178,13 @@ function CoverPicker({
               className={`picker__tab ${source === item ? "is-active" : ""}`}
               onClick={() => setSource(item)}
             >
-              {item === "gallery" ? "Gallery" : "Upload"}
+              {item === "gallery" ? t("Gallery") : t("Upload")}
             </button>
           ))}
         </span>
         {current ? (
           <button type="button" className="picker__remove" onClick={onRemove}>
-            Remove
+            {t("Remove")}
           </button>
         ) : null}
       </div>
@@ -191,7 +201,7 @@ function CoverPicker({
               key={cover.id}
               className={`picker__cover ${current === cover.id ? "is-selected" : ""}`}
               style={{ background: cover.background }}
-              aria-label={cover.name}
+              aria-label={t(cover.name)}
               onClick={() => onPick(cover.id)}
             />
           ))}
@@ -217,17 +227,17 @@ function CoverPicker({
             onClick={() => fileInput.current?.click()}
           >
             <Upload size={14} />
-            Upload file
+            {t("Upload file")}
           </button>
           <p className="picker__hint">
-            Or drop a picture here. Wider than 1500 pixels works best; up to 7.5 MB.
+            {t("Or drop a picture here. Wider than 1500 pixels works best; up to 7.5 MB.")}
           </p>
           <input
             ref={fileInput}
             type="file"
             accept="image/*"
             hidden
-            aria-label="Cover picture"
+            aria-label={t("Cover picture")}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";

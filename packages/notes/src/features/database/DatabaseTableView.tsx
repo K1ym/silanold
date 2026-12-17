@@ -19,13 +19,14 @@ import type {
   PropertyValue,
 } from "../../core/types.ts";
 import { pointRect, rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import { shownPropertyName } from "./database-labels.ts";
 import {
   clampColumnWidth,
   COLUMN_WIDTH,
   columnWidth,
   columnWraps,
   loadLimit,
-  propertyName,
   TITLE_COLUMN,
 } from "./database-model.ts";
 import {
@@ -87,13 +88,14 @@ function RowGutter({
   onDragEnd(): void;
   onMenu(anchor: AnchorRect): void;
 }) {
+  const t = useNotesT();
   return (
     <div className="db__gutter-tools">
       <span
         role="button"
         tabIndex={0}
         className="db__grip"
-        aria-label={`Move ${name}`}
+        aria-label={t("Move {name}", { name })}
         aria-haspopup="menu"
         draggable
         onDragStart={onDragStart}
@@ -107,7 +109,7 @@ function RowGutter({
       >
         <GripVertical size={14} />
       </span>
-      <PickBox label={`Select ${name}`} checked={picked} onPick={onPick} />
+      <PickBox label={t("Select {name}", { name })} checked={picked} onPick={onPick} />
     </div>
   );
 }
@@ -216,6 +218,7 @@ export function TableLayout({
     onDeleteRows(ids: string[]): void;
     onRowMenu(rowId: string, anchor: AnchorRect): void;
   }) {
+  const t = useNotesT();
   const [count, loadMore] = useSteps(loadLimit(view));
   const shown = rows.length > count ? rows.slice(0, count) : rows;
   const gutter = !readOnly;
@@ -491,7 +494,7 @@ export function TableLayout({
             {gutter ? (
               <td className="db__gutter">
                 <RowGutter
-                  name={row.title || "Untitled"}
+                  name={row.title || t("Untitled")}
                   picked={selectedSet.has(row.id)}
                   onPick={(range) => pick(row.id, range)}
                   onDragStart={(event) => startDrag(event, row.id)}
@@ -577,6 +580,7 @@ export function TableLayout({
     selectedSet,
     shown,
     startDrag,
+    t,
     titleLabel,
   ]);
 
@@ -586,13 +590,15 @@ export function TableLayout({
     <>
       {anyPicked ? (
         <div className="db__selection-anchor">
-          <div ref={barRef} className="db__selection" role="toolbar" aria-label="Picked rows">
-            <span className="db__selection-count">{selected.length} selected</span>
-            <Tooltip label="Delete">
+          <div ref={barRef} className="db__selection" role="toolbar" aria-label={t("Picked rows")}>
+            <span className="db__selection-count">
+              {t("{count} selected", { count: selected.length })}
+            </span>
+            <Tooltip label={t("Delete")}>
               <button
                 type="button"
                 className="db__tool"
-                aria-label="Delete"
+                aria-label={t("Delete")}
                 onClick={() => deleteRef.current()}
               >
                 <Trash2 size={15} />
@@ -624,7 +630,7 @@ export function TableLayout({
                 <th className="db__gutter">
                   <div className="db__gutter-tools">
                     <PickBox
-                      label="Select all"
+                      label={t("Select all")}
                       checked={allPicked ? true : anyPicked ? "mixed" : false}
                       onPick={() =>
                         setPicked(allPicked ? new Set() : new Set(shown.map((row) => row.id)))
@@ -662,7 +668,7 @@ export function TableLayout({
                 >
                   <ColumnHead
                     icon={minimal ? null : <PropertyIcon property={property} />}
-                    label={propertyName(property)}
+                    label={shownPropertyName(property, t)}
                     open={menuColumn === property.id}
                     readOnly={readOnly}
                     onMenu={(anchor) => onColumnMenu(property.id, anchor)}
@@ -679,10 +685,10 @@ export function TableLayout({
               ))}
               {minimal ? null : (
                 <th className="db__add-property">
-                  <Tooltip label="Add property">
+                  <Tooltip label={t("Add property")}>
                     <button
                       type="button"
-                      aria-label="Add property"
+                      aria-label={t("Add property")}
                       onClick={(event) => onAddProperty(rectOf(event.currentTarget))}
                     >
                       <Plus size={15} />
@@ -712,7 +718,7 @@ export function TableLayout({
             onClick={onAddInline}
           >
             <Plus size={15} />
-            New page
+            {t("New page")}
           </button>
         )}
       </div>

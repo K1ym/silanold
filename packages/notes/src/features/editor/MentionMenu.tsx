@@ -1,6 +1,7 @@
 import { CalendarDays, Group, Plus } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useCaretListbox } from "../../hooks/useCaretListbox.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { dateLabel } from "../../core/inline-content.ts";
 import { pageGlyph } from "./block-registry.tsx";
 import type { MentionItem } from "./mentions.ts";
@@ -50,6 +51,9 @@ export function MentionMenu({
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const listId = useId();
+  const t = useNotesT();
+  // A page with neither a title nor words goes by the core's English fallback.
+  const named = (name: string) => (name === "Untitled" ? t("Untitled") : name);
   useCaretListbox(listId, items[activeIndex] ? `${listId}-${activeIndex}` : undefined);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronize the editor with the rendered DOM and native selection.
@@ -66,8 +70,8 @@ export function MentionMenu({
     const createItem = items.find(
       (item): item is Extract<MentionItem, { kind: "new" }> => item.kind === "new",
     );
-    const menuLabel = labels?.menuAriaLabel ?? "Link to a page";
-    const emptyHint = labels?.emptyHint ?? "Type a note title to link";
+    const menuLabel = labels?.menuAriaLabel ?? t("Link to a page");
+    const emptyHint = labels?.emptyHint ?? t("Type a note title to link");
 
     return (
       <div
@@ -100,7 +104,7 @@ export function MentionMenu({
                 onClick={() => onSelect(item)}
               >
                 <span className="mention-menu__title">
-                  {renderHighlightedTitle(item.name, query)}
+                  {renderHighlightedTitle(named(item.name), query)}
                 </span>
                 {item.meta ? <span className="mention-menu__meta">{item.meta}</span> : null}
               </button>
@@ -136,7 +140,9 @@ export function MentionMenu({
                     onClick={() => onSelect(createItem)}
                   >
                     <span className="mention-menu__title">
-                      {labels ? labels.createLabel(createItem.title) : `New “${createItem.title}”`}
+                      {labels
+                        ? labels.createLabel(createItem.title)
+                        : t("New “{title}”", { title: createItem.title })}
                     </span>
                     {labels?.createMeta ? (
                       <span className="mention-menu__meta">{labels.createMeta}</span>
@@ -154,7 +160,7 @@ export function MentionMenu({
   if (!items.length) {
     return (
       <div className="menu slash mention-menu" id={listId}>
-        <div className="slash__empty">No pages found</div>
+        <div className="slash__empty">{t("No pages found")}</div>
       </div>
     );
   }
@@ -171,11 +177,11 @@ export function MentionMenu({
       className="menu slash mention-menu"
       id={listId}
       role="listbox"
-      aria-label={trigger === "[[" ? "Link to a page" : "Mention"}
+      aria-label={trigger === "[[" ? t("Link to a page") : t("Mention")}
     >
       {sections.map((section) => (
         <div className="menu__section" key={section.title || "new"}>
-          {section.title ? <div className="menu__section-title">{section.title}</div> : null}
+          {section.title ? <div className="menu__section-title">{t(section.title)}</div> : null}
           {section.items.map((item) => {
             const index = items.indexOf(item);
             return (
@@ -195,9 +201,11 @@ export function MentionMenu({
                   <>
                     <span className="menu__icon">{pageGlyph(item.page, 16)}</span>
                     <span className="menu__copy">
-                      <span className="menu__label">{item.name}</span>
+                      <span className="menu__label">{named(item.name)}</span>
                       {item.context ? (
-                        <span className="menu__description">in {item.context}</span>
+                        <span className="menu__description">
+                          {t("in {name}", { name: named(item.context) })}
+                        </span>
                       ) : null}
                     </span>
                   </>
@@ -208,7 +216,9 @@ export function MentionMenu({
                     </span>
                     <span className="menu__copy">
                       <span className="menu__label">{item.text}</span>
-                      <span className="menu__description">in {item.context}</span>
+                      <span className="menu__description">
+                        {t("in {name}", { name: named(item.context) })}
+                      </span>
                     </span>
                   </>
                 ) : item.kind === "date" ? (
@@ -217,7 +227,7 @@ export function MentionMenu({
                       <CalendarDays size={16} />
                     </span>
                     <span className="menu__copy">
-                      <span className="menu__label">{item.label}</span>
+                      <span className="menu__label">{t(item.label)}</span>
                       <span className="menu__description">{dateLabel(item.date)}</span>
                     </span>
                   </>
@@ -227,8 +237,10 @@ export function MentionMenu({
                       <Plus size={16} />
                     </span>
                     <span className="menu__copy">
-                      <span className="menu__label">New page “{item.title}”</span>
-                      <span className="menu__description">Inside this page</span>
+                      <span className="menu__label">
+                        {t("New page “{title}”", { title: item.title })}
+                      </span>
+                      <span className="menu__description">{t("Inside this page")}</span>
                     </span>
                   </>
                 )}

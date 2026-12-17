@@ -17,6 +17,7 @@ import { useWorkspace } from "../../app/workspace-context.tsx";
 import { formatFileSize } from "../../core/files.ts";
 import type { DatabaseProperty, NotePage, RowPicture, StoredFile } from "../../core/types.ts";
 import { rectOf, type AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import type { WorkspaceMutation } from "../../platform/workspace-document.ts";
 import {
   downloadFile,
@@ -30,7 +31,8 @@ import {
   type StagedFile,
 } from "../editor/file-store.ts";
 import { ImageViewer, useFileUrl } from "../editor/MediaBlocks.tsx";
-import { CELL_PICTURE_WIDTH, MAX_ROW_IMAGES, propertyName, rowImages } from "./database-model.ts";
+import { shownPropertyName } from "./database-labels.ts";
+import { CELL_PICTURE_WIDTH, MAX_ROW_IMAGES, rowImages } from "./database-model.ts";
 
 type Workspace = Pick<ReturnType<typeof useWorkspace>, "document" | "platform" | "commitWrites">;
 
@@ -330,10 +332,11 @@ export function ImageStrip({
   property: DatabaseProperty;
   limit?: number | undefined;
 }) {
+  const t = useNotesT();
   const files = rowImages(row, property.id);
   if (!files.length) return null;
   return (
-    <span className="img-thumbs" aria-label={propertyName(property)}>
+    <span className="img-thumbs" aria-label={shownPropertyName(property, t)}>
       <Thumbs files={files} limit={limit} />
     </span>
   );
@@ -371,6 +374,7 @@ export function ImageProperty({
   const workspace = useWorkspace();
   const { platform, spaceOf } = workspace;
   const { toast } = useUi();
+  const t = useNotesT();
   const current = () => currentFiles(workspace, row.id, property.id);
   const write = (next: StoredFile[], record = true) =>
     writeFiles(workspace, row.id, property.id, next, record);
@@ -384,26 +388,31 @@ export function ImageProperty({
   const [dragPath, setDragPath] = useState<string | null>(null);
   const [spot, setSpot] = useState<{ before: string | null } | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
-  const name = propertyName(property);
+  const name = shownPropertyName(property, t);
 
   const add = async (picked: File[]) => {
     if (!platform || readOnly || !picked.length) return;
     const refusal = refuseFiles(platform.files, picked);
     if (refusal) {
-      toast(refusal, "error");
+      toast(t(refusal), "error");
       return;
     }
     const images = picked.filter((file) => isImageType(file.type));
-    if (images.length < picked.length) toast(`${name} holds images only.`, "error");
+    if (images.length < picked.length) toast(t("{name} holds images only.", { name }), "error");
     if (!images.length) return;
     const oversized = images.find((file) => file.size > MAX_FILE_BYTES);
     if (oversized) {
-      toast(`${oversized.name || "That image"} is larger than 7.5 MB.`, "error");
+      toast(
+        oversized.name
+          ? t("{name} is larger than 7.5 MB.", { name: oversized.name })
+          : t("That image is larger than 7.5 MB."),
+        "error",
+      );
       return;
     }
     const room = MAX_ROW_IMAGES - current().length;
     if (room <= 0) {
-      toast(`A cell holds up to ${MAX_ROW_IMAGES} images.`, "error");
+      toast(t("A cell holds up to {count} images.", { count: MAX_ROW_IMAGES }), "error");
       return;
     }
     const pictures = images.slice(0, room);
@@ -412,18 +421,22 @@ export function ImageProperty({
     try {
       staged = await Promise.all(pictures.map((file) => stageFile(platform.files, file, place)));
     } catch {
-      toast("Could not read that image", "error");
+      toast(t("Could not read that image"), "error");
       return;
     }
     const next = [...current(), ...staged.map((item) => item.file)];
     if (!fitsRow(workspace.document?.state.pages[row.id], property.id, next)) {
-      toast("This row cannot hold that many more pictures.", "error");
+      toast(t("This row cannot hold that many more pictures."), "error");
       return;
     }
     write(next);
     if (pictures.length < images.length) {
       toast(
-        `Added ${pictures.length} of ${images.length}. a cell holds up to ${MAX_ROW_IMAGES} images.`,
+        t("Added {added} of {total}. a cell holds up to {count} images.", {
+          added: pictures.length,
+          total: images.length,
+          count: MAX_ROW_IMAGES,
+        }),
         "info",
       );
     }
@@ -433,7 +446,7 @@ export function ImageProperty({
           if (stored.preview) settleFile(workspace, row.id, property.id, item.file.path, stored);
         })
         .catch(() => {
-          toast(`${item.file.name} could not be uploaded`, "error");
+          toast(t("{name} could not be uploaded", { name: item.file.name }), "error");
           write(
             current().filter((file) => file.path !== item.file.path),
             false,
@@ -458,11 +471,11 @@ export function ImageProperty({
       event.stopPropagation();
       const pasted = pastedFiles(event.clipboardData);
       if (pasted.length) void addRef.current(pasted);
-      else toast("Nothing to add. copy an image first.", "info");
+      else toast(t("Nothing to add. copy an image first."), "info");
     };
     document.addEventListener("paste", onPaste, true);
     return () => document.removeEventListener("paste", onPaste, true);
-  }, [open, readOnly, toast]);
+  }, [open, readOnly, toast, t]);
 
   /** Puts the picture with `path` before the one with `before` (null: last). */
   const moveTo = (path: string, before: string | null) => {
@@ -663,7 +676,7 @@ export function ImageProperty({
           accept="image/*"
           multiple
           hidden
-          aria-label={`Add images to ${name}`}
+          aria-label={t("Add images to {name}", { name })}
           onChange={(event) => {
             const picked = [...(event.currentTarget.files ?? [])];
             event.currentTarget.value = "";
@@ -683,7 +696,9 @@ export function ImageProperty({
           {files.length ? (
             <ul
               className="img-prop__list"
-              aria-label={`${files.length} image${files.length === 1 ? "" : "s"}`}
+              aria-label={
+                files.length === 1 ? t("1 image") : t("{count} images", { count: files.length })
+              }
               onDragOver={(event) => {
                 if (dragPath) event.preventDefault();
               }}
@@ -749,7 +764,7 @@ export function ImageProperty({
                       <button
                         type="button"
                         className="icon-btn icon-btn--sm"
-                        aria-label={`Remove ${file.name}`}
+                        aria-label={t("Remove {name}", { name: file.name })}
                         onClick={() => write(current().filter((item) => item.path !== file.path))}
                       >
                         <X size={14} />
@@ -760,7 +775,7 @@ export function ImageProperty({
               })}
             </ul>
           ) : readOnly ? (
-            <p className="img-prop__empty">No images</p>
+            <p className="img-prop__empty">{t("No images")}</p>
           ) : null}
           {readOnly ? null : (
             <div className={`img-prop__upload ${files.length ? "" : "is-first"}`}>
@@ -771,7 +786,7 @@ export function ImageProperty({
                   onClick={() => input.current?.click()}
                 >
                   <Plus size={15} />
-                  Add images
+                  {t("Add images")}
                 </button>
               ) : (
                 <button
@@ -779,7 +794,7 @@ export function ImageProperty({
                   className="btn btn--primary img-prop__upload-button"
                   onClick={() => input.current?.click()}
                 >
-                  Upload images
+                  {t("Upload images")}
                 </button>
               )}
             </div>
@@ -804,7 +819,7 @@ export function ImageProperty({
           onDownload={() => {
             if (platform)
               void downloadFile(platform.files, shown).catch(() =>
-                toast("Could not download that file", "error"),
+                toast(t("Could not download that file"), "error"),
               );
           }}
           onClose={() => setViewing(null)}

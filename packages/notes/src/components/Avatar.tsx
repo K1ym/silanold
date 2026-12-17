@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { useNotesT } from "../i18n/NotesLocale.tsx";
 
 const COLORS = ["#dd7359", "#4c8b7b", "#5578be", "#a567a9", "#b58a46"];
 
@@ -31,6 +32,7 @@ export function Avatar({
   size?: number | undefined;
   online?: boolean | undefined;
 }) {
+  const t = useNotesT();
   const style = {
     "--avatar-size": `${size}px`,
     "--avatar-color": colorOf(name),
@@ -38,7 +40,7 @@ export function Avatar({
   return (
     <span className="avatar" style={style} aria-label={name}>
       {initials(name)}
-      {online === true ? <span className="avatar__presence" aria-label="Online" /> : null}
+      {online === true ? <span className="avatar__presence" aria-label={t("Online")} /> : null}
     </span>
   );
 }

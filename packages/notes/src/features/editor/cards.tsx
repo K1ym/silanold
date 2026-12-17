@@ -8,6 +8,7 @@ import { cardSource } from "../../core/embeds.ts";
 import { mentionFromAttributes } from "../../core/inline-content.ts";
 import type { Embed } from "../../core/types.ts";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { Card } from "./EmbedBlock.tsx";
 import { readEmbedDetails } from "./embed-details.ts";
 
@@ -60,6 +61,7 @@ function CardToken({
   onRead(blockId: string, read: Embed): void;
   onMenu(token: HTMLElement, embed: Embed, anchor: AnchorRect): void;
 }) {
+  const t = useNotesT();
   const [embed, setEmbed] = useState(() => embedOf(token));
   const unread = Boolean(embed && !embed.read);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Update the view when its asynchronous resource settles.
@@ -79,7 +81,7 @@ function CardToken({
     };
     // Asked again only when the card, or whether it has been read, changes.
   }, [embed?.url, unread, readOnly]);
-  if (!embed) return <p className="embed embed--broken">This card’s link can’t be shown.</p>;
+  if (!embed) return <p className="embed embed--broken">{t("This card’s link can’t be shown.")}</p>;
   return (
     <Card embed={embed} readOnly={readOnly} onMenu={(anchor) => onMenu(token, embed, anchor)} />
   );
@@ -168,12 +170,13 @@ export function CardMenu({
   onDelete(): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
   return (
-    <Popover open anchor={anchor} placement="bottom-start" label="Card" onDismiss={onClose}>
-      <MenuList label="Card" autoFocus>
+    <Popover open anchor={anchor} placement="bottom-start" label={t("Card")} onDismiss={onClose}>
+      <MenuList label={t("Card")} autoFocus>
         <MenuItem
           icon={<ExternalLink size={16} />}
-          label={`Open on ${cardSource(embed)}`}
+          label={t("Open on {site}", { site: cardSource(embed) })}
           onSelect={() => {
             onClose();
             window.open(embed.url, "_blank", "noopener,noreferrer");
@@ -181,7 +184,7 @@ export function CardMenu({
         />
         <MenuItem
           icon={<Link size={16} />}
-          label="Copy link"
+          label={t("Copy link")}
           onSelect={() => {
             onClose();
             onCopyLink();
@@ -191,7 +194,7 @@ export function CardMenu({
           <>
             <MenuItem
               icon={<Link2 size={16} />}
-              label="Turn into link"
+              label={t("Turn into link")}
               onSelect={() => {
                 onClose();
                 onTurnIntoLink();
@@ -199,7 +202,7 @@ export function CardMenu({
             />
             <MenuItem
               icon={<AtSign size={16} />}
-              label="Turn into mention"
+              label={t("Turn into mention")}
               onSelect={() => {
                 onClose();
                 onTurnIntoMention();
@@ -208,7 +211,7 @@ export function CardMenu({
             <MenuDivider />
             <MenuItem
               icon={<Trash2 size={16} />}
-              label="Delete"
+              label={t("Delete")}
               tone="danger"
               onSelect={() => {
                 onClose();

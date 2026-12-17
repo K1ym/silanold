@@ -2,6 +2,7 @@
 import { Table2 } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { useWorkspace } from "../../app/workspace-context.tsx";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 import { DatabaseViews } from "./DatabaseViews.tsx";
 import { consumeFresh } from "./fresh.ts";
 import { usePage } from "../../app/workspace-store.ts";
@@ -21,6 +22,7 @@ export function InlineDatabase({
   historical: boolean;
 }) {
   const { updatePage } = useWorkspace();
+  const t = useNotesT();
   const inlineRef = useRef<HTMLDivElement | null>(null);
   const database = usePage(databaseId);
 
@@ -55,7 +57,9 @@ export function InlineDatabase({
     return (
       <div className="dbv-missing" contentEditable={false}>
         <Table2 size={15} />
-        {database?.archived ? "This database is in the trash" : "This database no longer exists"}
+        {database?.archived
+          ? t("This database is in the trash")
+          : t("This database no longer exists")}
       </div>
     );
   }
@@ -88,8 +92,8 @@ export function InlineDatabase({
               className="dbv-inline__title t-control-size-keep"
               data-history-field="title"
               value={database.title}
-              placeholder="Untitled database"
-              aria-label="Database title"
+              placeholder={t("Untitled database")}
+              aria-label={t("Database title")}
               readOnly={readOnly}
               onChange={(event) => {
                 if (!readOnly) updatePage(databaseId, { title: event.target.value });

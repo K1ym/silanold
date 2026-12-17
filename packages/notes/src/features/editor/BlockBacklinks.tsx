@@ -7,9 +7,17 @@ import { Popover } from "../../components/Popover.tsx";
 import type { AnchorRect } from "../../hooks/useAnchoredPosition.ts";
 import { pageGlyph } from "./block-registry.tsx";
 import type { BlockReference } from "./mentions.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import type { NotesT } from "../../i18n/notes-i18n.ts";
 
 /** The longest passage shown for one link. */
 const PASSAGE_LIMIT = 120;
+
+// pageName's own fallback is English; the reader sees theirs.
+function nameOf(page: NotePage, describe: DescribeMention, t: NotesT): string {
+  const name = pageName(page, describe);
+  return name === "Untitled" ? t("Untitled") : name;
+}
 
 /** A page's backlinks — a block's too, a block being a page: each page that
  *  links to it, and the passage there that does. Choosing one opens it
@@ -32,18 +40,21 @@ export function BlockBacklinks({
   onOpen(reference: BlockReference): void;
   onClose(): void;
 }) {
+  const t = useNotesT();
   return (
     <Popover
       open
       anchor={anchor}
       placement="bottom-start"
-      label="Backlinks"
+      label={t("Backlinks")}
       group="page-menu"
       onDismiss={onClose}
     >
-      <MenuList label={`Backlinks to ${name}`} autoFocus className="block-backlinks">
+      <MenuList label={t("Backlinks to {name}", { name })} autoFocus className="block-backlinks">
         <div className="menu__section-title block-backlinks__title">
-          {references.length} backlink{references.length === 1 ? "" : "s"} to {name}
+          {references.length === 1
+            ? t("1 backlink to {name}", { name })
+            : t("{count} backlinks to {name}", { count: references.length, name })}
         </div>
         {references.map((reference) => {
           const page = pages[reference.pageId];
@@ -62,7 +73,7 @@ export function BlockBacklinks({
                   pageGlyph(page)
                 )
               }
-              label={pageName(page, describe)}
+              label={nameOf(page, describe, t)}
               description={
                 passage.length > PASSAGE_LIMIT
                   ? `${passage.slice(0, PASSAGE_LIMIT - 1).trimEnd()}…`
@@ -94,6 +105,7 @@ export function BacklinkNames({
   describe: DescribeMention;
   onOpen(reference: BlockReference): void;
 }) {
+  const t = useNotesT();
   // Each page once, at its first link.
   const byPage = references.filter(
     (reference, index) =>
@@ -104,14 +116,14 @@ export function BacklinkNames({
   return (
     <span className="backlink-names" contentEditable={false}>
       {byPage.map((reference) => {
-        const name = pageName(pages[reference.pageId]!, describe);
+        const name = nameOf(pages[reference.pageId]!, describe, t);
         return (
           <button
             key={reference.pageId}
             type="button"
             className="backlink-names__page"
             tabIndex={-1}
-            aria-label={`Linked from ${name}`}
+            aria-label={t("Linked from {name}", { name })}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onOpen(reference)}
           >

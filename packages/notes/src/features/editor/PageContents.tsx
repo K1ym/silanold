@@ -1,5 +1,6 @@
 /* oxlint-disable react/exhaustive-effect-dependencies -- The heading count and IDs invalidate native scroll measurements. */
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 export interface ContentsEntry {
   id: string;
@@ -22,6 +23,7 @@ export function PageContents({
   /** The page's lines, whose headings are scrolled to. */
   blocksRef: RefObject<HTMLElement | null>;
 }) {
+  const t = useNotesT();
   const navRef = useRef<HTMLElement | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   /** The heading last chosen here: the one being read while it is on
@@ -93,7 +95,7 @@ export function PageContents({
   };
 
   return (
-    <nav ref={navRef} className="contents" aria-label="Contents">
+    <nav ref={navRef} className="contents" aria-label={t("Contents")}>
       <div className="contents__rail" aria-hidden="true">
         {entries.map((entry) => (
           <span

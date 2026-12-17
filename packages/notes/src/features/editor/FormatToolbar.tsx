@@ -14,6 +14,8 @@ import { ColorMenu } from "./ColorMenu.tsx";
 import { MARKS } from "./marks.ts";
 import { useOptionalUi } from "../../app/ui-context.tsx";
 import { isWebLink } from "../../core/inline-content.ts";
+import type { NotesAiRequest } from "./ai-writeback.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 export interface FormatState {
   anchor: AnchorRect;
@@ -31,6 +33,9 @@ export interface FormatState {
   /** Over selected lines rather than words: each line whole, and what the
    *  toolbar does keeps them selected. */
   lines?: boolean | undefined;
+  /** Handed over by an AI slash command: the host runs it on the block (or,
+   *  from an empty line, on the whole note) and writes the result back. */
+  ai?: NotesAiRequest | undefined;
 }
 
 /** The selected words when they are one web address — a link pasted as
@@ -69,13 +74,14 @@ export function LinkForm({
   onSubmit(): void;
   onRemove(): void;
 }) {
+  const t = useNotesT();
   const ui = useOptionalUi();
   return (
     <div className="link-editor">
       <input
         autoFocus
         value={value}
-        placeholder={ui?.pasteLinkPlaceholder ?? "Paste link"}
+        placeholder={ui?.pasteLinkPlaceholder ?? t("Paste link")}
         onChange={(event) => onValue(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !imeComposing(event)) {
@@ -90,7 +96,7 @@ export function LinkForm({
         onMouseDown={(event) => event.preventDefault()}
         onClick={onSubmit}
       >
-        {linked ? "Update" : "Link"}
+        {linked ? t("Update") : t("Link")}
       </button>
       {linked ? (
         <button
@@ -99,7 +105,7 @@ export function LinkForm({
           onMouseDown={(event) => event.preventDefault()}
           onClick={onRemove}
         >
-          Remove
+          {t("Remove")}
         </button>
       ) : null}
     </div>
@@ -146,6 +152,7 @@ export function FormatToolbar({
    *  the link box, which took it, is left with Escape. */
   onReturn(): void;
 }) {
+  const t = useNotesT();
   const turnRef = useRef<HTMLButtonElement | null>(null);
   const linkRef = useRef<HTMLButtonElement | null>(null);
   const colorRef = useRef<HTMLButtonElement | null>(null);
@@ -182,7 +189,7 @@ export function FormatToolbar({
         placement="top-start"
         gap={8}
         role="toolbar"
-        label="Text formatting"
+        label={t("Text formatting")}
         group="format"
         keepFocus
         onDismiss={onClose}
@@ -197,7 +204,7 @@ export function FormatToolbar({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setTurnOpen((open) => !open)}
               >
-                {blockDefinition(state.kind).label}
+                {t(blockDefinition(state.kind).label)}
                 <ChevronDown size={13} />
               </button>
             ) : (
@@ -208,7 +215,7 @@ export function FormatToolbar({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setTurnOpen((open) => !open)}
               >
-                {state.ranges.length} paragraphs
+                {t("{count} paragraphs", { count: state.ranges.length })}
                 <ChevronDown size={13} />
               </button>
             )}
@@ -219,7 +226,7 @@ export function FormatToolbar({
                 type="button"
                 key={mark}
                 className={`icon-btn ${state.marks[mark] ? "is-on" : ""}`}
-                aria-label={label}
+                aria-label={t(label)}
                 aria-pressed={state.marks[mark]}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onToggleMark(mark)}
@@ -231,7 +238,7 @@ export function FormatToolbar({
               type="button"
               ref={linkRef}
               className={`icon-btn ${state.link ? "is-on" : ""}`}
-              aria-label="Link"
+              aria-label={t("Link")}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 setHref(state.link ?? selectedAddress(state.text) ?? "");
@@ -244,7 +251,7 @@ export function FormatToolbar({
               type="button"
               ref={colorRef}
               className={`icon-btn format-bar__color ${state.color ? "is-on" : ""}`}
-              aria-label="Text color"
+              aria-label={t("Text color")}
               data-color={state.color}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => setColorOpen((open) => !open)}
@@ -256,7 +263,7 @@ export function FormatToolbar({
             <button
               type="button"
               className="icon-btn"
-              aria-label="Group"
+              aria-label={t("Group")}
               onMouseDown={(event) => event.preventDefault()}
               onClick={onMakeBlock}
             >
@@ -270,7 +277,7 @@ export function FormatToolbar({
         open={colorOpen}
         anchor={colorRef.current ? rectOf(colorRef.current) : null}
         placement="bottom-start"
-        label="Text color"
+        label={t("Text color")}
         group="format"
         keepFocus
         onDismiss={() => setColorOpen(false)}
@@ -292,13 +299,13 @@ export function FormatToolbar({
         open={turnOpen}
         anchor={turnRef.current ? rectOf(turnRef.current) : null}
         placement="bottom-start"
-        label="Turn into"
+        label={t("Turn into")}
         group="format"
         keepFocus
         onDismiss={() => setTurnOpen(false)}
         closeOnScroll={false}
       >
-        <MenuList label="Turn into">
+        <MenuList label={t("Turn into")}>
           {TURN_INTO.map((kind) => {
             const definition = blockDefinition(kind);
             const Icon = definition.icon;
@@ -306,7 +313,7 @@ export function FormatToolbar({
               <MenuItem
                 key={kind}
                 icon={<Icon size={16} />}
-                label={definition.label}
+                label={t(definition.label)}
                 selected={state.ranges.length === 1 && kind === state.kind}
                 onSelect={() => {
                   setTurnOpen(false);
@@ -319,7 +326,7 @@ export function FormatToolbar({
           {onTurnIntoDatabase ? (
             <MenuItem
               icon={<Database size={16} />}
-              label="Database"
+              label={t("Database")}
               onSelect={() => {
                 setTurnOpen(false);
                 onTurnIntoDatabase();
@@ -334,7 +341,7 @@ export function FormatToolbar({
         anchor={linkRef.current ? rectOf(linkRef.current) : null}
         placement="bottom-start"
         role="dialog"
-        label="Link"
+        label={t("Link")}
         group="format"
         onDismiss={(reason) => {
           setLinkOpen(false);

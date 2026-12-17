@@ -9,6 +9,14 @@ import type { NotePage } from "../../core/types.ts";
 import { useWorkspace } from "../../app/workspace-context.tsx";
 import { pageAncestry } from "../../core/page-tree.ts";
 import { usePages } from "../../app/workspace-store.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
+import type { NotesT } from "../../i18n/notes-i18n.ts";
+
+// pageName's own fallback is English; the reader sees theirs.
+function nameOf(page: NotePage, t: NotesT): string {
+  const name = pageName(page);
+  return name === "Untitled" ? t("Untitled") : name;
+}
 
 export function MoveToMenu({
   anchor,
@@ -30,6 +38,7 @@ export function MoveToMenu({
   onMoveToTop?: (() => void) | undefined;
   onClose(): void;
 }) {
+  const t = useNotesT();
   const { spaceOf } = useWorkspace();
   const allPages = usePages();
   const [query, setQuery] = useState("");
@@ -44,7 +53,7 @@ export function MoveToMenu({
         page,
         crumb: pageAncestry(allPages, page.id)
           .slice(0, -1)
-          .map((item) => pageName(item))
+          .map((item) => nameOf(item, t))
           .join(" / "),
         // Whatever moves under a shared page is shared with everyone in it.
         shared: Boolean(spaceOf(page.id)),
@@ -52,15 +61,18 @@ export function MoveToMenu({
       .filter(
         ({ page, crumb }) =>
           !needle ||
-          pageName(page).toLowerCase().includes(needle) ||
+          nameOf(page, t).toLowerCase().includes(needle) ||
           crumb.toLowerCase().includes(needle),
       )
       .toSorted((left, right) => right.page.updated_at.localeCompare(left.page.updated_at))
       .slice(0, 50);
-  }, [allPages, needle, pages, spaceOf]);
+  }, [allPages, needle, pages, spaceOf, t]);
   // Null is the top of Files, first when it is offered at all.
   const top =
-    Boolean(onMoveToTop) && (!needle || "top level".includes(needle) || "files".includes(needle));
+    Boolean(onMoveToTop) &&
+    (!needle ||
+      t("Top level").toLowerCase().includes(needle) ||
+      t("Files").toLowerCase().includes(needle));
   const options: Array<(typeof hits)[number] | null> = top ? [null, ...hits] : hits;
   const choose = (option: (typeof hits)[number] | null) => {
     if (option) onMove(option.page.id);
@@ -78,7 +90,7 @@ export function MoveToMenu({
       anchor={anchor}
       placement="bottom-start"
       role="dialog"
-      label="Move to"
+      label={t("Move to")}
       onDismiss={onClose}
     >
       <div className="move-to">
@@ -86,8 +98,10 @@ export function MoveToMenu({
           autoFocus
           className="move-to__search"
           value={query}
-          placeholder={placeholder ?? (count > 1 ? `Move ${count} paragraphs to…` : "Move to…")}
-          aria-label="Page to move to"
+          placeholder={
+            placeholder ?? (count > 1 ? t("Move {count} paragraphs to…", { count }) : t("Move to…"))
+          }
+          aria-label={t("Page to move to")}
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
@@ -111,7 +125,13 @@ export function MoveToMenu({
             }
           }}
         />
-        <div className="move-to__list" ref={listRef} id={listId} role="listbox" aria-label="Pages">
+        <div
+          className="move-to__list"
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label={t("Pages")}
+        >
           {options.length ? (
             options.map((hit, index) => (
               <button
@@ -129,24 +149,26 @@ export function MoveToMenu({
                   {hit ? hit.page.icon || <FileText size={15} /> : <Files size={15} />}
                 </span>
                 <span className="move-to__copy">
-                  <span className="move-to__title">{hit ? pageName(hit.page) : "Top level"}</span>
+                  <span className="move-to__title">
+                    {hit ? nameOf(hit.page, t) : t("Top level")}
+                  </span>
                   {hit ? (
                     hit.crumb ? (
                       <span className="move-to__crumb">{hit.crumb}</span>
                     ) : null
                   ) : (
-                    <span className="move-to__crumb">Files</span>
+                    <span className="move-to__crumb">{t("Files")}</span>
                   )}
                 </span>
                 {hit?.shared ? (
-                  <span className="move-to__shared" role="img" aria-label="Shared">
+                  <span className="move-to__shared" role="img" aria-label={t("Shared")}>
                     <Users size={13} />
                   </span>
                 ) : null}
               </button>
             ))
           ) : (
-            <p className="move-to__empty">No pages match</p>
+            <p className="move-to__empty">{t("No pages match")}</p>
           )}
         </div>
       </div>

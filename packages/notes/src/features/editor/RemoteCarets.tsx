@@ -4,16 +4,19 @@ import { colorOf } from "../../components/Avatar.tsx";
 import { personName } from "../../components/ProfileAvatar.tsx";
 import { useActivity, useWorkspace } from "../../app/workspace-context.tsx";
 import { pointRect, rangeRects } from "./selection.ts";
+import { useNotesT } from "../../i18n/NotesLocale.tsx";
 
 interface Drawn {
   userId: string;
-  name: string;
+  /** Null for someone not on any roster here. */
+  name: string | null;
   caret: { left: number; top: number; height: number };
   /** What they select, in the blocks' own coordinates. */
   highlights: { left: number; top: number; width: number; height: number }[];
 }
 
 export function RemoteCarets({ root }: { root: HTMLDivElement | null }) {
+  const t = useNotesT();
   const { platform, rosters } = useWorkspace();
   const { presence } = useActivity();
   const [drawn, setDrawn] = useState<Drawn[]>([]);
@@ -28,7 +31,7 @@ export function RemoteCarets({ root }: { root: HTMLDivElement | null }) {
       const member = Object.values(rosters)
         .flatMap((space) => space.members)
         .find((one) => one.id === userId);
-      return member ? personName(member) : "Someone";
+      return member ? personName(member) : null;
     };
     const draw = () => {
       const origin = blocks.getBoundingClientRect();
@@ -87,14 +90,15 @@ export function RemoteCarets({ root }: { root: HTMLDivElement | null }) {
   return (
     <div ref={layer} className="remote-carets" aria-hidden="true">
       {drawn.map((one) => {
-        const style = { "--caret-color": colorOf(one.name) } as CSSProperties;
+        // The colour follows the English fallback, the same in every language.
+        const style = { "--caret-color": colorOf(one.name ?? "Someone") } as CSSProperties;
         return (
           <div key={one.userId} style={style} data-caret-for={one.userId}>
             {one.highlights.map((rect, index) => (
               <div key={index} className="remote-selection" style={rect} />
             ))}
             <div className="remote-caret" style={one.caret}>
-              <span className="remote-caret__name">{one.name}</span>
+              <span className="remote-caret__name">{one.name ?? t("Someone")}</span>
             </div>
           </div>
         );
