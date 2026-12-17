@@ -597,6 +597,19 @@ export function pickAutoDefaultSilanModel(
 }
 
 /** Formats a base URL concisely as host + optional path (e.g. `api.openai.com/v1` or `api.anecumen.com`). */
+/** Official endpoints read as their provider; a custom address is kept as quiet secondary text. */
+export function resolveSilanModelEndpointDisplay(baseUrl: string): {
+  readonly providerLabel: string | null;
+  readonly host: string | null;
+} {
+  const presetId = detectSilanModelPreset(baseUrl);
+  const preset = SILAN_MODEL_PRESETS.find(
+    (candidate) => candidate.id === presetId && candidate.id !== "custom",
+  );
+  if (preset) return { providerLabel: preset.label, host: null };
+  return { providerLabel: null, host: formatEndpointDisplay(baseUrl, false) || null };
+}
+
 export function formatEndpointDisplay(baseUrl: string, includePath = false): string {
   const trimmed = baseUrl.trim();
   if (!trimmed) return "";

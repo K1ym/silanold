@@ -138,7 +138,8 @@ export function ModelCardHeader({
   title,
   subtitle,
   isFirstTimeView,
-  hostDisplay,
+  endpointLabel,
+  endpointHost,
   saving,
   autoSaveStatus,
   effectiveImportedCount,
@@ -151,7 +152,8 @@ export function ModelCardHeader({
   readonly title?: ReactNode;
   readonly subtitle?: ReactNode;
   readonly isFirstTimeView: boolean;
-  readonly hostDisplay: string;
+  readonly endpointLabel: string;
+  readonly endpointHost: string | null;
   readonly saving: boolean;
   readonly autoSaveStatus: "idle" | "saving" | "saved" | "error";
   readonly effectiveImportedCount: number;
@@ -174,10 +176,7 @@ export function ModelCardHeader({
                 <T>Connect Silan's chat model</T>
               ) : (
                 <>
-                  <T>Primary chat endpoint</T> ·{" "}
-                  <span data-silan-mono="" className="text-xs">
-                    {hostDisplay}
-                  </span>
+                  <T>Primary chat endpoint</T> · {endpointLabel}
                 </>
               ))}
           </div>
@@ -187,6 +186,11 @@ export function ModelCardHeader({
             </div>
           ) : !isFirstTimeView ? (
             <div className="mt-0.5 truncate text-xs leading-4.5 text-muted-foreground">
+              {endpointHost ? (
+                <>
+                  <span data-silan-mono="">{endpointHost}</span> ·{" "}
+                </>
+              ) : null}
               {saving || autoSaveStatus === "saving" ? gt("Saving…") : gt("Saved automatically")} ·{" "}
               {gt(
                 "{count, plural, one {{count} model ready in composer} other {{count} models ready in composer}}",
