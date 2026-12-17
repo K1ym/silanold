@@ -70,7 +70,7 @@ const autoBootstrapProjectFromCwdFlag = Flag.Boolean("auto-bootstrap-project-fro
 );
 const logWebSocketEventsFlag = Flag.Boolean("log-websocket-events").pipe(
   Flag.withDescription(
-    "Emit server-side logs for outbound WebSocket push traffic (equivalent to T3CODE_LOG_WS_EVENTS).",
+    "Emit server-side logs for outbound WebSocket push traffic (equivalent to SILAN_LOG_WS_EVENTS).",
   ),
   Flag.withAlias("log-ws-events"),
   Flag.optional,
@@ -88,7 +88,7 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
 );
 const lanFlag = Flag.Boolean("lan").pipe(
   Flag.withDescription(
-    "Accept connections from your local network and tailnet, not only this machine (equivalent to T3CODE_LAN).",
+    "Accept connections from your local network and tailnet, not only this machine (equivalent to SILAN_LAN).",
   ),
   Flag.optional,
 );
@@ -228,8 +228,7 @@ const DevAuthTokenConfig = envFromNames(Config.Redacted, [
           new Config.ConfigError(
             new Schema.SchemaError(
               new SchemaIssue.InvalidValue({
-                message:
-                  "SILAN_AUTH_TOKEN / SILAN_DEV_AUTH_TOKEN / T3CODE_DEV_AUTH_TOKEN must contain at least 32 characters.",
+                message: "SILAN_AUTH_TOKEN must contain at least 32 characters.",
               }),
             ),
           ),

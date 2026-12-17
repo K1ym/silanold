@@ -506,7 +506,11 @@ export const SilanListWorkInput = Schema.Struct({
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
 });
 export type SilanListWorkInput = typeof SilanListWorkInput.Type;
-export const SilanListWorkResult = Schema.Struct({ works: Schema.Array(SilanWork) });
+export const SilanListWorkResult = Schema.Struct({
+  works: Schema.Array(SilanWork),
+  hasMore: Schema.optionalKey(Schema.Boolean),
+  totalCount: Schema.optionalKey(rowCount),
+});
 
 const workCommandFields = {
   conversationId: SilanConversationId,
@@ -705,6 +709,14 @@ export type SilanRequestWorkReworkInput = typeof SilanRequestWorkReworkInput.Typ
 export const SilanReleaseWorktreeInput = Schema.Struct({ workId: SilanWorkId });
 export type SilanReleaseWorktreeInput = typeof SilanReleaseWorktreeInput.Type;
 export const SilanReleaseWorktreeResult = Schema.Struct({ released: Schema.Boolean });
+export const SilanCleanupWorktreeInput = Schema.Struct({ workId: SilanWorkId });
+export type SilanCleanupWorktreeInput = typeof SilanCleanupWorktreeInput.Type;
+export const SilanCleanupWorktreeResult = Schema.Struct({
+  worktreeRemoved: Schema.Boolean,
+  branchDeleted: Schema.Boolean,
+  branch: Schema.NullOr(Schema.String),
+});
+export type SilanCleanupWorktreeResult = typeof SilanCleanupWorktreeResult.Type;
 
 // Reversible snapshots for Work that runs on a non-Git local folder (or the
 // scratch sandbox): one row per file revision, keyed by logical mount+path,

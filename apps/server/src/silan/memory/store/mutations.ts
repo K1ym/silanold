@@ -9,6 +9,7 @@ import {
   SILAN_MEMORY_BODY_MAX_LENGTH,
   SILAN_MEMORY_PINNED_LIMIT,
   type SilanMemoryEntry,
+  deriveSilanMemoryScopeReason,
   deriveSilanMemorySensitivity,
   deriveSilanMemoryTier,
   summarizeSilanMemoryBody,
@@ -41,7 +42,7 @@ import {
 } from "./types.ts";
 
 export function makeMemoryStoreMutations(
-  { sql, random }: SilanMemoryStoreDeps,
+  { sql, random, readOffLimitsCategories }: SilanMemoryStoreDeps,
   shared: SilanMemoryStoreShared,
   hooks: { readonly onPreRemoval?: SilanMemoryPreRemovalListener } = {},
 ) {
@@ -199,6 +200,10 @@ export function makeMemoryStoreMutations(
         input.scope.kind === "conversation"
           ? input.scope.conversationId
           : (input.conversationId ?? null);
+      const configuredOffLimits =
+        input.author.kind !== "user" && readOffLimitsCategories
+          ? yield* readOffLimitsCategories()
+          : undefined;
       const fictional =
         input.author.kind !== "user" &&
         (yield* checkAutomaticRecording(
@@ -209,6 +214,7 @@ export function makeMemoryStoreMutations(
             "\n",
           ),
           effectiveInferenceCategory,
+          configuredOffLimits,
         ));
       let scope = input.scope;
       if (fictional) {
@@ -353,6 +359,17 @@ export function makeMemoryStoreMutations(
         validFrom: IsoDateTime.make(now),
         validUntil: status === "retracted" ? IsoDateTime.make(now) : null,
         expiresAt: input.expiresAt ? IsoDateTime.make(input.expiresAt) : null,
+        scopeReason: deriveSilanMemoryScopeReason({
+          scope,
+          status,
+          origin: input.origin,
+          kind: input.kind,
+          sensitivity,
+          ...(tags && tags.length > 0 ? { tags } : {}),
+          ...(effectiveInferenceCategory !== undefined
+            ? { inferenceCategory: effectiveInferenceCategory }
+            : {}),
+        }),
         supersededBy: null,
         conflictWithId: input.conflictWithId ?? null,
         consolidationBatchId: input.consolidationBatchId ?? null,
@@ -534,6 +551,17 @@ export function makeMemoryStoreMutations(
             : input.expiresAt === null
               ? null
               : IsoDateTime.make(input.expiresAt),
+        scopeReason: deriveSilanMemoryScopeReason({
+          scope: nextScope,
+          status: nextStatus,
+          origin: nextOrigin,
+          kind: nextKind,
+          sensitivity: nextSensitivity,
+          ...(nextTags && nextTags.length > 0 ? { tags: nextTags } : {}),
+          ...(nextInferenceCategory !== undefined
+            ? { inferenceCategory: nextInferenceCategory }
+            : {}),
+        }),
         supersededBy: null,
         conflictWithId: null,
         consolidationBatchId: previous.consolidationBatchId,
@@ -739,7 +767,7 @@ export function makeMemoryStoreMutations(
       },
     ) {
       const row = yield* requireMutableRow(owner, input.memoryId, input.expectedRevision);
-      if (row.status !== "active" && row.status !== "paused") {
+      if (row.status !== "active" && row.status !== "paused" && row.status !== "candidate") {
         return yield* new SilanMemoryStoreError({ reason: "invalidChange" });
       }
       const scopeCols = decomposeScope(

@@ -1409,6 +1409,13 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
           );
           expect(yield* runGit(git, publicRepoDir, ["rev-parse", "HEAD"])).toBe(newHeadCommit);
           yield* sql`DROP TRIGGER interrupt_merge_receipt`;
+          // SILAN-052: cleanupWorktree MUST refuse unmerged worktrees and keep directory & branch intact.
+          const unmergedCleanup = yield* Effect.flip(
+            delegation.cleanupWorktree(owner, { workId: publicWork.id }),
+          );
+          expect(unmergedCleanup.reason).toBe("invalidResultState");
+          assert.isTrue(yield* fs.exists(publicWork.resource.directory));
+
           const merged = yield* delegation.mergeWorkFastForward(owner, {
             workId: publicWork.id,
             expectedHeadCommit: newHeadCommit,
@@ -1429,6 +1436,22 @@ describe("Silan v1.2 Wave 1-C: options passthrough, named worktree, git handoff,
             yield* runGit(git, publicRepoDir, ["rev-parse", "refs/heads/main"]),
             newHeadCommit,
           );
+          // SILAN-052: Post-merge cleanup automatically pruned the temporary worktree directory and silan/work/* branch.
+          assert.isFalse(yield* fs.exists(publicWork.resource.directory));
+          const branchAfterMerge = yield* git.execute({
+            operation: "test.checkBranchDeleted",
+            cwd: publicRepoDir,
+            args: ["show-ref", "--verify", "--quiet", `refs/heads/${publicWork.resource.branch}`],
+            allowNonZeroExit: true,
+          });
+          expect(branchAfterMerge.exitCode).not.toBe(0);
+          // Re-running cleanupWorktree after merge is safe and idempotent.
+          const repeatCleanup = yield* delegation.cleanupWorktree(owner, { workId: publicWork.id });
+          expect(repeatCleanup).toEqual({
+            worktreeRemoved: false,
+            branchDeleted: false,
+            branch: publicWork.resource.branch,
+          });
 
           // 12. Rebase conflict auto-aborts cleanly and returns structured conflictFiles!
           const conflictProposed = yield* policy.propose(

@@ -21,6 +21,7 @@ import {
   SilanMemoryEntry,
   SilanMemorySuppression,
   SilanMemoryTransition,
+  deriveSilanMemoryScopeReason,
   summarizeSilanMemoryBody,
   type SilanMemoryAuthor,
   type SilanMemoryContextUse,
@@ -29,6 +30,7 @@ import {
   type SilanMemoryEntryOrigin,
   type SilanMemoryEntryReference,
   type SilanMemoryNoteRole,
+  type SilanMemoryOffLimitsCategory,
   type SilanMemoryProvenanceTier,
   type SilanMemoryScope,
   type SilanMemoryScopeKind,
@@ -39,6 +41,7 @@ import {
   type SilanMemorySuppressionScopeKind,
 } from "@t3tools/contracts/silan/memory";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
+import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -383,6 +386,9 @@ export type SilanMemoryPreRemovalListener = (event: SilanMemoryPreRemovalEvent) 
 export interface SilanMemoryStoreDeps {
   readonly sql: SqlClient.SqlClient;
   readonly random: SecureRandom.SecureRandom["Service"];
+  readonly readOffLimitsCategories?:
+    | (() => Effect.Effect<ReadonlyArray<SilanMemoryOffLimitsCategory>>)
+    | undefined;
 }
 
 export function scopeFromRow(row: EntryRow): SilanMemoryScope {
@@ -467,13 +473,23 @@ export function entryFromRow(row: EntryRow): SilanMemoryEntry {
   const tags = row.tagsJson === null ? undefined : decodeTags(row.tagsJson);
   const supportingSources =
     row.supportingSourceJson === null ? undefined : decodeSources(row.supportingSourceJson);
+  const scope = scopeFromRow(row);
+  const scopeReason = deriveSilanMemoryScopeReason({
+    scope,
+    status: row.status,
+    origin: row.origin,
+    kind: row.kind,
+    sensitivity: row.sensitivity,
+    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(row.inferenceCategory !== null ? { inferenceCategory: row.inferenceCategory } : {}),
+  });
   return decodeEntry({
     id: SilanMemoryId.make(row.id),
     lineageId: SilanMemoryId.make(row.lineageId),
     environmentId: EnvironmentId.make(row.environmentId),
     ownerScope: SilanScopeId.make(row.ownerScope),
     revision: SilanRevision.make(row.revision),
-    scope: scopeFromRow(row),
+    scope,
     conversationId:
       row.conversationId === null ? null : SilanConversationId.make(row.conversationId),
     kind: row.kind,
@@ -518,6 +534,7 @@ export function entryFromRow(row: EntryRow): SilanMemoryEntry {
     validFrom: IsoDateTime.make(row.validFrom),
     validUntil: row.validUntil === null ? null : IsoDateTime.make(row.validUntil),
     expiresAt: row.expiresAt === null ? null : IsoDateTime.make(row.expiresAt),
+    scopeReason,
     supersededBy: row.supersededBy === null ? null : SilanMemoryId.make(row.supersededBy),
     conflictWithId: row.conflictWithId === null ? null : SilanMemoryId.make(row.conflictWithId),
     consolidationBatchId: row.consolidationBatchId,

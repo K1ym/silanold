@@ -99,8 +99,10 @@ import {
 } from "./temporal.ts";
 
 export * from "./consolidation.ts";
+export * from "./dataPackage.ts";
 export * from "./modelProtocol.ts";
 export * from "./queue.ts";
+export * from "./workspaceSearch.ts";
 export {
   SILAN_MATERIAL_MAX_BYTES,
   SILAN_MATERIAL_MAX_COUNT,
@@ -166,6 +168,9 @@ export const SILAN_WS_METHODS = {
   silanGetConversation: "silan.getConversation",
   silanListConversations: "silan.listConversations",
   silanListMessages: "silan.listMessages",
+  silanSearchWorkspace: "silan.searchWorkspace",
+  silanExportDataPackage: "silan.exportDataPackage",
+  silanImportDataPackage: "silan.importDataPackage",
   silanListSpaces: "silan.listSpaces",
   silanGetSpace: "silan.getSpace",
   silanMutateSpace: "silan.mutateSpace",
@@ -212,6 +217,7 @@ export const SILAN_WS_METHODS = {
   silanSteerWork: "silan.steerWork",
   silanRequestWorkRework: "silan.requestWorkRework",
   silanReleaseWorktree: "silan.releaseWorktree",
+  silanCleanupWorktree: "silan.cleanupWorktree",
   silanRunWorkEval: "silan.runWorkEval",
   silanGetWorkValidationStatus: "silan.getWorkValidationStatus",
   silanCancelWorkValidation: "silan.cancelWorkValidation",

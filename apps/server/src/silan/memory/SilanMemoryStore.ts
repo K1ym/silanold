@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { Scheduler } from "../ports/HostPort.ts";
+import { Scheduler, ServerSettings } from "../ports/HostPort.ts";
 import { canAccessMemory } from "./store/access.ts";
 import {
   MEMORY_ACCESS_LOG_MAX_ROWS_PER_OWNER,
@@ -106,7 +106,22 @@ export type {
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
-  const deps: SilanMemoryStoreDeps = { sql, random };
+  const settings = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
+  const deps: SilanMemoryStoreDeps = {
+    sql,
+    random,
+    ...(settings
+      ? {
+          readOffLimitsCategories: () =>
+            settings.getSettings.pipe(
+              Effect.map((current) => current.silanMemoryOffLimitsCategories),
+              Effect.orElseSucceed(() => []),
+            ),
+        }
+      : {}),
+  };
 
   const preRemovalListeners = new Set<SilanMemoryPreRemovalListener>();
   const shared = makeMemoryStoreShared(deps);

@@ -275,6 +275,7 @@ export const SilanMemoryEntry = Schema.Struct({
   validFrom: IsoDateTime,
   validUntil: Schema.NullOr(IsoDateTime),
   expiresAt: Schema.NullOr(IsoDateTime),
+  scopeReason: Schema.optionalKey(Schema.String),
   supersededBy: Schema.NullOr(SilanMemoryId),
   conflictWithId: Schema.NullOr(SilanMemoryId),
   consolidationBatchId: Schema.NullOr(SilanMemoryRefId),
@@ -574,10 +575,63 @@ export const SilanListMemoryEntriesInput = Schema.Struct({
 });
 export type SilanListMemoryEntriesInput = typeof SilanListMemoryEntriesInput.Type;
 
+export const SilanMemoryOffLimitsCategory = Schema.Literals([
+  "health",
+  "finance",
+  "credentials",
+  "intimate",
+]);
+export type SilanMemoryOffLimitsCategory = typeof SilanMemoryOffLimitsCategory.Type;
+
+export const SILAN_MEMORY_OFF_LIMITS_CATEGORIES = SilanMemoryOffLimitsCategory.literals;
+
+/**
+ * Deterministic explanation for why a memory has its current scope/status.
+ * Used by both server read models and UI drawers without persisting redundant text.
+ */
+export function deriveSilanMemoryScopeReason(entry: {
+  readonly scope: SilanMemoryScope;
+  readonly status: SilanMemoryStatus;
+  readonly origin: SilanMemoryEntryOrigin;
+  readonly kind: SilanMemoryEntryKind;
+  readonly sensitivity: SilanMemorySensitivity;
+  readonly tags?: ReadonlyArray<string> | undefined;
+  readonly inferenceCategory?: SilanInferenceCategory | undefined;
+}): string {
+  if (entry.tags?.includes("fictional")) {
+    return "fictional_conversation_only";
+  }
+  if (entry.status === "candidate") {
+    if (entry.origin === "thirdPartyClaim") return "candidate_third_party_claim";
+    if (entry.sensitivity === "sensitive" || entry.inferenceCategory !== undefined) {
+      return "candidate_sensitive_inference";
+    }
+    if (entry.origin === "botObserved") return "candidate_bot_proposal";
+    return "candidate_inferred";
+  }
+  switch (entry.scope.kind) {
+    case "global":
+      return entry.kind === "workingRule"
+        ? "global_working_rule"
+        : entry.origin === "userStated"
+          ? "global_user_stated"
+          : "global_cross_space";
+    case "space":
+      return "space_scoped";
+    case "conversation":
+      return "conversation_local";
+    case "bot":
+      return "bot_private";
+    case "botInSpace":
+      return "bot_space_scoped";
+  }
+}
+
 export const SilanListMemoryEntriesResult = Schema.Struct({
   entries: Schema.Array(SilanMemoryEntry),
   nextCursor: Schema.NullOr(PositiveInt),
   suppressions: Schema.optionalKey(Schema.Array(SilanMemorySuppression)),
+  offLimitsCategories: Schema.optionalKey(Schema.Array(SilanMemoryOffLimitsCategory)),
   stats: Schema.optionalKey(SilanMemoryEntryStats),
 });
 export type SilanListMemoryEntriesResult = typeof SilanListMemoryEntriesResult.Type;
@@ -620,9 +674,13 @@ export const SilanMemoryEntryChange = Schema.Union([
     action: Schema.Literal("setRecordingBlocked"),
     target: Schema.Union([
       Schema.Struct({ kind: Schema.Literal("conversation"), conversationId: SilanConversationId }),
-      Schema.Struct({ kind: Schema.Literals(["health", "finance", "credentials", "intimate"]) }),
+      Schema.Struct({ kind: SilanMemoryOffLimitsCategory }),
     ]),
     blocked: Schema.Boolean,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("setOffLimitsCategories"),
+    categories: Schema.Array(SilanMemoryOffLimitsCategory),
   }),
   Schema.Struct({
     action: Schema.Literal("record"),

@@ -11,7 +11,7 @@ import { makeWorkSteer } from "./delegation/workSteer.ts";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as DateTime from "effect/DateTime";
 import { worktreeSetupInstaller } from "./workWorkspaceSetup.ts";
-import { type SilanWorkId } from "@t3tools/contracts/silan/work";
+import { type SilanWork, type SilanWorkId } from "@t3tools/contracts/silan/work";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -35,6 +35,7 @@ import { SilanExperiences } from "../memory/SilanExperiences.ts";
 import { SilanWorkPolicy } from "./SilanWorkPolicy.ts";
 import { SilanWorkerScheduler } from "./SilanWorkerScheduler.ts";
 import { makeWorkGitHandoffOperations } from "./workGitHandoff.ts";
+import { makeWorktreeCleanup } from "./worktreeCleanup.ts";
 import { makeWorkHostGateRunner } from "./workHostGateRunner.ts";
 import { makeWorkAttemptStore } from "./delegation/workAttemptStore.ts";
 import { makeWorkStop } from "./delegation/workStop.ts";
@@ -171,6 +172,22 @@ const make = Effect.gen(function* () {
     advanceResult: policy.advanceResult,
     loadRedactionSecrets,
   });
+  const worktreeCleanup = makeWorktreeCleanup({
+    lock,
+    policy,
+    latest,
+    resolveMountRepoRoot: gitHandoffOps.resolveMountRepoRoot,
+  });
+  const syncExternalMergeWithCleanup = Effect.fn("SilanDelegationService.syncExternalMerge")(
+    function* (owner: SilanOwner, work: SilanWork) {
+      const hadReceipt = work.delegation?.result?.mergeReceipt !== undefined;
+      const synced = yield* gitHandoffOps.syncExternalMerge(owner, work);
+      if (!hadReceipt && synced.delegation?.result?.mergeReceipt !== undefined) {
+        yield* worktreeCleanup.cleanupMergedWorktreeBestEffort(owner, synced.id);
+      }
+      return synced;
+    },
+  );
 
   const hostGateRunner = makeWorkHostGateRunner({
     sql,
@@ -256,20 +273,20 @@ const make = Effect.gen(function* () {
       ...[authorize, input]: Parameters<typeof attempts.list>
     ) {
       const owner = yield* authorize;
-      const { works } = yield* attempts.list(Effect.succeed(owner), input);
+      const { works, hasMore, totalCount } = yield* attempts.list(Effect.succeed(owner), input);
       return {
-        works: yield* Effect.forEach(
-          works,
-          (work) => gitHandoffOps.syncExternalMerge(owner, work),
-          { concurrency: 2 },
-        ),
+        works: yield* Effect.forEach(works, (work) => syncExternalMergeWithCleanup(owner, work), {
+          concurrency: 2,
+        }),
+        ...(hasMore !== undefined ? { hasMore } : {}),
+        ...(totalCount !== undefined ? { totalCount } : {}),
       };
     }),
     check: Effect.fn("SilanDelegationService.checkWithMerge")(function* (
       ...[authorize, input]: Parameters<typeof attempts.check>
     ) {
       const owner = yield* authorize;
-      return yield* gitHandoffOps.syncExternalMerge(
+      return yield* syncExternalMergeWithCleanup(
         owner,
         yield* attempts.check(Effect.succeed(owner), input),
       );
@@ -327,6 +344,7 @@ const make = Effect.gen(function* () {
           policy.releaseWorktree(owner, input).pipe(Effect.uninterruptible),
         ),
     ),
+    cleanupWorktree: worktreeCleanup.cleanupWorktree,
     revoke: (...args: Parameters<typeof stop.revoke>) =>
       withLifecycle(stop.revoke(...args)).pipe(Effect.tap(() => notifyCoordinatorEvents)),
     recover: (
@@ -353,6 +371,16 @@ const make = Effect.gen(function* () {
     proposeWorkMerge: gitHandoffOps.proposeWorkMerge,
     mergeWorkFastForward: (...args: Parameters<typeof gitHandoffOps.mergeWorkFastForward>) =>
       withLifecycle(gitHandoffOps.mergeWorkFastForward(...args)).pipe(
+        Effect.tap((merged) =>
+          worktreeCleanup.cleanupMergedWorktreeBestEffort(
+            {
+              environmentId: merged.work.environmentId,
+              ownerScope: merged.work.ownerScope,
+              principalId: merged.work.principalId,
+            },
+            merged.work.id,
+          ),
+        ),
         Effect.tap(() => notifyCoordinatorEvents),
       ),
     runWorkGate: Effect.fn("SilanDelegationService.runWorkGate")(function* (

@@ -4,6 +4,8 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import { SILAN_WS_METHODS } from "./silan/protocol.ts";
 import {
   SilanCancelWorkInput,
+  SilanCleanupWorktreeInput,
+  SilanCleanupWorktreeResult,
   SilanDecideWorkBlindReviewInput,
   SilanDecideWorkInput,
   SilanDecideWorkResult,
@@ -126,6 +128,12 @@ const WsSilanReleaseWorktreeRpc = Rpc.make(SILAN_WS_METHODS.silanReleaseWorktree
   error: SilanWorkRpcError,
 });
 
+const WsSilanCleanupWorktreeRpc = Rpc.make(SILAN_WS_METHODS.silanCleanupWorktree, {
+  payload: SilanCleanupWorktreeInput,
+  success: SilanCleanupWorktreeResult,
+  error: SilanWorkRpcError,
+});
+
 const WsSilanRunWorkEvalRpc = Rpc.make(SILAN_WS_METHODS.silanRunWorkEval, {
   payload: SilanRunWorkEvalInput,
   success: SilanWorkValidationStatus,
@@ -178,6 +186,7 @@ export const WsSilanWorkRpcGroup = RpcGroup.make(
   WsSilanSteerWorkRpc,
   WsSilanRequestWorkReworkRpc,
   WsSilanReleaseWorktreeRpc,
+  WsSilanCleanupWorktreeRpc,
   WsSilanRunWorkEvalRpc,
   WsSilanGetWorkValidationStatusRpc,
   WsSilanCancelWorkValidationRpc,

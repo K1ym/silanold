@@ -487,7 +487,61 @@ export function makeNoteSchemaAndFts(deps: NoteSchemaAndFtsDeps) {
         `.pipe(Effect.orDie)
       : [];
 
-    const bodyHitByObjectId = new Map(bodyRows.map((row) => [row.objectId, row]));
+    const bodyFallbackRows =
+      bodyRows.length < FIND_NOTES_MATCH_CAP
+        ? yield* sql<{
+            readonly objectId: SilanWorkObjectId;
+            readonly revision: SilanRevision;
+            readonly title: string;
+            readonly blockId: SilanNoteBlockId;
+            readonly plainText: string;
+          }>`
+            WITH matched AS (
+              SELECT
+                p.object_id AS objectId,
+                o.revision AS revision,
+                json_extract(p.page_json, '$.title') AS title,
+                s.block_id AS blockId,
+                s.plain_text AS plainText,
+                ROW_NUMBER() OVER (PARTITION BY p.object_id ORDER BY s.position ASC) AS blockRank
+              FROM silan_note_block_search s
+              JOIN silan_note_pages p
+                ON p.environment_id = s.environment_id
+               AND p.owner_scope = s.owner_scope
+               AND p.object_id = s.object_id
+              JOIN silan_work_objects o
+                ON o.environment_id = p.environment_id
+               AND o.owner_scope = p.owner_scope
+               AND o.object_id = p.object_id
+              WHERE s.environment_id = ${owner.environmentId}
+                AND s.owner_scope = ${owner.ownerScope}
+                AND o.lifecycle = 'active'
+                ${spaceFilter}
+                AND instr(lower(s.plain_text), lower(${trimmedQuery})) > 0
+            )
+            SELECT objectId, revision, title, blockId, plainText
+            FROM matched
+            WHERE blockRank = 1
+            ORDER BY objectId ASC
+            LIMIT ${FIND_NOTES_MATCH_CAP}
+          `.pipe(Effect.orDie)
+        : [];
+
+    const bodyHitByObjectId = new Map<
+      SilanWorkObjectId,
+      {
+        readonly objectId: SilanWorkObjectId;
+        readonly revision: SilanRevision;
+        readonly title: string;
+        readonly blockId: SilanNoteBlockId;
+        readonly plainText: string;
+      }
+    >(bodyRows.map((row) => [row.objectId, row]));
+    for (const row of bodyFallbackRows) {
+      if (!bodyHitByObjectId.has(row.objectId)) {
+        bodyHitByObjectId.set(row.objectId, row);
+      }
+    }
     const titleObjectIds = new Set(titleRows.map((row) => row.objectId));
     const combined: Array<SilanFindNotePagesResult["pages"][number]> = [
       ...titleRows.map((row) => {
@@ -504,7 +558,7 @@ export function makeNoteSchemaAndFts(deps: NoteSchemaAndFtsDeps) {
             }
           : { objectId: row.objectId, revision: row.revision, title: row.title };
       }),
-      ...bodyRows
+      ...[...bodyHitByObjectId.values()]
         .filter((row) => !titleObjectIds.has(row.objectId))
         .map((row) => ({
           objectId: row.objectId,

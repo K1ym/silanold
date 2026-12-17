@@ -4,6 +4,7 @@ import {
   type ListTextGeneratorModelsInput,
   type ListTextGeneratorModelsResult,
   ProviderInstanceId,
+  type SilanModelProbeErrorCode,
   TextGenerationError,
   type TextGeneratorConfig,
   TextGeneratorError,
@@ -70,6 +71,27 @@ const hostLabel = (baseUrl: string) => {
     return new URL(baseUrl).host;
   } catch {
     return "The model API";
+  }
+};
+
+const classifySilanProbeError = (
+  listedByEndpoint: boolean,
+  error: SilanModelError,
+): SilanModelProbeErrorCode => {
+  if (!listedByEndpoint) return "model_not_found";
+  switch (error.reason) {
+    case "modelNotFound":
+      return "model_not_found";
+    case "authenticationFailed":
+      return "auth_failed";
+    case "rateLimited":
+      return "rate_limited";
+    case "modelTimeout":
+      return "network_unreachable";
+    case "transportError":
+      return error.status !== undefined ? "provider_error" : "network_unreachable";
+    default:
+      return "provider_error";
   }
 };
 
@@ -152,7 +174,7 @@ export const make = Effect.gen(function* () {
         Effect.fail(
           new TextGenerationError({
             operation: request.operation,
-            detail: `${label} is off. Turn it on in Settings → Coding providers.`,
+            detail: `${label} is off. Turn it on in Settings → Coding Tools.`,
           }),
         )) satisfies TextGenerationOperations.Runner;
     }
@@ -220,7 +242,13 @@ export const make = Effect.gen(function* () {
       );
       return { models };
     },
-    Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
+    Effect.mapError(
+      (error) =>
+        new TextGeneratorError({
+          detail: error.detail,
+          ...(error.code !== undefined ? { code: error.code } : {}),
+        }),
+    ),
   );
 
   const listSilanModels = Effect.fn("TextGenerators.listSilanModels")(
@@ -299,6 +327,7 @@ export const make = Effect.gen(function* () {
                 detail: listedByEndpoint
                   ? describeSilanProbeError(label, input.testModel!, error)
                   : `${label} doesn't offer model ${input.testModel!}. Pick one from its model list or check the spelling.`,
+                code: classifySilanProbeError(listedByEndpoint, error),
                 cause: error,
               }),
           ),
@@ -308,7 +337,13 @@ export const make = Effect.gen(function* () {
 
       return { models };
     },
-    Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
+    Effect.mapError(
+      (error) =>
+        new TextGeneratorError({
+          detail: error.detail,
+          ...(error.code !== undefined ? { code: error.code } : {}),
+        }),
+    ),
   );
 
   return TextGenerators.of({ runner, listModels, listSilanModels });

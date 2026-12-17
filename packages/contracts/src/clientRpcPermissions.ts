@@ -59,6 +59,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.silanSteerWork]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanRequestWorkRework]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanReleaseWorktree]: AuthOrchestrationOperateScope,
+  [WS_METHODS.silanCleanupWorktree]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanRunWorkEval]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanGetWorkValidationStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.silanCancelWorkValidation]: AuthOrchestrationOperateScope,
@@ -78,6 +79,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.silanDecideBotRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanAppendBotSkillNote]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanFindNotePages]: AuthOrchestrationReadScope,
+  [WS_METHODS.silanSearchWorkspace]: AuthOrchestrationReadScope,
+  [WS_METHODS.silanExportDataPackage]: AuthSettingsWriteScope,
+  [WS_METHODS.silanImportDataPackage]: AuthSettingsWriteScope,
   [WS_METHODS.silanListNoteBacklinks]: AuthOrchestrationReadScope,
   [WS_METHODS.silanMutateNotes]: AuthOrchestrationOperateScope,
   [WS_METHODS.silanRewriteNoteSelection]: AuthOrchestrationOperateScope,
@@ -226,12 +230,16 @@ export function clientRpcRequiredScopes(
     method === WS_METHODS.silanSteerWork ||
     method === WS_METHODS.silanRequestWorkRework ||
     method === WS_METHODS.silanReleaseWorktree ||
+    method === WS_METHODS.silanCleanupWorktree ||
     method === WS_METHODS.silanRunWorkEval ||
     method === WS_METHODS.silanGetWorkValidationStatus ||
     method === WS_METHODS.silanCancelWorkValidation ||
     method === WS_METHODS.silanStartWorkBlindReview ||
     method === WS_METHODS.silanDecideWorkBlindReview ||
     method === WS_METHODS.silanFindNotePages ||
+    method === WS_METHODS.silanSearchWorkspace ||
+    method === WS_METHODS.silanExportDataPackage ||
+    method === WS_METHODS.silanImportDataPackage ||
     method === WS_METHODS.silanListNoteBacklinks ||
     method === WS_METHODS.silanMutateNotes ||
     method === WS_METHODS.silanRewriteNoteSelection ||

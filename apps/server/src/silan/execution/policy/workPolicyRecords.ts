@@ -235,6 +235,14 @@ export function makeWorkPolicyRecords({
         statuses === undefined || statuses.length === 0
           ? sql``
           : sql`AND (${effectiveStatus}) IN ${sql.in(statuses)}`;
+      const [countRow] = yield* sql<{ readonly totalCount: number }>`
+        SELECT COUNT(*) AS totalCount FROM silan_work
+        WHERE environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}
+          AND principal_id = ${owner.principalId}
+          ${conversationId === undefined ? sql`` : sql`AND conversation_id = ${conversationId}`}
+          ${spaceFilter}
+          ${statusFilter}
+      `;
       const rows = yield* sql<{ readonly json: string }>`
         SELECT work_json AS json FROM silan_work
         WHERE environment_id = ${owner.environmentId} AND owner_scope = ${owner.ownerScope}
@@ -245,7 +253,12 @@ export function makeWorkPolicyRecords({
         ORDER BY (status IN ('proposed', 'approved') AND expires_at_ms > ${now}) DESC, rowid DESC
         LIMIT ${limit ?? listLimit}
       `;
-      return { works: rows.map(({ json }) => visibleWork(decodeWork(json), now)) };
+      const totalCount = countRow?.totalCount ?? rows.length;
+      return {
+        works: rows.map(({ json }) => visibleWork(decodeWork(json), now)),
+        hasMore: totalCount > rows.length,
+        totalCount,
+      };
     },
     Effect.catchTags({ SqlError: sqlError }),
   );

@@ -29,6 +29,7 @@ import { SilanAccessDeniedError, type SilanModelToolCall } from "@t3tools/contra
 import {
   SilanWorkError,
   type SilanCancelWorkInput,
+  type SilanCleanupWorktreeInput,
   type SilanDecideWorkInput,
   type SilanDecideWorkResult,
   type SilanListWorkFileSnapshotsInput,
@@ -317,6 +318,14 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     if (!delegation) return yield* unavailable;
     const owner = yield* actions.authorizeClient(caller);
     return yield* delegation.releaseWorktree(owner, input);
+  });
+  const cleanupWorktree = Effect.fn("SilanService.cleanupWorktree")(function* (
+    caller: SilanStore.SilanCaller,
+    input: SilanCleanupWorktreeInput,
+  ) {
+    if (!delegation) return yield* unavailable;
+    const owner = yield* actions.authorizeClient(caller);
+    return yield* delegation.cleanupWorktree(owner, input);
   });
   const runWorkEval = Effect.fn("SilanService.runWorkEval")(function* (
     caller: SilanStore.SilanCaller,
@@ -912,6 +921,7 @@ export function makeWorkAndBotsMethods(ctx: SilanServiceContext, sql: SqlClient.
     steerWork,
     requestWorkRework,
     releaseWorktree,
+    cleanupWorktree,
     runWorkEval,
     getWorkValidationStatus,
     cancelWorkValidation,

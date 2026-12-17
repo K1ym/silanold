@@ -729,7 +729,7 @@ const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation);
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Near 200 methods that
 // crosses TypeScript's instantiation limit and the layer's requirements degrade to
-// `any`, so the handlers are registered as two disjoint, smaller groups.
+// `any`, so the handlers are registered as three disjoint, smaller groups.
 type ServerWsRpc = RpcGroup.Rpcs<typeof ServerWsRpcGroup>;
 const SPLIT_WS_RPC_PREFIXES = [
   "server",
@@ -743,12 +743,16 @@ type SplitWsRpc = Extract<
   ServerWsRpc,
   { readonly _tag: `${(typeof SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
 >;
+type SilanWsRpc = Extract<ServerWsRpc, { readonly _tag: `silan.${string}` }>;
+type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc | SilanWsRpc>;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+const isSilanWsRpc = (rpc: ServerWsRpc): rpc is SilanWsRpc => rpc._tag.startsWith("silan.");
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc =>
+  !isSplitWsRpc(rpc) && !isSilanWsRpc(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
+const SilanWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSilanWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 function toAuthAccessStreamEvent(
   change: Exclude<
@@ -2149,6 +2153,10 @@ export const layerWsRpc = (
         [WS_METHODS.silanListConversations]: (input) =>
           silan.listConversations(currentSession, input),
         [WS_METHODS.silanListMessages]: (input) => silan.listMessages(currentSession, input),
+        [WS_METHODS.silanSearchWorkspace]: (input) => silan.searchWorkspace(currentSession, input),
+        [WS_METHODS.silanExportDataPackage]: () => silan.exportDataPackage(currentSession),
+        [WS_METHODS.silanImportDataPackage]: (input) =>
+          silan.importDataPackage(currentSession, input),
         [WS_METHODS.silanSubscribe]: (input) => silan.subscribe(currentSession, input),
         [WS_METHODS.silanSubscribeRuns]: (input) => silan.subscribeRuns(currentSession, input),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
@@ -3869,10 +3877,13 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
+      const silanHandlers: Pick<typeof handlers, SilanWsRpc["_tag"]> = handlers;
+      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
       return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+        Context.merge(
+          yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+          yield* SilanWsRpcGroup.toHandlers(silanHandlers),
+        ),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),

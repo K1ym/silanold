@@ -668,6 +668,9 @@ it.effect(
       const registry = yield* setup;
       const methods = [
         WS_METHODS.silanFindNotePages,
+        WS_METHODS.silanSearchWorkspace,
+        WS_METHODS.silanExportDataPackage,
+        WS_METHODS.silanImportDataPackage,
         WS_METHODS.silanListMemoryTransitions,
         WS_METHODS.silanEditAndResendLastMessage,
         WS_METHODS.silanListWorkFileSnapshots,
@@ -679,6 +682,7 @@ it.effect(
         WS_METHODS.silanSteerWork,
         WS_METHODS.silanRequestWorkRework,
         WS_METHODS.silanReleaseWorktree,
+        WS_METHODS.silanCleanupWorktree,
         WS_METHODS.silanRunWorkEval,
         WS_METHODS.silanGetWorkValidationStatus,
         WS_METHODS.silanCancelWorkValidation,

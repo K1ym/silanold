@@ -10,7 +10,7 @@ export const SETUP_SUBCOMMAND = "browser setup";
 export const NO_SANDBOX_SIGNATURE = "No usable sandbox";
 
 export const sandboxDisabled = (env: Readonly<Record<string, string | undefined>>) =>
-  env.T3CODE_SERVER_BROWSER_SANDBOX === "0";
+  env.SILAN_SERVER_BROWSER_SANDBOX === "0" || env.T3CODE_SERVER_BROWSER_SANDBOX === "0";
 
 /** Set on Ubuntu 23.10+: unprivileged user namespaces need an AppArmor profile. */
 const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
@@ -73,7 +73,7 @@ export class PreviewBrowserRootError extends Schema.TaggedError<PreviewBrowserRo
   {},
 ) {
   override get message(): string {
-    return "Silan server is running as root; Chrome's sandbox cannot start. Run Silan as a nonroot user. Otherwise set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the Silan server's environment and restart the server; this disables Chrome's sandbox. Manual: `T3CODE_SERVER_BROWSER_SANDBOX=0 silan serve`. Systemd: add `Environment=T3CODE_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `silan browser setup` cannot fix root sandboxing.";
+    return "Silan server is running as root; Chrome's sandbox cannot start. Run Silan as a nonroot user. Otherwise set `SILAN_SERVER_BROWSER_SANDBOX=0` in the Silan server's environment and restart the server; this disables Chrome's sandbox. Manual: `SILAN_SERVER_BROWSER_SANDBOX=0 silan serve`. Systemd: add `Environment=SILAN_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `silan browser setup` cannot fix root sandboxing.";
   }
 }
 
