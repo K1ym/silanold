@@ -32,6 +32,28 @@ const MODULE_TONE_CLASSES = [
   "bg-muted-foreground/30",
 ] as const;
 
+function formatModuleLabel(moduleKey: string, gt: ReturnType<typeof useGT>): string {
+  if (moduleKey === "root") return gt("Root folder", { $context: "silan diff folder group" });
+  if (moduleKey === "other") return gt("Other folders", { $context: "silan diff folder group" });
+  return moduleKey;
+}
+
+function formatChangeStatus(
+  status: "added" | "modified" | "deleted" | "renamed",
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (status) {
+    case "added":
+      return gt("Added", { $context: "file change" });
+    case "deleted":
+      return gt("Deleted", { $context: "file change" });
+    case "renamed":
+      return gt("Renamed", { $context: "file change" });
+    case "modified":
+      return gt("Modified", { $context: "file change" });
+  }
+}
+
 export function WorkCodeDiffSection({
   gitHandoff,
   fallbackFiles,
@@ -180,8 +202,8 @@ export function WorkCodeDiffSection({
             ariaLabel={gt("Changed lines by folder")}
             segments={modules.map((mod, idx) => ({
               id: mod.moduleKey,
-              label: mod.moduleKey,
-              shortLabel: mod.moduleKey,
+              label: formatModuleLabel(mod.moduleKey, gt),
+              shortLabel: formatModuleLabel(mod.moduleKey, gt),
               weight: Math.max(1, mod.percentage),
               meta: `${mod.percentage}%`,
               tone:
@@ -217,7 +239,7 @@ export function WorkCodeDiffSection({
                   >
                     <i className={cn("inline-block size-1.5 shrink-0 rounded-full", toneClass)} />
                     <span>
-                      {mod.moduleKey} {mod.percentage}%
+                      {formatModuleLabel(mod.moduleKey, gt)} {mod.percentage}%
                     </span>
                   </button>
                 );
@@ -292,7 +314,9 @@ export function WorkCodeDiffSection({
                   <SilanChurnSpark additions={stat.additions} deletions={stat.deletions} />
                 ) : (
                   <>
-                    <span className="text-muted-foreground">{entry.status}</span>
+                    <span className="text-muted-foreground">
+                      {formatChangeStatus(entry.status, gt)}
+                    </span>
                     <SilanChurnSpark additions={add} deletions={del} showNumbers={false} />
                   </>
                 )}

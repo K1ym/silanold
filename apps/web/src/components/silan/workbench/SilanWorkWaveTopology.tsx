@@ -100,6 +100,19 @@ export function SilanWorkWaveTopology({
             {gt("Blocked", { $context: "silan wave dag lane status" })}
           </text>
         );
+      case "awaitingAcceptance":
+        return (
+          <text
+            x={layout.endX}
+            y={y}
+            textAnchor="end"
+            fontSize="10"
+            fontFamily="var(--font-silan-mono)"
+            fill="var(--color-silan-ochre-foreground)"
+          >
+            {gt("Awaiting acceptance", { $context: "silan wave dag lane status" })}
+          </text>
+        );
       case "waiting":
         return (
           <text
@@ -279,14 +292,19 @@ export function SilanWorkWaveTopology({
             const laneStroke =
               lane.phase === "failed"
                 ? "var(--color-silan-danger)"
-                : lane.phase === "waiting" || lane.phase === "blocked"
+                : lane.phase === "waiting" ||
+                    lane.phase === "blocked" ||
+                    lane.phase === "awaitingAcceptance"
                   ? "var(--color-silan-ochre)"
                   : lane.phase === "merged"
                     ? "var(--color-silan-ok-foreground)"
                     : "var(--foreground)";
             const showProgress = lane.progressX > layout.startX;
             const showHollowDot =
-              lane.phase === "running" || lane.phase === "waiting" || lane.phase === "blocked";
+              lane.phase === "running" ||
+              lane.phase === "waiting" ||
+              lane.phase === "blocked" ||
+              lane.phase === "awaitingAcceptance";
             const showSolidDot =
               lane.phase === "done" || lane.phase === "merged" || lane.phase === "failed";
 

@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts/silan/domain";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { resolveSilanRunFailureKind } from "../../silan/chat/stream/silanErrorText.logic";
 import { silanHomeSearch } from "../../silan/shell/silanSearch";
 
 const environmentIdFromSearch = Schema.decodeUnknownOption(EnvironmentId);
@@ -291,6 +292,8 @@ export function describeSilanRunFailure(
     readonly busy: boolean;
     readonly modelConfigured: boolean;
     readonly canSubmit: boolean;
+    /** This device reports no network; generic model failures then read as connection loss. */
+    readonly offline?: boolean;
   },
 ): SilanRunFailureDescription | null {
   const canActOnTurn =
@@ -302,7 +305,9 @@ export function describeSilanRunFailure(
     };
   }
   if (run.status !== "failed") return null;
-  const kind: SilanRunFailure = run.failure ?? "modelFailed";
+  const kind: SilanRunFailure = resolveSilanRunFailureKind(run.failure ?? "modelFailed", {
+    offline: options.offline === true,
+  });
   const canRetry = canActOnTurn && isSilanRunRetryable(run as SilanRunSummary);
   const canContinueAfterMutations = canActOnTurn && !canRetry;
   const retryOrContinue = (

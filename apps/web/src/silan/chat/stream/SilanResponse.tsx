@@ -49,6 +49,9 @@ import {
 } from "../stream/SilanEntityChip";
 import { SilanTurnTrace } from "../thinking/SilanTurnTrace";
 import { useSilanStreamBuffer } from "../stream/useSilanStreamBuffer";
+import { useBrowserOffline } from "./useBrowserOffline";
+import { hasRetryableMemorySaveFailure } from "./memorySaveRetry.logic";
+import { SilanMemoryRetryRow } from "./SilanMemoryRetryRow";
 import { SilanRecoveryCard } from "../thinking/WorkApproval";
 import { emptyActiveTools, emptyLiveReasoning, emptyRunText } from "../state";
 import {
@@ -151,6 +154,7 @@ export function SilanResponse({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const offline = useBrowserOffline();
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const savedDefaultModel = serverConfig?.settings.silanModel?.model.trim() ?? "";
   const run = useAtomValue(silan.runSummary(environmentId)(conversationId)(message.id));
@@ -207,6 +211,7 @@ export function SilanResponse({
     busy,
     modelConfigured,
     canSubmit,
+    offline,
   });
   const providerSetupCard = extractCodingProviderSetupCard(run.activity);
   const citations = resolveTurnCitations({
@@ -398,6 +403,7 @@ export function SilanResponse({
                 modelId={run.model}
                 modelBadge={resolvedModelBadge}
                 fork={replyActions}
+                pinActions={regenerateButton !== undefined}
               />
             ) : null}
             {citationRow}
@@ -464,6 +470,7 @@ export function SilanResponse({
                   modelId={segment.isLast ? run.model : undefined}
                   modelBadge={segment.isLast ? resolvedModelBadge : undefined}
                   fork={segment.isLast ? replyActions : undefined}
+                  pinActions={segment.isLast && regenerateButton !== undefined}
                 />
               );
             })}
@@ -534,6 +541,14 @@ export function SilanResponse({
               />
             ));
         })()}
+        {canPauseMemory && hasRetryableMemorySaveFailure(run) ? (
+          <SilanMemoryRetryRow
+            environmentId={environmentId}
+            userText={message.content}
+            spaceId={openUiActions.spaceId}
+            memories={memories}
+          />
+        ) : null}
         {failure ? (
           <SilanRunFailureNotice
             failure={failure}
@@ -652,7 +667,7 @@ function SilanRunFailureNotice({
         return gt("The provider rejected the API key. Update the key in Settings, then retry.");
       case "networkError":
         return gt(
-          "Silan couldn't reach the model provider. Check your network or proxy, then retry.",
+          "The network connection dropped before the model replied. Your message is saved and nothing was lost. Check your connection, then retry.",
         );
       case "modelNotFound":
         return gt(

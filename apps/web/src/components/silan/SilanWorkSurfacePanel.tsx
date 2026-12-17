@@ -1,9 +1,9 @@
 import type { EnvironmentId, ResolvedKeybindingsConfig, ScopedThreadRef } from "@t3tools/contracts";
 import type { SilanConversationId } from "@t3tools/contracts/silan/domain";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
-import { T, useGT } from "gt-react";
-import { ArrowUpIcon, Columns2Icon } from "lucide-react";
-import { useRef } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, Columns2Icon } from "lucide-react";
+import { useRef, useState } from "react";
 
 import type { DraftId } from "../../composerDraftStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -13,10 +13,11 @@ import {
   type SilanWorkSurface,
   useRightPanelStore,
 } from "../../rightPanelStore";
+import { resolveSilanWorkDisplayTitle } from "../../silan/chat/thinking/silanWorkTitle.logic";
 import { SilanCompanionAvatar } from "../../silan/silanAvatars";
 import { useEnvironmentQuery } from "../../state/query";
 import { silan } from "../../state/silan";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { shortGitSha } from "./SilanWorkGitHandoffPanel.logic";
@@ -24,6 +25,8 @@ import { SILAN_RIGHT_PANEL_SIDE_PEEK_MEDIA_QUERY } from "./silanRightPanelLayout
 import { useSilanWorkWorkbenchController } from "./workbench/useSilanWorkWorkbenchController";
 import { WorkBlindReviewSection } from "./workbench/WorkBlindReviewSection";
 import { WorkCodeDiffSection } from "./workbench/WorkCodeDiffSection";
+import { WorkMergeHeadline } from "./workbench/WorkMergeHeadline";
+import { resolveWorkMergeHeadline } from "./workbench/workMergeHeadline.logic";
 import { WorkMergeSection } from "./workbench/WorkMergeSection";
 import { WorkPipelineStepper } from "./workbench/WorkPipelineStepper";
 import { WorkTerminalSection } from "./workbench/WorkTerminalSection";
@@ -50,6 +53,8 @@ export default function SilanWorkSurfacePanel({
   readonly workspaceMutationId?: string | null | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const [showDetails, setShowDetails] = useState(false);
   const isSidePeek = useMediaQuery(SILAN_RIGHT_PANEL_SIDE_PEEK_MEDIA_QUERY);
   const wideReview = useSilanWideReviewMode(hostRef);
   const scrollRootRef = useRef<HTMLDivElement | null>(null);
@@ -92,8 +97,9 @@ export default function SilanWorkSurfacePanel({
     terminalLocation,
   } = ctrl;
 
-  const title =
-    effectiveWork?.title ?? surface.title ?? gt("Task", { $context: "silan right panel tab" });
+  const title = effectiveWork
+    ? resolveSilanWorkDisplayTitle(effectiveWork, m)
+    : (surface.title ?? gt("Task", { $context: "silan right panel tab" }));
   const branchName =
     gitHandoff?.branch ??
     (effectiveWork?.resource.kind === "projectWorktree" ? effectiveWork.resource.branch : null);
@@ -103,6 +109,22 @@ export default function SilanWorkSurfacePanel({
     delegation?.confirmedSelection?.model ??
     delegation?.model ??
     ctrl.actorName;
+
+  const mergeHeadline = resolveWorkMergeHeadline({
+    work: effectiveWork ?? null,
+    gitHandoff,
+    mergeReceipt,
+    targetBranch,
+    targetHeadCommit: ctrl.diffState?.targetHeadCommit,
+    running,
+    mergeAllowed: mergeReadiness.allowed,
+    behindTarget,
+    canAccept: reviewState.canAccept,
+  });
+  const refreshMergeStatus = () => {
+    conversationWorksQuery.refresh();
+    void ctrl.loadFullDiff();
+  };
 
   const reviewDotTone = mergeReceipt
     ? "bg-silan-ok"
@@ -162,56 +184,87 @@ export default function SilanWorkSurfacePanel({
           ) : null}
         </div>
 
-        <div
-          data-silan-mono=""
-          className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
-        >
-          <span>{modelLabel}</span>
-          {branchName ? (
-            <>
-              <span className="text-muted-foreground/60">·</span>
-              <span>{branchName}</span>
-            </>
-          ) : null}
-          {gitHandoff ? (
-            <>
-              <span className="text-muted-foreground/60">·</span>
-              <span>
-                {shortGitSha(gitHandoff.baseCommit)}..{shortGitSha(gitHandoff.headCommit)}
-              </span>
-              <span className="text-muted-foreground/60">·</span>
-              <span>
-                <span className="text-silan-ok-foreground">+{gitHandoff.diffStat.insertions}</span>{" "}
-                <span className="text-destructive-foreground">
-                  −{gitHandoff.diffStat.deletions}
-                </span>
-              </span>
-            </>
-          ) : null}
-          {ctrl.durationLabel ? (
-            <>
-              <span className="text-muted-foreground/60">·</span>
-              <span>{ctrl.durationLabel}</span>
-            </>
-          ) : null}
+        <WorkMergeHeadline
+          headline={mergeHeadline}
+          busy={gitBusy}
+          merging={pendingGitOp === "merge"}
+          onMerge={() => void ctrl.handleMergeFastForward()}
+          onRefresh={refreshMergeStatus}
+          onSyncMain={ctrl.canRebase ? () => void ctrl.handleRebase() : undefined}
+        />
+
+        <div className="mt-2">
+          <InlineButton
+            tone="muted"
+            aria-expanded={showDetails}
+            data-silan-merge-details-toggle=""
+            onClick={() => setShowDetails((open) => !open)}
+          >
+            {showDetails ? (
+              <ChevronDownIcon aria-hidden="true" className="size-3" />
+            ) : (
+              <ChevronRightIcon aria-hidden="true" className="size-3" />
+            )}
+            <span>{showDetails ? gt("Hide detailed steps") : gt("Show detailed steps")}</span>
+          </InlineButton>
         </div>
 
-        <WorkPipelineStepper
-          steps={ctrl.pipelineSteps}
-          behindTarget={!mergeReceipt && behindTarget}
-          targetBranch={targetBranch}
-          targetHeadCommit={ctrl.diffState?.targetHeadCommit}
-          staleGateCommit={
-            !mergeReceipt && gateStatus.kind === "stale"
-              ? gateStatus.latestReceipt.headCommit
-              : null
-          }
-          canRebase={ctrl.canRebase}
-          rebasing={pendingGitOp === "rebase"}
-          busy={gitBusy}
-          onSelectStep={(step) => ctrl.handlePipelineStepClick(step, scrollRootRef.current)}
-          onRebase={() => void ctrl.handleRebase()}
-        />
+        {showDetails ? (
+          <div data-silan-merge-details="">
+            <div
+              data-silan-mono=""
+              className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+            >
+              <span>{modelLabel}</span>
+              {branchName ? (
+                <>
+                  <span className="text-muted-foreground/60">·</span>
+                  <span>{branchName}</span>
+                </>
+              ) : null}
+              {gitHandoff ? (
+                <>
+                  <span className="text-muted-foreground/60">·</span>
+                  <span>
+                    {shortGitSha(gitHandoff.baseCommit)}..{shortGitSha(gitHandoff.headCommit)}
+                  </span>
+                  <span className="text-muted-foreground/60">·</span>
+                  <span>
+                    <span className="text-silan-ok-foreground">
+                      +{gitHandoff.diffStat.insertions}
+                    </span>{" "}
+                    <span className="text-destructive-foreground">
+                      −{gitHandoff.diffStat.deletions}
+                    </span>
+                  </span>
+                </>
+              ) : null}
+              {ctrl.durationLabel ? (
+                <>
+                  <span className="text-muted-foreground/60">·</span>
+                  <span>{ctrl.durationLabel}</span>
+                </>
+              ) : null}
+            </div>
+
+            <WorkPipelineStepper
+              steps={ctrl.pipelineSteps}
+              behindTarget={!mergeReceipt && behindTarget}
+              targetBranch={targetBranch}
+              targetHeadCommit={ctrl.diffState?.targetHeadCommit}
+              staleGateCommit={
+                !mergeReceipt && gateStatus.kind === "stale"
+                  ? gateStatus.latestReceipt.headCommit
+                  : null
+              }
+              canRebase={ctrl.canRebase}
+              rebasing={pendingGitOp === "rebase"}
+              busy={gitBusy}
+              onSelectStep={(step) => ctrl.handlePipelineStepClick(step, scrollRootRef.current)}
+              onRebase={() => void ctrl.handleRebase()}
+            />
+          </div>
+        ) : null}
       </header>
 
       <nav

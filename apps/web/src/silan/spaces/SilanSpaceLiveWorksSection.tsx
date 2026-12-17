@@ -32,7 +32,11 @@ import { WorkProgressNotice } from "../chat/stream/SilanWorkNotices";
 import { formatWorkRunnerName } from "../chat/thinking/WorkApproval.logic";
 import type { SilanListTruncation } from "../shell/silanListTruncation.logic";
 import { SilanListTruncationNotice } from "../shell/SilanListTruncationNotice";
-import type { SpaceLiveWorksPartition } from "./silanSpaceLiveWorks.logic";
+import {
+  isAcceptedButUnmerged,
+  resolveSpaceWorkRowStatus,
+  type SpaceLiveWorksPartition,
+} from "./silanSpaceLiveWorks.logic";
 import { extractWorkSpecSnapshots } from "./silanSpaceTopology.logic";
 import { SilanWorkCleanupAction } from "./SilanWorkCleanupAction";
 
@@ -362,18 +366,24 @@ export function SilanSpaceLiveWorksSection({
               gateStatus?.kind === "stale" &&
               canRebasePerm;
 
-            const statusText =
-              gitHandoff && work.delegation?.result?.status === "userAccepted"
-                ? gt("Accepted · Pending merge")
-                : work.status === "proposed"
-                  ? gt("Awaiting approval")
-                  : work.delegation?.status === "clarification"
-                    ? gt("Waiting for answer")
-                    : isFailed
-                      ? gt("Needs attention", { $context: "silan space work row" })
-                      : canQuickFastForward
-                        ? gt("Ready to fast-forward merge")
-                        : gt("Ready for acceptance");
+            const statusText = (() => {
+              switch (resolveSpaceWorkRowStatus(work, { isFailed, canQuickFastForward })) {
+                case "acceptedPendingMerge":
+                  return gt("Accepted · Pending merge");
+                case "acceptedNoCommit":
+                  return gt("Accepted · No commit to merge yet");
+                case "awaitingApproval":
+                  return gt("Awaiting approval");
+                case "waitingForAnswer":
+                  return gt("Waiting for answer");
+                case "needsAttention":
+                  return gt("Needs attention", { $context: "silan space work row" });
+                case "readyToMerge":
+                  return gt("Ready to fast-forward merge");
+                case "awaitingAcceptance":
+                  return gt("Awaiting acceptance", { $context: "silan space work row" });
+              }
+            })();
 
             return (
               <div
@@ -464,7 +474,7 @@ export function SilanSpaceLiveWorksSection({
                     {gitHandoff ? (
                       <>
                         <span data-silan-mono="" className="text-xs text-muted-foreground">
-                          {gitHandoff.branch ?? shortGitSha(gitHandoff.headCommit)}
+                          {shortGitSha(gitHandoff.headCommit)}
                         </span>
                         <DiffProportionMicro
                           insertions={gitHandoff.diffStat.insertions}
@@ -575,6 +585,10 @@ export function SilanSpaceLiveWorksSection({
                     <span data-silan-mono="" className="shrink-0 text-xs text-silan-ok-foreground">
                       {gt("Merged")} · {shortGitSha(mergeReceipt.mergedCommit)} →{" "}
                       {mergeReceipt.targetBranch}
+                    </span>
+                  ) : isAcceptedButUnmerged(work) ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {gt("Accepted · Not in main yet")}
                     </span>
                   ) : null}
                 </button>

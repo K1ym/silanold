@@ -12,6 +12,7 @@ import {
 } from "../../../components/silan/SilanConversation.logic";
 import { ModelVendorIcon } from "../../../components/silan/ModelVendorIcon";
 import { Button } from "../../../components/ui/button";
+import { cn } from "../../../lib/utils";
 import type { silanTopicPanelRef } from "../../../rightPanelStore";
 import { SILAN_CREDENTIAL_REMARK_PLUGINS } from "../credentials/remarkCredentialReferences";
 import { SilanCredentialRefChip } from "../credentials/SilanCredentialRefChip";
@@ -33,6 +34,7 @@ export function SilanResponseText({
   modelId,
   modelBadge,
   fork,
+  pinActions = false,
 }: {
   readonly text: string;
   readonly fullText?: string | undefined;
@@ -48,6 +50,8 @@ export function SilanResponseText({
   readonly modelId?: string | undefined;
   readonly modelBadge?: string | undefined;
   readonly fork?: ReactNode;
+  /** Keep the action row visible (latest reply) instead of revealing it only on hover. */
+  readonly pinActions?: boolean | undefined;
 }) {
   const gt = useGT();
   const [writeState, setWriteState] = useState<WriteReplyToNoteState>("idle");
@@ -130,7 +134,13 @@ export function SilanResponseText({
             </span>
           ) : null}
           {replyPayload.trim().length > 0 || fork ? (
-            <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity duration-(--silan-dur-press,120ms) ease-out motion-reduce:transition-none group-hover/silan-reply:opacity-100 group-focus-within/silan-reply:opacity-100">
+            <div
+              className={cn(
+                "inline-flex items-center gap-0.5",
+                !pinActions &&
+                  "opacity-0 transition-opacity duration-(--silan-dur-press,120ms) ease-out motion-reduce:transition-none group-hover/silan-reply:opacity-100 group-focus-within/silan-reply:opacity-100",
+              )}
+            >
               {replyPayload.trim().length > 0 ? <CopyMessageButton text={replyPayload} /> : null}
               {fork}
             </div>

@@ -17,6 +17,7 @@ import {
   resolveWorkProviderDriverKind,
 } from "../thinking/WorkApproval.logic";
 import { formatWorkFailureReason } from "../thinking/WorkAskBlock";
+import { isSilanNetworkErrorText, scrubSilanLocalAddresses } from "../stream/silanErrorText.logic";
 import { WorkInlineModelSelector } from "./WorkInlineModelSelector";
 import type {
   ResolvedWorkModelSelection,
@@ -281,14 +282,27 @@ export function WorkFailureCard({
   const failedCriterion = delegation?.result?.verification?.criteria.find(
     (criterion) => criterion.status === "fail",
   );
-  const reason = rawEvent ? work.title : fallbackReason;
-  const errorDetail = rawEvent
-    ? rawEvent
-    : failedCriterion
-      ? `${failedCriterion.path}${failedCriterion.reason ? ` · ${failedCriterion.reason}` : ""}`
-      : work.title !== reason
-        ? work.title
-        : null;
+  // A dropped connection is not a sign-in problem: say so, and keep Retry as the only action.
+  const networkFailure = isSilanNetworkErrorText(rawEvent);
+  const reason = networkFailure
+    ? gt(
+        "The connection dropped before this task finished. Nothing was lost. Check your network, then retry.",
+      )
+    : rawEvent
+      ? work.title
+      : fallbackReason;
+  const rawDetail = networkFailure
+    ? work.title
+    : rawEvent
+      ? rawEvent
+      : failedCriterion
+        ? `${failedCriterion.path}${failedCriterion.reason ? ` · ${failedCriterion.reason}` : ""}`
+        : work.title !== reason
+          ? work.title
+          : null;
+  const errorDetail = rawDetail
+    ? scrubSilanLocalAddresses(rawDetail, gt("this computer", { $context: "silan local address" }))
+    : null;
 
   return (
     <SilanRecoveryCard
@@ -340,20 +354,26 @@ export function WorkFailureCard({
       actions={
         <>
           {onRetry ? (
-            <button type="button" data-silan-card-btn="secondary" onClick={onRetry}>
+            <button
+              type="button"
+              data-silan-card-btn={networkFailure ? "primary" : "secondary"}
+              onClick={onRetry}
+            >
               <RotateCcwIcon aria-hidden="true" className="size-3" />
               <span>{gt("Retry")}</span>
             </button>
           ) : null}
-          <Link
-            to="/settings/providers"
-            search={{ environmentId }}
-            data-silan-card-btn={onRetry ? "primary" : "secondary"}
-            onClick={onRememberSelection}
-          >
-            <span>{gt("Sign in or check runner")}</span>
-            <ArrowUpRightIcon aria-hidden="true" className="size-3" />
-          </Link>
+          {networkFailure ? null : (
+            <Link
+              to="/settings/providers"
+              search={{ environmentId }}
+              data-silan-card-btn={onRetry ? "primary" : "secondary"}
+              onClick={onRememberSelection}
+            >
+              <span>{gt("Sign in or check runner")}</span>
+              <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+            </Link>
+          )}
         </>
       }
     />

@@ -12,6 +12,7 @@ import { providerClients } from "./providerDriverMeta";
 import {
   buildAddableBuiltInProviders,
   formatHostPlatformLabel,
+  formatProviderExecutableLabel,
   formatRuntimeBytes,
   hasManagedRuntimeFiles,
   inferProviderInstallSource,
@@ -294,5 +295,16 @@ describe("providerManagement.logic", () => {
         liveProvider: makeServerProvider(),
       }),
     ).toEqual({ kind: "ready", tone: "ready" });
+  });
+});
+
+describe("formatProviderExecutableLabel", () => {
+  it.each([
+    ["/home/someone/.local/bin/claude", "claude"],
+    ["C:\\Users\\someone\\AppData\\codex.exe", "codex"],
+    ["C:\\tools\\gemini.CMD", "gemini"],
+    ["opencode", "opencode"],
+  ])("shows %s as %s without the local path", (input, expected) => {
+    expect(formatProviderExecutableLabel(input)).toBe(expected);
   });
 });

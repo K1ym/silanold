@@ -8,7 +8,7 @@ import type {
   SilanWorkExecutorOption,
   SilanWorkPendingReason,
 } from "@t3tools/contracts/silan/work";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, FileTextIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -38,6 +38,7 @@ import {
   formatWorkRunnerName,
   workAskKeyboardAction,
 } from "./WorkApproval.logic";
+import { isServerMcpWriteReason, resolveSilanWorkDisplayTitle } from "./silanWorkTitle.logic";
 
 export interface WorkAskPagerProps {
   readonly index: number;
@@ -77,7 +78,7 @@ function formatSinglePendingReason(
     case "approvalMode":
       return gt("You set “Ask me every time”");
     case "userRequested":
-      return work.approval?.reason ?? gt("You asked to check with you first");
+      return approvalReasonText(work, gt) ?? gt("You asked to check with you first");
     case "askBefore":
       return work.approval?.matchedAskRule
         ? gt("Matched an “Ask me first” rule: {rule}", {
@@ -105,6 +106,14 @@ function formatSinglePendingReason(
   }
 }
 
+function approvalReasonText(work: SilanWork, gt: ReturnType<typeof useGT>): string | null {
+  const reason = work.approval?.reason?.trim();
+  if (!reason) return null;
+  return isServerMcpWriteReason(reason)
+    ? gt("This can change data in another app or send messages for you.")
+    : reason;
+}
+
 export function formatPendingReasons(work: SilanWork, gt: ReturnType<typeof useGT>): string {
   const reasons = work.approval?.pendingReasons ?? [];
   const scope = work.approval?.scope;
@@ -113,7 +122,8 @@ export function formatPendingReasons(work: SilanWork, gt: ReturnType<typeof useG
     parts.push(formatSinglePendingReason(reason, work, scope, gt));
   }
   if (parts.length > 0) return parts.join(" · ");
-  if (work.approval?.reason) return work.approval.reason;
+  const reasonText = approvalReasonText(work, gt);
+  if (reasonText) return reasonText;
   return work.categories.includes("write") ? gt("Writes files") : gt("Reads files");
 }
 
@@ -299,6 +309,8 @@ export function WorkAskBlock({
   readonly onApproveWithSelection?: ((selection: ResolvedWorkModelSelection) => void) | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const displayTitle = resolveSilanWorkDisplayTitle(work, m);
   const resolvedTheme = useRenderedAppearance();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -347,7 +359,7 @@ export function WorkAskBlock({
         conversationId: work.conversationId,
         threadId: work.delegation?.threadId,
         botId: work.botId,
-        title: work.title,
+        title: displayTitle,
         subtab,
       });
   };
@@ -406,7 +418,7 @@ export function WorkAskBlock({
       data-silan-ask=""
       data-silan-card="ask"
       tabIndex={0}
-      aria-label={`${gt("Needs approval")} · ${work.title}`}
+      aria-label={`${gt("Needs approval")} · ${displayTitle}`}
       className="outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       onFocus={(event) => {
         setFocusScope(event.target === event.currentTarget ? "card" : "child");
@@ -490,7 +502,7 @@ export function WorkAskBlock({
         <div ref={pager?.bodyRef} className="px-3.5 py-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 text-sm leading-5.5 font-medium text-foreground wrap-anywhere">
-              {work.title}
+              {displayTitle}
             </div>
             {showModelSelector ? (
               <WorkInlineModelSelector
@@ -555,7 +567,7 @@ export function WorkAskBlock({
                 {work.mcpOperation ? (
                   <div className="space-y-1">
                     <p className="text-foreground">
-                      <T>External MCP write</T>
+                      <T>External tool write</T>
                       {" · "}
                       {work.mcpOperation.label}
                     </p>

@@ -128,6 +128,13 @@ export function readProviderExecutablePath(input: {
   return null;
 }
 
+/** The program name a person recognizes (`codex`), not the machine-local folder it lives in. */
+export function formatProviderExecutableLabel(executablePath: string): string {
+  const trimmed = executablePath.trim().replace(/[\\/]+$/u, "");
+  const base = trimmed.split(/[\\/]/u).at(-1) ?? trimmed;
+  return base.replace(/\.(?:exe|cmd|bat)$/iu, "") || trimmed;
+}
+
 export function readManagedRuntimeBytes(input: {
   readonly liveProvider?: ServerProvider | undefined;
   readonly installState?: ProviderInstallState | null | undefined;

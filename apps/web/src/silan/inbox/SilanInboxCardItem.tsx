@@ -4,7 +4,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import type { SilanCredentialSummary } from "@t3tools/contracts/silan/credentials";
 import type { SilanConversationId, SilanSpaceId } from "@t3tools/contracts/silan/domain";
 import type { SilanWork } from "@t3tools/contracts/silan/work";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon, Code2Icon } from "lucide-react";
 
 import { PierreEntryIcon } from "../../components/chat/PierreEntryIcon";
@@ -24,6 +24,11 @@ import {
   type SilanInboxSourceLink,
 } from "./silanInbox.logic";
 import type { SilanInboxVerifyDotState } from "./silanInbox.types";
+import {
+  isServerMcpWriteTitle,
+  resolveSilanWorkApprovalReason,
+  resolveSilanWorkDisplayTitle,
+} from "../chat/thinking/silanWorkTitle.logic";
 import { formatInboxActionButtonLabel, formatInboxKindLabel } from "./silanInboxLabels";
 
 function formatInboxCardTimestamp(
@@ -229,7 +234,16 @@ export function SilanInboxCardItem({
   readonly batchSelect?: { readonly checked: boolean; readonly onToggle: () => void } | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const appearance = useRenderedAppearance();
+  // The server labels external tool writes in English; show the localized wording instead.
+  const cardTitle =
+    card.work && isServerMcpWriteTitle(card.work.title)
+      ? resolveSilanWorkDisplayTitle(card.work, m)
+      : card.title;
+  const cardDescription = card.description
+    ? resolveSilanWorkApprovalReason(card.description, m)
+    : card.description;
   const cardShortcuts = resolveSilanInboxCardShortcutButtons(card);
   const gitHandoffWork =
     card.category === "accept" && card.work?.delegation?.result?.gitHandoff ? card.work : null;
@@ -364,13 +378,13 @@ export function SilanInboxCardItem({
             <Checkbox
               checked={batchSelect.checked}
               onCheckedChange={() => batchSelect.onToggle()}
-              aria-label={gt("Select “{title}” to allow together", { title: card.title })}
+              aria-label={gt("Select “{title}” to allow together", { title: cardTitle })}
             />
           </span>
         ) : null}
         <div className="min-w-0 flex-1">
           <div data-silan-inb-card-title="">
-            {card.credentialRequest ? card.credentialRequest.label : card.title}
+            {card.credentialRequest ? card.credentialRequest.label : cardTitle}
           </div>
 
           <div data-silan-inb-meta="">
@@ -618,9 +632,9 @@ export function SilanInboxCardItem({
                   <div className="text-xs leading-relaxed text-muted-foreground">
                     {renderProposalSummary()}
                   </div>
-                ) : card.description ? (
+                ) : cardDescription ? (
                   <div className="text-xs leading-relaxed text-muted-foreground">
-                    {card.description}
+                    {cardDescription}
                   </div>
                 ) : null}
 

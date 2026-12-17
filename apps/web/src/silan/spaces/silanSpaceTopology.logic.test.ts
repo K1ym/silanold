@@ -1,4 +1,10 @@
-import { EnvironmentId, IsoDateTime, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import {
   SilanConversationId,
   SilanExperienceId,
@@ -11,7 +17,11 @@ import {
 import { SilanWorkId, type SilanWork, type SilanWorkProgress } from "@t3tools/contracts/silan/work";
 import { describe, expect, it } from "vite-plus/test";
 
-import { zeroProgressDeadline } from "./silanSpaceLiveWorks.logic";
+import {
+  isAcceptedButUnmerged,
+  resolveSpaceWorkRowStatus,
+  zeroProgressDeadline,
+} from "./silanSpaceLiveWorks.logic";
 import {
   buildSpaceGitTopology,
   computeSpaceCommandMetrics,
@@ -250,6 +260,74 @@ describe("silanSpaceTopology.logic", () => {
     expect(metrics.throughput.bars[5]?.tone).toBe("slate");
     expect(metrics.throughput.bars[6]?.tone).toBe("ink");
     expect(metrics.throughput.gateFirstPassPercent).toBe(100);
+  });
+
+  it("never reports all caught up while accepted-but-unmerged or awaiting-acceptance work exists", () => {
+    const worktree = {
+      kind: "projectWorktree" as const,
+      projectId: ProjectId.make("project-hello"),
+      directory: "/tmp/wt-94a1",
+      branch: "silan/work/94a1b81d2592-a5e3b2",
+      baseCommit: SHA_BASE,
+    };
+    const delegation = (status: "verified" | "userAccepted") => ({
+      attempt: 1,
+      threadId: ThreadId.make(`th-${status}`),
+      sourceRunId: SilanRunId.make("a9".repeat(16)),
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+      status: "executed" as const,
+      requestedAt: IsoDateTime.make("2026-12-07T10:00:00.000Z"),
+      finishedAt: IsoDateTime.make("2026-12-07T10:10:00.000Z"),
+      events: [],
+      result: {
+        status,
+        files: [],
+        filesTruncated: false,
+        finalMessage: "Created hello.txt",
+        checkpoint: null,
+        experience: {
+          experienceId: SilanExperienceId.make("e9".repeat(16)),
+          experienceRevision: SilanRevision.make(1),
+        },
+      },
+    });
+    // Accepted without any branch commit, and a second result still waiting for acceptance.
+    const acceptedNoCommit = makeWork("21".repeat(16), {
+      status: "completed",
+      resource: worktree,
+      delegation: delegation("userAccepted"),
+    });
+    const awaitingAcceptance = makeWork("22".repeat(16), {
+      status: "approved",
+      resource: worktree,
+      delegation: delegation("verified"),
+    });
+
+    const metrics = computeSpaceCommandMetrics({
+      works: [acceptedNoCommit, awaitingAcceptance],
+      nowMs: NOW_MS,
+    });
+    expect(metrics.wave).toMatchObject({
+      completedCount: 0,
+      acceptedPendingCount: 1,
+      awaitingAcceptanceCount: 1,
+      readyToMergeCount: 0,
+      totalCount: 2,
+    });
+    expect(metrics.posture.pendingConfirmationCount).toBe(2);
+
+    expect(isAcceptedButUnmerged(acceptedNoCommit)).toBe(true);
+    expect(isAcceptedButUnmerged(awaitingAcceptance)).toBe(false);
+    const flags = { isFailed: false, canQuickFastForward: false };
+    expect(resolveSpaceWorkRowStatus(acceptedNoCommit, flags)).toBe("acceptedNoCommit");
+    expect(resolveSpaceWorkRowStatus(awaitingAcceptance, flags)).toBe("awaitingAcceptance");
+    expect(
+      resolveSpaceWorkRowStatus(awaitingAcceptance, { ...flags, canQuickFastForward: true }),
+    ).toBe("readyToMerge");
+    expect(
+      resolveSpaceWorkRowStatus(makeWork("23".repeat(16), { status: "proposed" }), flags),
+    ).toBe("awaitingApproval");
   });
 
   it("builds non-overlapping dual-repo SVG topology with readyToMerge arc, live running focus node, rebase arc, and SHA-256 snapshot arrow", () => {

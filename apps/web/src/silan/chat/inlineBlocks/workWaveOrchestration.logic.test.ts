@@ -547,6 +547,45 @@ describe("workWaveTopology.logic", () => {
   });
 });
 
+describe("wave lane phase honesty", () => {
+  it("labels a result that still needs the user's acceptance as awaiting acceptance, not done", () => {
+    const finished = (
+      hexId: string,
+      status: SilanWork["status"],
+      resultStatus: "verified" | "userAccepted",
+    ) =>
+      makeWork({
+        hexId,
+        status,
+        delegation: {
+          attempt: 1,
+          threadId: ThreadId.make(`t-${hexId}`),
+          sourceRunId: SilanRunId.make(`run-${hexId}`),
+          instanceId: ProviderInstanceId.make("codex-default"),
+          model: TrimmedNonEmptyString.make("gpt-5.4"),
+          status: "executed",
+          requestedAt: IsoDateTime.make("2026-12-07T11:00:00.000Z"),
+          finishedAt: IsoDateTime.make("2026-12-07T11:20:00.000Z"),
+          result: {
+            status: resultStatus,
+            files: [],
+            filesTruncated: false,
+            finalMessage: "Created hello.txt",
+            checkpoint: null,
+            experience: EXP_REF,
+          },
+          events: [],
+        },
+      });
+    const layout = buildWaveTopologyLayout({
+      works: [finished("e1", "approved", "verified"), finished("e2", "completed", "userAccepted")],
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(layout.lanes.map((lane) => lane.phase)).toEqual(["awaitingAcceptance", "done"]);
+    expect(layout.convergenceState).toBe("review");
+  });
+});
+
 describe("workWaveMatrix.logic & silanTimelineOrchestration.logic", () => {
   const workId = SilanWorkId.make("d1".padEnd(32, "0"));
   const highRiskFile = "apps/server/src/persistence/Migrations/141_Token.ts";
