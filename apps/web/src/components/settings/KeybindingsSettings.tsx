@@ -75,6 +75,7 @@ import {
   type KeybindingRow,
   type WhenVariableOption,
   unknownWhenVariables,
+  describeWhenExpression,
   whenAstToExpression,
   whenNodeRemoveLabel,
 } from "./KeybindingsSettings.logic";
@@ -938,7 +939,7 @@ function WhenClauseControl({
   onValidityChange: (valid: boolean) => void;
 }) {
   // Closing unmounts the builder, which drops an unparsed draft and keeps the last valid value.
-  const gt = useGT();
+  const m = useMessages();
   const handleOpenChange = (open: boolean) => {
     if (!open) onValidityChange(true);
   };
@@ -955,7 +956,7 @@ function WhenClauseControl({
         }
         aria-label={editLabel}
       >
-        <span className="truncate font-mono">{expression || gt("Always")}</span>
+        <span className="truncate">{describeWhenExpression(value, m)}</span>
         <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" />
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6}>

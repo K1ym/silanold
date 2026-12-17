@@ -56,6 +56,35 @@ export function getProviderStatusKey(provider: ServerProvider | undefined): Prov
   return provider?.status ?? "warning";
 }
 
+// Common CLI status lines arrive in English from the host; give them plain, localized guidance.
+const PROVIDER_MESSAGE_GUIDANCE: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /^Codex CLI is not authenticated\. Run `codex login` and try again\.?$/i,
+    msg("Codex is not signed in yet. Run codex login in a terminal on this device, then check again."),
+  ],
+  [
+    /^Claude Code is not authenticated\. Run `claude auth login` and try again\.?$/i,
+    msg(
+      "Claude Code is not signed in yet. Run claude auth login in a terminal on this device, then check again.",
+    ),
+  ],
+  [
+    /not found on PATH|is not installed|could not be found|not detected on PATH/i,
+    msg("This coding tool is not installed on this device yet. Install it, then check again."),
+  ],
+];
+
+/** The host's status line for a provider, in the reader's language when it is a known one. */
+export function localizeProviderMessage(
+  message: string | null | undefined,
+  resolve: MessageResolver = m,
+): string | null {
+  const trimmed = message?.trim();
+  if (!trimmed) return null;
+  const guidance = PROVIDER_MESSAGE_GUIDANCE.find(([pattern]) => pattern.test(trimmed));
+  return guidance ? resolve(guidance[1]) : trimmed;
+}
+
 export function getProviderSummary(
   provider: ServerProvider | undefined,
   resolve: MessageResolver = m,
@@ -72,14 +101,18 @@ export function getProviderSummary(
     return {
       headline: resolve(msg("Disabled", { $context: "provider status" })),
       detail:
-        provider.message ??
+        localizeProviderMessage(provider.message, resolve) ??
         resolve(msg("This provider is installed but disabled for new sessions in Silan.")),
     };
   }
   if (!provider.installed) {
     return {
       headline: resolve(msg("Not found", { $context: "provider status, CLI is missing" })),
-      detail: provider.message ?? resolve(msg("CLI not detected on PATH.")),
+      detail:
+        localizeProviderMessage(provider.message, resolve) ??
+        resolve(
+          msg("This coding tool is not installed on this device yet. Install it, then check again."),
+        ),
     };
   }
   if (provider.auth.status === "unauthenticated") {
@@ -88,27 +121,29 @@ export function getProviderSummary(
       headline: authLabel
         ? resolve(msg("Not authenticated · {method}", { method: authLabel }))
         : resolve(msg("Not authenticated")),
-      detail: provider.message ?? null,
+      detail: localizeProviderMessage(provider.message, resolve),
     };
   }
   if (isAntigravitySignInUnchecked(provider)) {
     return {
       headline: resolve(msg("Installed · Sign-in not checked")),
-      detail: provider.message ?? null,
+      detail: localizeProviderMessage(provider.message, resolve),
     };
   }
   if (provider.status === "warning") {
     return {
       headline: resolve(msg("Needs attention")),
       detail:
-        provider.message ??
+        localizeProviderMessage(provider.message, resolve) ??
         resolve(msg("The provider is installed, but the server could not fully verify it.")),
     };
   }
   if (provider.status === "error") {
     return {
       headline: resolve(msg("Unavailable", { $context: "provider status" })),
-      detail: provider.message ?? resolve(msg("The provider failed its startup checks.")),
+      detail:
+        localizeProviderMessage(provider.message, resolve) ??
+        resolve(msg("The provider failed its startup checks.")),
     };
   }
   if (provider.auth.status === "authenticated") {
@@ -117,12 +152,12 @@ export function getProviderSummary(
       headline: authLabel
         ? resolve(msg("Authenticated · {method}", { method: authLabel }))
         : resolve(msg("Authenticated")),
-      detail: provider.message ?? null,
+      detail: localizeProviderMessage(provider.message, resolve),
     };
   }
   return {
     headline: resolve(msg("Available", { $context: "provider status" })),
-    detail: provider.message ?? null,
+    detail: localizeProviderMessage(provider.message, resolve),
   };
 }
 

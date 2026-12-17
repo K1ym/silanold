@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
+import { isLoopbackHost } from "@t3tools/shared/preview";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -63,6 +64,21 @@ export function canRevokeOtherClients(
 type WslEnableBridge = Pick<DesktopBridge, "setWslBackendEnabled" | "setWslDistro" | "setWslOnly">;
 
 /** Never offer loopback URLs as QR targets; scanning devices would connect to themselves. */
+/** A loopback service address reads as this computer; other addresses stay as they are. */
+export function describeServiceAddress(
+  displayUrl: string | null | undefined,
+  resolve: MessageResolver = m,
+): string | null {
+  if (!displayUrl) return null;
+  let hostname: string;
+  try {
+    hostname = new URL(displayUrl).hostname;
+  } catch {
+    return displayUrl;
+  }
+  return isLoopbackHost(hostname) ? resolve(msg("This computer (local service)")) : displayUrl;
+}
+
 export function isQrShareableEndpoint(endpoint: AdvertisedEndpoint): boolean {
   return endpoint.status !== "unavailable" && endpoint.reachability !== "loopback";
 }

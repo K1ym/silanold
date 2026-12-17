@@ -58,6 +58,7 @@ import {
 } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
+import { resolveSilanEnvironmentDisplayLabel } from "../../silan/shell/silanMachineLabel.logic";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { resolveAppModelSelectionState } from "../../modelSelection";
@@ -497,8 +498,19 @@ function ProviderSettingsPanelContent({
   const { environments, isReady } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const searchTargetId = useSettingsSearchTargetId();
+  const thisComputerLabels = { thisComputer: gt("This computer"), thisMachine: gt("This machine") };
   const options = buildProviderEnvironmentOptions(
-    environments,
+    environments.map((environment) => ({
+      ...environment,
+      label: resolveSilanEnvironmentDisplayLabel(
+        {
+          rawLabel: environment.label,
+          isPrimary: environment.environmentId === primaryEnvironmentId,
+          isDesktopApp: Boolean(window.desktopBridge),
+        },
+        thisComputerLabels,
+      ),
+    })),
     primaryEnvironmentId,
     target.environmentIds,
   );
